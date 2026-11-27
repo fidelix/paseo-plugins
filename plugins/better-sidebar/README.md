@@ -14,7 +14,7 @@ Requires Paseo 0.18.0 or later on the daemon and the app.
 2. Install it:
 
    ```bash
-   paseo plugin add fidelix/fidelix-paseo-plugins --path plugins/better-sidebar
+   paseo plugin add fidelix/paseo-plugins --path plugins/better-sidebar
    ```
 
 3. Choose **Better Sidebar** in **Settings > Sidebar**. Pick the default view there to switch back.

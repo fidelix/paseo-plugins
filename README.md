@@ -1,4 +1,4 @@
-# fidelix-paseo-plugins
+# paseo-plugins
 
 Personal Paseo plugin monorepo. Each directory under `plugins/` is an
 independent plugin with its own `paseo-plugin.json` manifest, `package.json`,
@@ -7,7 +7,7 @@ and git history (imported with history preserved).
 Install one plugin from this repo with the `--path` selector:
 
 ```bash
-paseo plugin add fidelix/fidelix-paseo-plugins --path plugins/cursor-provider
+paseo plugin add fidelix/paseo-plugins --path plugins/cursor-provider
 ```
 
 ## Plugins
