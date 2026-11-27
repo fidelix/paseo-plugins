@@ -1,17 +1,21 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginSidebarViewProps, WorkspaceRef } from "@getpaseo/plugin/client";
-import { useWorkspace } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/ui";
-import { Fragment, memo, type ReactNode, useMemo, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
+import { usePaseo, useWorkspace } from "@getpaseo/plugin/client";
+import { Icon, useToast } from "@getpaseo/plugin/client/ui";
+import { Fragment, memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Animated, Platform, Pressable, Text, View } from "react-native";
 import { type DensityMetrics, type DisplaySettings, LIST_INSET, ROW_FIELDS, type RowField, densityMetrics, fieldsOnLine } from "../shared/display-settings";
 import { HostTag } from "./host-tag";
+import { type RowShows, WorkspaceHoverCard } from "./hover-card";
+import { rowHoverColor, useHoverState } from "./hover";
 import { useT } from "./i18n";
 import { useLabelFieldValues } from "./label-fields";
+import { PluginRowBadges } from "./paseo-compat";
 import { usePullRequestFieldValues } from "./pull-request-fields";
 import { useServiceFieldValues } from "./service-fields";
 import { STATUS_SLOT_SIZE, StatusIndicator } from "./status-indicator";
 import { lastActivityText, selectSnapshotFields, snapshotFieldText, useMinuteNow } from "./snapshot-fields";
+import { CAN_SHOW_INFO_CARD } from "./web";
 
 type Navigation = PluginSidebarViewProps["navigation"];
 
@@ -24,8 +28,11 @@ export type RowFieldValues = Partial<Record<RowField, ReactNode | null>>;
 const EMPTY_VALUES: RowFieldValues = {};
 const DOT_GAP = 8;
 const PADDING = 12;
-/** The row ⋯ button always shows, on every platform. */
-const SHOW_MENU_ALWAYS = true;
+/** Touch has no hover: the ⋯ button always shows there, and archiving stays in its menu. */
+const HAS_HOVER = Platform.OS === "web";
+const ACTION_SIZE = 28;
+/** How long the archive button waits for the confirming second press. */
+const ARCHIVE_CONFIRM_MS = 3000;
 
 function formatCount(value: number): string {
   if (value < 1000) return String(value);
@@ -64,20 +71,24 @@ function DiffStats({
  * Only the last field shrinks (with an ellipsis when it is text); anything still too wide is clipped,
  * so the line is cut from the end like a single truncated Text. Weighted shrinking would ellipsize
  * earlier fields by fractions of a pixel.
+ * Other plugins' badges trail the fields without a separator, as on Paseo's own rows: they may render nothing,
+ * so the line cannot tell whether a separator would sit next to anything.
  */
 function FieldLine({
   fields,
   values,
+  badges,
   theme,
   metrics,
 }: {
   fields: RowField[];
   values: RowFieldValues;
+  badges: ReactNode;
   theme: PluginTheme;
   metrics: DensityMetrics;
 }) {
   const present = fields.filter((field) => values[field] != null && values[field] !== false && values[field] !== "");
-  if (present.length === 0) return null;
+  if (present.length === 0 && !badges) return null;
   const text = {
     color: theme.colors.foregroundMuted,
     fontSize: metrics.secondaryFontSize,
@@ -101,6 +112,20 @@ function FieldLine({
           </Fragment>
         );
       })}
+      {badges ? (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            marginLeft: present.length > 0 ? 6 : 0,
+            flexShrink: 1,
+            minWidth: 0,
+          }}
+        >
+          {badges}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -173,6 +198,152 @@ function pinnedLine2(settings: DisplaySettings): RowField[] {
   return ROW_FIELDS.filter((field) => field === "project" || settings.fields[field] === "line2");
 }
 
+interface HoverReport {
+  enter(): void;
+  leave(): void;
+}
+
+/** A 28pt square icon button, the same size and right edge as the heading and view header buttons. */
+function ActionButton({
+  icon,
+  label,
+  color,
+  onPress,
+  hover,
+  theme,
+  children,
+}: {
+  icon: string;
+  label: string;
+  color: string;
+  onPress(): void;
+  hover: HoverReport;
+  theme: PluginTheme;
+  children?: ReactNode;
+}) {
+  const [hovered, setHovered] = useState(false);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onHoverIn={() => {
+        setHovered(true);
+        hover.enter();
+      }}
+      onHoverOut={() => {
+        setHovered(false);
+        hover.leave();
+      }}
+      onPress={onPress}
+      hitSlop={4}
+      style={({ pressed }) => ({
+        minWidth: ACTION_SIZE,
+        height: ACTION_SIZE,
+        marginVertical: -5,
+        paddingHorizontal: children ? 6 : 0,
+        borderRadius: 6,
+        flexDirection: "row",
+        gap: 4,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: pressed || hovered ? theme.colors.border : "transparent",
+      })}
+    >
+      <Icon name={icon} color={color} size={14} />
+      {children}
+    </Pressable>
+  );
+}
+
+/**
+ * Archive and ⋯, sliding in from past the row's right edge while the row is hovered. Archiving asks for a second
+ * press, since plugins cannot undo an archive the way Paseo's own row can.
+ */
+function HoverActions({
+  reference,
+  name,
+  onMenu,
+  hover,
+  theme,
+  metrics,
+}: {
+  reference: WorkspaceRef;
+  name: string;
+  onMenu(reference: WorkspaceRef): void;
+  hover: HoverReport;
+  theme: PluginTheme;
+  metrics: DensityMetrics;
+}) {
+  const t = useT();
+  const paseo = usePaseo();
+  const toast = useToast();
+  const [confirming, setConfirming] = useState(false);
+  const slide = useRef(new Animated.Value(0)).current;
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    Animated.timing(slide, { toValue: 1, duration: 140, useNativeDriver: false }).start();
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [slide]);
+  const archive = () => {
+    if (!confirming) {
+      setConfirming(true);
+      timer.current = setTimeout(() => setConfirming(false), ARCHIVE_CONFIRM_MS);
+      return;
+    }
+    if (timer.current) clearTimeout(timer.current);
+    setConfirming(false);
+    paseo.workspaces
+      .ref(reference)
+      .archive()
+      .then(
+        (result) => {
+          if (result.error) toast.show(t("row.archiveFailed", { error: result.error }), { variant: "error" });
+        },
+        (failure: unknown) =>
+          toast.show(t("row.archiveFailed", { error: failure instanceof Error ? failure.message : String(failure) }), {
+            variant: "error",
+          }),
+      );
+  };
+  return (
+    <Animated.View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 2,
+        marginRight: -4,
+        opacity: slide,
+        transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [ACTION_SIZE * 2, 0] }) }],
+      }}
+    >
+      <ActionButton
+        icon="Archive"
+        label={confirming ? t("row.archiveConfirmA11y", { name }) : t("row.archive", { name })}
+        color={confirming ? theme.colors.statusDanger : theme.colors.foregroundMuted}
+        onPress={archive}
+        hover={hover}
+        theme={theme}
+      >
+        {confirming ? (
+          <Text style={{ color: theme.colors.statusDanger, fontSize: metrics.secondaryFontSize, lineHeight: metrics.primaryLineHeight }}>
+            {t("row.archiveConfirm")}
+          </Text>
+        ) : null}
+      </ActionButton>
+      <ActionButton
+        icon="Ellipsis"
+        label={t("a11y.workspaceActions", { name })}
+        color={theme.colors.foregroundMuted}
+        onPress={() => onMenu(reference)}
+        hover={hover}
+        theme={theme}
+      />
+    </Animated.View>
+  );
+}
+
 export const WorkspaceRow = memo(function WorkspaceRow({
   reference,
   active,
@@ -189,6 +360,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   pressProps,
   onMenu,
   disclosure,
+  simple = false,
+  projectInHeading = false,
 }: {
   reference: WorkspaceRef;
   active: boolean;
@@ -214,12 +387,16 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   onMenu(reference: WorkspaceRef): void;
   /** A chevron in the left gutter that shows or hides what the row holds (its agents). */
   disclosure?: Disclosure;
+  /** Line 1 only: a nested row, unless Full details on nested rows is on. */
+  simple?: boolean;
+  /** A project heading above the row names its project. */
+  projectInHeading?: boolean;
 }) {
   const t = useT();
-  const [hovered, setHovered] = useState(false);
-  // On web, hovering the nested button fires the row's hover-out, so the button tracks its own hover too.
-  const [buttonHovered, setButtonHovered] = useState(false);
-  const showMenu = SHOW_MENU_ALWAYS || hovered || buttonHovered;
+  const hover = useHoverState();
+  const hovered = hover.hovered;
+  const rowRef = useRef<View>(null);
+  const [menuPressed, setMenuPressed] = useState(false);
   const titleSource = settings.title;
   const workspace = useWorkspace(reference, (item) => ({
     label:
@@ -255,19 +432,29 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     return { ...text, diffStats, ...labels, ...pullRequest, ...services, ...fieldValues };
   }, [snapshot, now, additions, deletions, theme, metrics, labels, pullRequest, services, fieldValues]);
   const lastActivity = settings.showLastActivity && snapshot ? lastActivityText(snapshot, now, t) : null;
+  const line2 = simple ? [] : pinned ? pinnedLine2(settings) : fieldsOnLine(settings, "line2");
+  const line3 = simple ? [] : fieldsOnLine(settings, "line3");
+  const shows = useMemo<RowShows>(() => {
+    const fields = new Set<RowField>([...line2, ...line3]);
+    return { fields, host: hostTag !== null, project: projectInHeading || fields.has("project") };
+    // The line arrays are rebuilt every render; their joined content is the identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [line2.join(), line3.join(), hostTag, projectInHeading]);
   if (!workspace) return null;
   // While the host archives the workspace: spinner for the dot, "Archiving…" for the last activity, dimmed and inert.
   const archiving = workspace.archiving;
   const paddingLeft = workspaceRowPadding({ indent, pinned, depth }, metrics);
+  const showHoverActions = HAS_HOVER && hovered && !archiving;
   return (
     <Pressable
+      ref={rowRef}
       accessibilityRole="button"
       accessibilityLabel={t(archiving ? "a11y.archivingWorkspace" : "a11y.openWorkspace", { name: workspace.label })}
       accessibilityState={{ disabled: archiving, busy: archiving }}
       disabled={archiving}
       onPress={() => navigation.openWorkspace(reference)}
-      onHoverIn={() => setHovered(true)}
-      onHoverOut={() => setHovered(false)}
+      onHoverIn={hover.enter}
+      onHoverOut={hover.leave}
       {...pressProps}
       style={{
         minHeight: metrics.rowMinHeight,
@@ -276,10 +463,14 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         paddingLeft,
         justifyContent: "center",
         gap: metrics.lineGap,
-        backgroundColor: active ? theme.colors.surface2 : "transparent",
+        overflow: "hidden",
+        backgroundColor: active ? theme.colors.surface2 : hovered ? rowHoverColor(theme) : "transparent",
         opacity: archiving ? 0.6 : 1,
       }}
     >
+      {CAN_SHOW_INFO_CARD && hovered && !archiving ? (
+        <WorkspaceHoverCard reference={reference} anchor={rowRef} shows={shows} settings={settings} theme={theme} />
+      ) : null}
       {disclosure ? (
         <DisclosureButton
           disclosure={disclosure}
@@ -332,6 +523,15 @@ export const WorkspaceRow = memo(function WorkspaceRow({
           >
             {t("row.archiving")}
           </Text>
+        ) : showHoverActions ? (
+          <HoverActions
+            reference={reference}
+            name={workspace.label}
+            onMenu={onMenu}
+            hover={hover}
+            theme={theme}
+            metrics={metrics}
+          />
         ) : lastActivity ? (
           <Text
             style={{
@@ -344,32 +544,45 @@ export const WorkspaceRow = memo(function WorkspaceRow({
             {lastActivity}
           </Text>
         ) : null}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("a11y.workspaceActions", { name: workspace.label })}
-          onHoverIn={() => setButtonHovered(true)}
-          onHoverOut={() => setButtonHovered(false)}
-          onPress={() => onMenu(reference)}
-          disabled={archiving}
-          hitSlop={6}
-          style={({ pressed }) => ({
-            // Same size and right edge as the heading and view header buttons, so every ⋯ lines up.
-            width: 28,
-            height: 28,
-            marginRight: -4,
-            marginVertical: -5,
-            borderRadius: 6,
-            alignItems: "center",
-            justifyContent: "center",
-            opacity: showMenu && !archiving ? 1 : 0,
-            backgroundColor: pressed || buttonHovered ? theme.colors.border : "transparent",
-          })}
-        >
-          <Icon name="Ellipsis" color={theme.colors.foregroundMuted} size={14} />
-        </Pressable>
+        {HAS_HOVER ? null : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("a11y.workspaceActions", { name: workspace.label })}
+            onPressIn={() => setMenuPressed(true)}
+            onPressOut={() => setMenuPressed(false)}
+            onPress={() => onMenu(reference)}
+            disabled={archiving}
+            hitSlop={6}
+            style={{
+              width: ACTION_SIZE,
+              height: ACTION_SIZE,
+              marginRight: -4,
+              marginVertical: -5,
+              borderRadius: 6,
+              alignItems: "center",
+              justifyContent: "center",
+              opacity: archiving ? 0 : 1,
+              backgroundColor: menuPressed ? theme.colors.border : "transparent",
+            }}
+          >
+            <Icon name="Ellipsis" color={theme.colors.foregroundMuted} size={14} />
+          </Pressable>
+        )}
       </View>
-      <FieldLine fields={pinned ? pinnedLine2(settings) : fieldsOnLine(settings, "line2")} values={values} theme={theme} metrics={metrics} />
-      <FieldLine fields={fieldsOnLine(settings, "line3")} values={values} theme={theme} metrics={metrics} />
+      <FieldLine
+        fields={line2}
+        values={values}
+        badges={PluginRowBadges && line2.includes("pluginBadges") ? <PluginRowBadges workspace={reference} /> : null}
+        theme={theme}
+        metrics={metrics}
+      />
+      <FieldLine
+        fields={line3}
+        values={values}
+        badges={PluginRowBadges && line3.includes("pluginBadges") ? <PluginRowBadges workspace={reference} /> : null}
+        theme={theme}
+        metrics={metrics}
+      />
     </Pressable>
   );
 });

@@ -174,8 +174,7 @@
     "icon": "アイコン",
     "noIcon": "なし",
     "orEmoji": "または絵文字",
-    "emojiIcon": "絵文字アイコン",
-    "projectNote": "このプロジェクトの名前変更や削除は、「設定 > サイドバー」で Paseo の標準サイドバーに切り替えて行ってください。Paseo はまだプラグインにこの操作を許可していません。"
+    "emojiIcon": "絵文字アイコン"
   },
   "fields": {
     "branch": "ブランチ",
@@ -184,7 +183,8 @@
     "checks": "チェック",
     "services": "サービス",
     "labels": "ラベル",
-    "diffStats": "差分統計"
+    "diffStats": "差分統計",
+    "pluginBadges": "プラグインのバッジ"
   },
   "filter": {
     "host": "ホスト",

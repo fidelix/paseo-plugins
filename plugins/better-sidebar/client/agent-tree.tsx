@@ -14,6 +14,7 @@ import { Pressable, Text, View } from "react-native";
 import { type DensityMetrics, densityMetrics } from "../shared/display-settings";
 import { EMPTY_TREE, type TreeKind, setExpanded, treeSettings } from "../shared/tree";
 import { useDisplaySettings } from "./display-settings";
+import { rowHoverColor } from "./hover";
 import { useT } from "./i18n";
 import { formatRelativeTime, useMinuteNow } from "./snapshot-fields";
 import { StatusIndicator } from "./status-indicator";
@@ -243,7 +244,7 @@ const AgentRow = memo(function AgentRow({
           paddingLeft,
           paddingRight: 12,
           justifyContent: "center",
-          backgroundColor: active || hovered ? theme.colors.surface2 : "transparent",
+          backgroundColor: active ? theme.colors.surface2 : hovered ? rowHoverColor(theme) : "transparent",
         }}
       >
         {subAgents.length > 0 ? (

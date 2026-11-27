@@ -24,6 +24,7 @@ import { CustomColorPanel, CustomColorSwatch } from "./color-picker";
 import { useDisplaySettings } from "./display-settings";
 import { hostColorValue } from "./group-editor";
 import { type MessageKey, type Translate, useT } from "./i18n";
+import { PluginRowBadges } from "./paseo-compat";
 
 const FIELD_LABELS: Record<RowField, MessageKey> = {
   branch: "fields.branch",
@@ -33,7 +34,10 @@ const FIELD_LABELS: Record<RowField, MessageKey> = {
   services: "fields.services",
   labels: "fields.labels",
   diffStats: "fields.diffStats",
+  pluginBadges: "fields.pluginBadges",
 };
+
+const PLACEABLE_FIELDS = PluginRowBadges ? ROW_FIELDS : ROW_FIELDS.filter((field) => field !== "pluginBadges");
 
 interface Option<Value extends string> {
   readonly label: MessageKey;
@@ -698,7 +702,7 @@ export function ViewOptionsHeader({
           <View>
             <SectionTitle title={t("options.show")} theme={theme} />
             <View style={{ paddingLeft: SECTION_INDENT }}>
-              {ROW_FIELDS.map((field) => (
+              {PLACEABLE_FIELDS.map((field) => (
                 <OptionRow key={field} label={t(FIELD_LABELS[field])} theme={theme}>
                   <Segmented
                     label={t(FIELD_LABELS[field])}
@@ -942,6 +946,13 @@ export function ViewOptionsHeader({
                 value={settings.nestSubAgents}
                 onChange={(value) => void setOption("nestSubAgents", value)}
                 // Nesting happens inside projects, so it applies in project grouping only.
+                disabled={disabled || settings.grouping !== "project"}
+                theme={theme}
+              />
+              <SwitchRow
+                label={t("options.fullNestedRows")}
+                value={settings.fullNestedRows}
+                onChange={(value) => void setOption("fullNestedRows", value)}
                 disabled={disabled || settings.grouping !== "project"}
                 theme={theme}
               />

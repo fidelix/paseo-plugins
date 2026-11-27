@@ -434,7 +434,8 @@ export function GroupEditorModal({
 
 /**
  * Edit a heading's color and icon only (no name): projects and the Pinned section.
- * `note` shows as an info callout above the fields. `onSave` resolves true when saved; the modal then closes.
+ * `note` shows as an info callout above the fields, with `noteAction` as a link under it. `onSave` resolves true
+ * when saved; the modal then closes.
  */
 export function AppearanceEditorModal({
   open,
@@ -443,6 +444,7 @@ export function AppearanceEditorModal({
   ready,
   saveError,
   note,
+  noteAction,
   onSave,
   onClose,
   theme,
@@ -451,6 +453,7 @@ export function AppearanceEditorModal({
   title: string;
   value: Appearance;
   note?: string;
+  noteAction?: { label: string; onPress(): void };
   ready: boolean;
   saveError: string | null | undefined;
   onSave(next: Appearance): Promise<boolean>;
@@ -506,7 +509,18 @@ export function AppearanceEditorModal({
             <View style={{ paddingTop: 1 }}>
               <Icon name="Info" color={theme.colors.accent} size={14} />
             </View>
-            <Text style={{ flex: 1, minWidth: 0, color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>{note}</Text>
+            <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+              <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 17 }}>{note}</Text>
+              {noteAction ? (
+                <Pressable accessibilityRole="link" onPress={noteAction.onPress} hitSlop={4} style={{ alignSelf: "flex-start" }}>
+                  {({ pressed }) => (
+                    <Text style={{ color: theme.colors.accent, fontSize: 12, lineHeight: 17, opacity: pressed ? 0.6 : 1 }}>
+                      {noteAction.label}
+                    </Text>
+                  )}
+                </Pressable>
+              ) : null}
+            </View>
           </View>
         ) : null}
 

@@ -53,8 +53,9 @@ function ProjectItems({
 }
 
 /**
- * A project's ⋯ actions: new workspace, copy path, edit (plugin icon and color), move to group, archive workspaces (bulk sheet). Project settings, open in new
- * window, open in file manager, and remove project are not available to plugins in SDK 0.17.3.
+ * A project's ⋯ actions: new workspace, copy path, Paseo's project settings (rename and remove; web and desktop), edit
+ * (plugin icon and color), move to group, archive workspaces (bulk sheet). Open in new window and open in file manager
+ * are not available to plugins.
  */
 export function ProjectMenuModal({
   project,
@@ -62,11 +63,14 @@ export function ProjectMenuModal({
   onEdit,
   onMove,
   onArchiveMany,
+  onOpenSettings,
   onClose,
   theme,
 }: {
   project: ProjectMenuTarget | null;
   onNewWorkspace(reference: ProjectRef): void;
+  /** Opens Paseo's settings screen for the project; absent where a plugin cannot open it (native). */
+  onOpenSettings?(reference: ProjectRef): void;
   /** Opens the plugin project appearance editor (icon and color). */
   onEdit(project: ProjectTarget): void;
   onMove(project: ProjectTarget): void;
@@ -79,6 +83,7 @@ export function ProjectMenuModal({
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const settingsRef = project?.ref ?? null;
 
   useEffect(() => {
     setBusy(false);
@@ -119,6 +124,18 @@ export function ProjectMenuModal({
                   onNewWorkspace(reference);
                 }}
                 onCopyPath={(path) => void copyPath(path)}
+                theme={theme}
+              />
+            ) : null}
+            {settingsRef && onOpenSettings ? (
+              <MenuItem
+                label={t("projectMenu.projectSettings")}
+                icon="Settings"
+                disabled={busy}
+                onPress={() => {
+                  onClose();
+                  onOpenSettings(settingsRef);
+                }}
                 theme={theme}
               />
             ) : null}

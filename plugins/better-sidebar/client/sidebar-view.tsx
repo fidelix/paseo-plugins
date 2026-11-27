@@ -27,7 +27,8 @@ import {
 } from "../shared/groups";
 import { useCollapse, useViewCollapse } from "./collapse";
 import { CountChip, CountColumn } from "./count-chip";
-import { DragBlock, DragHandle, type DragItem, type DropTarget, DropIndicator, dragPressProps, useDragController } from "./drag";
+import { DragBlock, DragHandle, type DragItem, DropIndicator, dragPressProps, useDragController } from "./drag";
+import type { DropTarget, TreeRow } from "./drop-target";
 import { useDisplaySettings } from "./display-settings";
 import { type Appearance, isEmptyAppearance } from "../shared/appearance";
 import { useAppearance } from "./appearance";
@@ -45,7 +46,8 @@ import { useGroups } from "./groups";
 import { GroupMenuModal } from "./group-menu";
 import { MoveGroupModal, MoveProjectModal, type ProjectTarget } from "./move-project";
 import { NeedsYouSection } from "./needs-you";
-import { nestWorkspaces } from "./nesting";
+import { type RowNode, nestWorkspaces, rowTree, treeRows } from "./nesting";
+import { useHierarchy } from "./hierarchy";
 import { ProjectMenuModal, type ProjectMenuTarget } from "./project-menu";
 import { BulkArchiveModal } from "./bulk-archive";
 import { applyStoredOrder, moveKey } from "../shared/pinned-order";
@@ -57,8 +59,10 @@ import { type FilterOptions, ViewOptionsHeader } from "./view-options";
 import { WorkspaceActionsModal } from "./workspace-actions";
 import { useAllDescriptors, WorkspaceDescriptorFeed } from "./workspace-descriptors";
 import { TreeWorkspaceRow } from "./agent-tree";
+import { TREE_STEP } from "./workspace-row";
 import { SearchBox } from "./search-box";
 import { type JumpTracker, JumpPills, useJumpToRow } from "./jump-to-active";
+import { projectSettingsOpener } from "./paseo-compat";
 import { stickyStyle, useSurfaceBehind } from "./web";
 
 const DEFAULT_SETTINGS: DisplaySettings = displaySettings.device.schema.parse({});
@@ -136,8 +140,8 @@ const byLabelSection = (workspace: Snapshot) => {
 
 const hideBackground = (workspace: Snapshot) => !workspace.background;
 const matchNone = () => false;
+const NO_ROWS: readonly TreeRow[] = [];
 const byLabel = (workspace: Snapshot) => workspace.labels;
-const byParentWorkspace = (workspace: Snapshot) => workspace.parentWorkspace?.key ?? [];
 const isPinned = (workspace: Snapshot) => workspace.pinnedAt != null;
 const isPinnedForeground = (workspace: Snapshot) => isPinned(workspace) && hideBackground(workspace);
 /** Pinned section order, as in Paseo's sidebar: most recently pinned first. */
@@ -573,8 +577,9 @@ function FilterEmptyState({ onClear, theme }: { onClear(): void; theme: PluginSi
 
 export function BetterSidebarView({ active, navigation, theme }: PluginSidebarViewProps) {
   const t = useT();
-  const { state, filters: storedFilters, clearFilters } = useDisplaySettings();
+  const { state, filters: storedFilters, clearFilters, setOption } = useDisplaySettings();
   const settings = state.status === "ready" ? state.values : DEFAULT_SETTINGS;
+  const openProjectSettings = useMemo(() => projectSettingsOpener(navigation), [navigation]);
   /**
    * Paseo joins the same project across hosts with a shared `project.projectKey` carried on the full
    * workspace descriptor (not on the plugin snapshot). Map the host-qualified project ref keys used
@@ -768,22 +773,36 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
       );
   }, [grouping, sectionGroups, pinned, t]);
   const nesting = settings.nestSubAgents && grouping === "project";
-  /** Visible workspaces started by another workspace's agent, grouped by that workspace's key. */
+  const { parents: manualParents, setWorkspaceParent } = useHierarchy();
+  /** A parent set by dragging wins; otherwise, with nesting on, the workspace whose agent started it. */
+  const byParent = useCallback(
+    (workspace: Snapshot) => {
+      const manual = manualParents[workspace.ref.key];
+      if (manual !== undefined) return manual ?? [];
+      return nesting ? (workspace.parentWorkspace?.key ?? []) : [];
+    },
+    [manualParents, nesting],
+  );
+  /** Visible workspaces with a parent workspace, grouped by that workspace's key. */
   const childGroups = useWorkspaces({
-    where: nesting ? where : matchNone,
+    where: grouping === "project" ? where : matchNone,
     orderBy: SORTERS[settings.sort],
-    groupBy: byParentWorkspace,
+    groupBy: byParent,
   });
   const nestedProjects = useMemo(() => {
-    const childrenByParent = new Map(childGroups.map((group) => [String(group.key), group.items]));
+    // Saved orders hold each project's nested rows too; one combined list orders every set of siblings.
+    const stored = manualSort ? Object.values(ordersByIdentity).flat() : [];
+    const childrenByParent = new Map(
+      childGroups.map((group) => [
+        String(group.key),
+        stored.length > 0 ? applyStoredOrder(group.items, stored, (reference) => reference.key) : group.items,
+      ]),
+    );
     return new Map(projects.map((project) => [String(project.key), nestWorkspaces(project.items, childrenByParent)]));
-  }, [projects, childGroups]);
-  /** Draggable rows per project: nested workspaces move with their parent, so only top-level rows count. */
-  const projectItems = useMemo(
-    () =>
-      new Map(
-        [...nestedProjects].map(([projectKey, rows]) => [projectKey, rows.map((row) => row.reference.key)]),
-      ),
+  }, [projects, childGroups, manualSort, ordersByIdentity]);
+  /** Every displayed row per project, nested ones included, depth first. */
+  const projectRows = useMemo(
+    () => new Map([...nestedProjects].map(([projectKey, rows]) => [projectKey, treeRows(rows)])),
     [nestedProjects],
   );
   /** Full orders, before filters, so a drag made while filtered keeps the hidden items' places. */
@@ -875,15 +894,24 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
     },
     pinnedKeys: pinned.map((reference) => reference.key),
     projectKeys: containerProjectKeys,
-    workspaceKeys: (projectKey) => projectItems.get(projectKey) ?? [],
+    workspaceRows: (projectKey) => projectRows.get(projectKey) ?? NO_ROWS,
     onDrop: (item: DragItem, target: DropTarget) => {
-      if (item.kind === "workspace" && target.kind === "position") {
-        // Saves the displayed order (pinned rows excluded), which also drops archived workspaces.
-        const keys = projectItems.get(item.projectKey) ?? [];
-        void setProjectOrder(
-          item.projectKey,
-          mergeVisibleOrder(fullProjectOrder(item.projectKey), moveKey(keys, item.key, target.index)),
-        );
+      if (item.kind === "workspace" && target.kind === "nest") void setWorkspaceParent(item.key, target.parentKey);
+      if (item.kind === "workspace" && target.kind === "place") {
+        void setWorkspaceParent(item.key, target.parentKey);
+        // Saves the displayed order with the row moved (pinned rows excluded), which also drops archived workspaces.
+        // A spot among siblings needs a saved order, so this turns Manual order on.
+        const rows = projectRows.get(item.projectKey) ?? NO_ROWS;
+        const keys = rows.map((row) => row.key).filter((key) => key !== item.key);
+        let index = target.beforeKey !== null ? keys.indexOf(target.beforeKey) : -1;
+        if (index < 0) {
+          const siblings = rows.filter((row) => row.parentKey === target.parentKey && row.key !== item.key);
+          const last = siblings[siblings.length - 1];
+          index = last ? keys.indexOf(last.key) + 1 : target.parentKey ? keys.indexOf(target.parentKey) + 1 : keys.length;
+        }
+        keys.splice(index, 0, item.key);
+        void setProjectOrder(item.projectKey, mergeVisibleOrder(fullProjectOrder(item.projectKey), keys));
+        if (!settings.manualOrder) void setOption("manualOrder", true);
       }
       if (item.kind === "pinned" && target.kind === "position") {
         const keys = pinned.map((reference) => reference.key);
@@ -916,6 +944,16 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
     },
   });
   const pressProps = dragPressProps(drag);
+  /** Workspaces holding the dragged workspace, which must stack above their siblings too. */
+  const draggedAncestors = new Set<string>();
+  if (drag.dragging?.kind === "workspace") {
+    const byKey = new Map((projectRows.get(drag.dragging.projectKey) ?? NO_ROWS).map((row) => [row.key, row]));
+    let cursor = byKey.get(drag.dragging.key)?.parentKey ?? null;
+    while (cursor !== null && !draggedAncestors.has(cursor)) {
+      draggedAncestors.add(cursor);
+      cursor = byKey.get(cursor)?.parentKey ?? null;
+    }
+  }
   const activeKey = active.workspace?.key ?? null;
   /**
    * Where a workspace's row renders (the first label section in label grouping); null when it is not listed.
@@ -1029,7 +1067,6 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
     const collapsed = isCollapsed("projects", key);
     const item: DragItem = { kind: "project", key, groupId };
     const projectRef = projectRefs.get(key) ?? null;
-    const rowDrag = manualSort;
     const header = (
       <ProjectHeader
         title={title}
@@ -1055,53 +1092,48 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
         <NewWorkspaceRow onPress={() => navigation.openProject(projectRef)} theme={theme} metrics={metrics} />
       ) : null
     ) : (
-      (nestedProjects.get(key) ?? []).map(({ reference, descendants }) => {
-          const renderRow = (rowRef: WorkspaceRef, depth: number) =>
-            trackRow(
-              <TreeWorkspaceRow
-                key={rowRef.key}
-                reference={rowRef}
-                active={active.workspace?.key === rowRef.key}
-                navigation={navigation}
-                theme={theme}
-                settings={settings}
-                {...hostBadge(rowRef)}
-                depth={depth}
-                pressProps={rowDrag && depth === 0 ? pressProps : undefined}
-                onMenu={setMenuFor}
-              />,
-              rowRef.key,
-              {
-                active: activeSpot?.kind === "project" && activeSpot.projectKey === key && rowRef.key === activeKey,
-                latest: latestSpot?.kind === "project" && latestSpot.projectKey === key && rowRef.key === latestKey,
-              },
-            );
-          const children = descendants.map((child) => renderRow(child.reference, child.depth));
-          if (!rowDrag)
-            return children.length === 0 ? (
-              renderRow(reference, 0)
-            ) : (
-              <Fragment key={reference.key}>
-                {renderRow(reference, 0)}
-                {children}
-              </Fragment>
-            );
-          const rowItem: DragItem = { kind: "workspace", key: reference.key, projectKey: key, groupId };
+      (nestedProjects.get(key) ?? []).map((row) => {
+        /** A workspace block: its row (the drag handle) and, inside the same block, the rows nested under it. */
+        const renderNode = (node: RowNode, depth: number, parentKey: string | null): ReactNode => {
+          const rowRef = node.reference;
+          const rowItem: DragItem = { kind: "workspace", key: rowRef.key, projectKey: key, groupId };
           return (
             <DragBlock
-              key={reference.key}
+              key={rowRef.key}
               drag={drag}
               lifted={drag.isDragging(rowItem)}
-              onLayout={drag.onWorkspaceLayout(reference.key)}
+              raised={draggedAncestors.has(rowRef.key)}
+              onLayout={drag.onWorkspaceLayout(rowRef.key, parentKey)}
               theme={theme}
             >
               <DragHandle drag={drag} item={rowItem}>
-                {renderRow(reference, 0)}
+                {trackRow(
+                  <TreeWorkspaceRow
+                    reference={rowRef}
+                    active={active.workspace?.key === rowRef.key}
+                    navigation={navigation}
+                    theme={theme}
+                    settings={settings}
+                    {...hostBadge(rowRef)}
+                    depth={depth}
+                    simple={depth > 0 && !settings.fullNestedRows}
+                    projectInHeading
+                    pressProps={pressProps}
+                    onMenu={setMenuFor}
+                  />,
+                  rowRef.key,
+                  {
+                    active: activeSpot?.kind === "project" && activeSpot.projectKey === key && rowRef.key === activeKey,
+                    latest: latestSpot?.kind === "project" && latestSpot.projectKey === key && rowRef.key === latestKey,
+                  },
+                )}
               </DragHandle>
-              {children}
+              {node.children.map((child) => renderNode(child, depth + 1, rowRef.key))}
             </DragBlock>
           );
-        })
+        };
+        return renderNode(rowTree(row), 0, null);
+      })
     );
     // Stuck headings sit away from their measured layout slot, so drop targets under them are off.
     const sticky = drag.dragging ? undefined : stickyStyle(groupId ? groupHeadingHeight : 0, surface, STICKY_PROJECT_Z);
@@ -1448,7 +1480,15 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
                 </View>
               ) : null}
             </View>
-            <DropIndicator drag={drag} theme={theme} />
+            <DropIndicator
+              drag={drag}
+              theme={theme}
+              workspaceInset={(item, depth) => {
+                const group = groupsDoc.groups.find((entry) => entry.id === item.groupId);
+                const levels = !group ? 0 : parentOf(groupsDoc, group) ? 2 : 1;
+                return levels * nestIndent + metrics.rowIndent + depth * TREE_STEP;
+              }}
+            />
           </ScrollView>
           {showActiveJump || showLatestJump ? (
             <JumpPills
@@ -1513,6 +1553,7 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
         <ProjectMenuModal
           project={projectMenu}
           onNewWorkspace={(reference) => navigation.openProject(reference)}
+          onOpenSettings={openProjectSettings}
           onEdit={(target) => {
             setProjectMenu(null);
             setEditingAppearance({ kind: "project", project: target });
@@ -1574,7 +1615,25 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
           }
           ready={appearanceState.status === "ready"}
           saveError={appearanceState.saveError}
-          note={editingAppearance?.kind === "project" ? t("editor.projectNote") : undefined}
+          note={
+            editingAppearance?.kind !== "project"
+              ? undefined
+              : openProjectSettings
+                ? t("editor.projectSettingsNote")
+                : t("editor.projectSettingsNoteNative")
+          }
+          noteAction={
+            editingAppearance?.kind === "project" && openProjectSettings && projectRefs.has(editingAppearance.project.key)
+              ? {
+                  label: t("editor.openProjectSettings"),
+                  onPress: () => {
+                    const reference = projectRefs.get(editingAppearance.project.key);
+                    setEditingAppearance(null);
+                    if (reference) openProjectSettings(reference);
+                  },
+                }
+              : undefined
+          }
           onSave={(next) =>
             editingAppearance?.kind === "project"
               ? setProjectAppearance(editingAppearance.project.key, next)

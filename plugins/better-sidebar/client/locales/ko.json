@@ -174,8 +174,7 @@
     "icon": "아이콘",
     "noIcon": "없음",
     "orEmoji": "또는 이모지",
-    "emojiIcon": "이모지 아이콘",
-    "projectNote": "이 프로젝트의 이름을 바꾸거나 제거하려면 설정 > 사이드바에서 Paseo 기본 사이드바로 전환하세요. Paseo는 아직 플러그인에서 이 작업을 허용하지 않습니다."
+    "emojiIcon": "이모지 아이콘"
   },
   "fields": {
     "branch": "브랜치",
@@ -184,7 +183,8 @@
     "checks": "검사",
     "services": "서비스",
     "labels": "레이블",
-    "diffStats": "변경 통계"
+    "diffStats": "변경 통계",
+    "pluginBadges": "플러그인 배지"
   },
   "filter": {
     "host": "호스트",

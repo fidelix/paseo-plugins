@@ -33,10 +33,16 @@ The same project on several hosts shares one heading, one group, and one order, 
 
 - Groups and subgroups (one level deep) with a color and a Lucide icon or emoji. Colors for groups, projects, Pinned, and host tags come from the palette or a custom color picker with a hex field (and the system color dialog on desktop and web). Drag groups, subgroups, projects, and pinned workspaces to reorder them; long-press first on touch.
 - Workspaces started by another workspace's agent are listed under that workspace, one indent level per generation. Turn it off with **Nest sub-agent workspaces** in Display preferences.
+- Drag a workspace onto the middle of another to nest it there, or onto the edge between two rows to move it. Between rows, drag sideways to pick the nesting level; the line shows where it lands. Moving a workspace turns on **Manual order**. Nesting you set by hand overrides the automatic nesting.
+- Nested rows show line 1 only. Turn on **Full details on nested rows** to give them the same lines as top-level rows.
 - The list is a tree: the arrow left of a workspace shows its agents, and the arrow left of an agent shows the sub-agents it started. A sub-agent running in another workspace is listed in both places, under its parent agent (with the workspace it runs in) and in its own workspace. Press an agent to open it. Turn it off with **Show agents under workspaces**.
 - A Needs you section above Pinned lists agents on any connected host that wait on you: a permission prompt, a failed turn, or a last message that asks a question, hands you a step, or offers to do more. Press an entry to open the agent, or dismiss it until the agent says something new. Agents idle for more than 14 days and sub-agents (unless blocked on a permission) are left out. Turn it off with **Show Needs you** in Display preferences.
 - Group by project, status, or label, with a Pinned section in every mode.
 - Rows show status, branch, project, pull request number and state, checks, diff stats, running services with ports, labels, and last activity. Each field can go on line 2 or 3, or be hidden.
+- Other plugins' workspace row badges show at the end of line 2, as in Paseo's own sidebar. This needs a Paseo app that lets sidebar views draw them; on older apps the **Plugin badges** option is not shown.
+- On desktop and web, hovering a row slides in Archive and the actions menu at its right edge. Archive asks for a second press. On touch, the actions menu button stays visible.
+- Hovering a row on desktop and web also opens a card with the details the row does not already show: path, base branch, review decision, merge conflicts, failing checks with links, created time, and any hidden field. Branch and path have copy buttons.
+- The project menu opens Paseo's settings page for the project, where you rename or remove it. Plugins cannot do either directly.
 - Search by title, branch, project, label, or host, and filter by host, project, or label. Hide the search bar with **Show search bar** in Display preferences.
 - Jump to current and Jump to latest pills bring the open or most recently prompted workspace back into view, expanding collapsed groups on the way.
 - Sections can start collapsed by default. Collapsed groups and projects show a count and the most urgent status.
@@ -49,7 +55,7 @@ The same project on several hosts shares one heading, one group, and one order, 
 
 ## What is stored where
 
-Groups, project order, heading colors and icons, display preferences, manual workspace and Pinned order, and Needs you dismissals are saved on each device and mirrored to the host that owns the view, so your devices share them. Filters and collapsed state stay on the device. To fill Needs you, the plugin reads the last part of each candidate agent's timeline from its host. It contacts no service outside Paseo.
+Groups, project order, heading colors and icons, display preferences, manual workspace and Pinned order, workspace nesting set by dragging, and Needs you dismissals are saved on each device and mirrored to the host that owns the view, so your devices share them. Filters and collapsed state stay on the device. To fill Needs you, the plugin reads the last part of each candidate agent's timeline from its host. It contacts no service outside Paseo.
 
 ## Development
 

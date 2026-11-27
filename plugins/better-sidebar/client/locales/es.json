@@ -174,8 +174,7 @@
     "icon": "Icono",
     "noIcon": "Ninguno",
     "orEmoji": "O emoji",
-    "emojiIcon": "Icono emoji",
-    "projectNote": "Para renombrar o quitar este proyecto, cambia a la barra lateral predeterminada de Paseo en Ajustes > Barra lateral. Paseo aún no permite que los plugins lo hagan."
+    "emojiIcon": "Icono emoji"
   },
   "fields": {
     "branch": "Rama",
@@ -184,7 +183,8 @@
     "checks": "Comprobaciones",
     "services": "Servicios",
     "labels": "Etiquetas",
-    "diffStats": "Cambios"
+    "diffStats": "Cambios",
+    "pluginBadges": "Insignias de plugins"
   },
   "filter": {
     "host": "Host",

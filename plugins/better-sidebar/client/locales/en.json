@@ -36,7 +36,35 @@
     "weeksAgo": "{{count}}w ago"
   },
   "row": {
-    "archiving": "Archiving…"
+    "archiving": "Archiving…",
+    "archive": "Archive {{name}}",
+    "archiveConfirm": "Archive?",
+    "archiveConfirmA11y": "Press again to archive {{name}}",
+    "archiveFailed": "Could not archive: {{error}}"
+  },
+  "card": {
+    "status": "Status",
+    "name": "Name",
+    "path": "Path",
+    "base": "Base",
+    "review": "Review",
+    "reviewDecision": {
+      "approved": "Approved",
+      "changes_requested": "Changes requested",
+      "pending": "Waiting for review"
+    },
+    "merge": "Merge",
+    "conflicts": "Has conflicts",
+    "checksFailed_one": "{{count}} failed",
+    "checksFailed_other": "{{count}} failed",
+    "checksPending_one": "{{count}} pending",
+    "checksPending_other": "{{count}} pending",
+    "checksPassed_one": "{{count}} passed",
+    "checksPassed_other": "{{count}} passed",
+    "lastActivity": "Last activity",
+    "created": "Created",
+    "copy": "Copy",
+    "copied": "Copied"
   },
   "tree": {
     "untitled": "Untitled agent",
@@ -180,7 +208,8 @@
     "fallbackTitle": "Project",
     "editProject": "Edit project…",
     "editTitle": "Edit {{name}}",
-    "archiveWorkspaces": "Archive workspaces…"
+    "archiveWorkspaces": "Archive workspaces…",
+    "projectSettings": "Project settings"
   },
   "move": {
     "title": "Move {{name}}",
@@ -202,7 +231,9 @@
     "noIcon": "None",
     "orEmoji": "Or emoji",
     "emojiIcon": "Emoji icon",
-    "projectNote": "To rename or remove this project, switch to Paseo's default sidebar in Settings > Sidebar. Paseo does not let plugins do this yet."
+    "projectSettingsNote": "Rename or remove this project in Paseo's project settings.",
+    "projectSettingsNoteNative": "To rename or remove this project, open Settings, choose its host, then Projects.",
+    "openProjectSettings": "Open project settings"
   },
   "fields": {
     "branch": "Branch",
@@ -211,7 +242,8 @@
     "checks": "Checks",
     "services": "Services",
     "labels": "Labels",
-    "diffStats": "Diff stats"
+    "diffStats": "Diff stats",
+    "pluginBadges": "Plugin badges"
   },
   "filter": {
     "host": "Host",
@@ -243,6 +275,7 @@
     "showNeedsYou": "Show Needs you",
     "manualOrder": "Manual order",
     "nestSubAgents": "Nest sub-agent workspaces",
+    "fullNestedRows": "Full details on nested rows",
     "showAgents": "Show agents under workspaces",
     "sort": "Sort",
     "checks": "Checks",

@@ -1,4 +1,39 @@
 import type { WorkspaceRef } from "@getpaseo/plugin/client";
+import type { TreeRow } from "./drop-target";
+
+/** A workspace and the workspaces nested under it. */
+export interface RowNode {
+  readonly reference: WorkspaceRef;
+  readonly children: readonly RowNode[];
+}
+
+/** A top-level row's descendants (depth first, with depths) as a tree. */
+export function rowTree(row: NestedRow): RowNode {
+  const root = { reference: row.reference, children: [] as RowNode[] };
+  const stack: { node: typeof root; depth: number }[] = [{ node: root, depth: 0 }];
+  for (const child of row.descendants) {
+    while (stack.length > 1 && stack[stack.length - 1].depth >= child.depth) stack.pop();
+    const node = { reference: child.reference, children: [] as RowNode[] };
+    stack[stack.length - 1].node.children.push(node);
+    stack.push({ node, depth: child.depth });
+  }
+  return root;
+}
+
+/** A project's rows in display order, each with its parent and depth. */
+export function treeRows(rows: readonly NestedRow[]): TreeRow[] {
+  const list: TreeRow[] = [];
+  for (const row of rows) {
+    list.push({ key: row.reference.key, parentKey: null, depth: 0 });
+    const parents: string[] = [row.reference.key];
+    for (const child of row.descendants) {
+      parents.length = child.depth;
+      list.push({ key: child.reference.key, parentKey: parents[child.depth - 1] ?? null, depth: child.depth });
+      parents.push(child.reference.key);
+    }
+  }
+  return list;
+}
 
 /** A workspace started by an agent in another listed workspace, at its depth below that workspace. */
 export interface NestedChild {

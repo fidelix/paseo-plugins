@@ -174,8 +174,7 @@
     "icon": "图标",
     "noIcon": "无",
     "orEmoji": "或表情",
-    "emojiIcon": "表情图标",
-    "projectNote": "要重命名或移除此项目，请在“设置 > 侧栏”中切换到 Paseo 默认侧栏。Paseo 目前不允许插件执行此操作。"
+    "emojiIcon": "表情图标"
   },
   "fields": {
     "branch": "分支",
@@ -184,7 +183,8 @@
     "checks": "检查",
     "services": "服务",
     "labels": "标签",
-    "diffStats": "差异统计"
+    "diffStats": "差异统计",
+    "pluginBadges": "插件徽章"
   },
   "filter": {
     "host": "主机",

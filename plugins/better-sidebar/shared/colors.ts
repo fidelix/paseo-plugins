@@ -20,6 +20,17 @@ export function normalizeHex(input: string): string | null {
   return null;
 }
 
+/** A `#rgb`, `#rrggbb`, or `rgb()` color at the given opacity; any other color comes back unchanged. */
+export function withAlpha(color: string, alpha: number): string {
+  const hex = normalizeHex(color);
+  if (hex) {
+    const value = Number.parseInt(hex.slice(1), 16);
+    return `rgba(${value >> 16}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`;
+  }
+  const rgb = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(color);
+  return rgb ? `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, ${alpha})` : color;
+}
+
 /** HSL (hue in degrees, saturation and lightness 0 to 100) as `#rrggbb`. */
 export function hslToHex(hue: number, saturation: number, lightness: number): string {
   const s = saturation / 100;

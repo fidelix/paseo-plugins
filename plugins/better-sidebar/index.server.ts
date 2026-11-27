@@ -2,6 +2,7 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { appearanceSettings } from "./shared/appearance";
 import { displaySettings } from "./shared/display-settings";
 import { groupsSettings } from "./shared/groups";
+import { hierarchySettings } from "./shared/hierarchy";
 import { dismissalSettings } from "./shared/needs-you";
 import { pinnedOrderSettings } from "./shared/pinned-order";
 import { workspaceOrderSettings } from "./shared/workspace-order";
@@ -13,5 +14,6 @@ export default function contribute(server: PluginServerContext) {
   server.registerSettings(workspaceOrderSettings.host);
   server.registerSettings(pinnedOrderSettings.host);
   server.registerSettings(dismissalSettings.host);
+  server.registerSettings(hierarchySettings.host);
   return () => {};
 }

@@ -18,6 +18,8 @@ export const ROW_FIELDS = [
   "diffStats",
   "services",
   "labels",
+  /** Other plugins' workspace row badges, drawn by Paseo; always last on its line. */
+  "pluginBadges",
 ] as const;
 export type RowField = (typeof ROW_FIELDS)[number];
 
@@ -29,6 +31,7 @@ export const DEFAULT_FIELD_PLACEMENTS: Readonly<Record<RowField, FieldPlacement>
   services: "line3",
   labels: "line3",
   diffStats: "line3",
+  pluginBadges: "line2",
 };
 
 /** Named host tag colors: none (muted text, no fill), the theme accent, or one of the named group colors. */
@@ -128,6 +131,7 @@ export const displaySettings = defineSyncedSettings({
         services: placement.default(DEFAULT_FIELD_PLACEMENTS.services),
         labels: placement.default(DEFAULT_FIELD_PLACEMENTS.labels),
         diffStats: placement.default(DEFAULT_FIELD_PLACEMENTS.diffStats),
+        pluginBadges: placement.default(DEFAULT_FIELD_PLACEMENTS.pluginBadges),
       })
       .default({ ...DEFAULT_FIELD_PLACEMENTS }),
     title: z.enum(TITLE_SOURCES).default("title"),
@@ -150,6 +154,8 @@ export const displaySettings = defineSyncedSettings({
     indentation: z.enum(INDENTATIONS).default("small"),
     /** In project grouping, list a workspace started by another workspace's agent under that workspace. */
     nestSubAgents: z.boolean().default(true),
+    /** Nested workspace rows use the same lines as top-level rows; off, they show line 1 only. */
+    fullNestedRows: z.boolean().default(false),
     /** Workspace rows expand to their agents, and agent rows to the sub-agents they started. */
     showAgents: z.boolean().default(true),
     /** The search field in the view header. Hidden, it leaves only the header buttons and matches nothing. */
