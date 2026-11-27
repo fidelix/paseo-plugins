@@ -1,6 +1,6 @@
-import { useSettings } from "@getpaseo/plugin/client";
 import { useCallback } from "react";
 import { EMPTY_GROUPS, type Group, type GroupsDocument, groupsSettings, parentOf } from "../shared/groups";
+import { useSyncedSettings } from "./synced-settings";
 
 /** Editable group fields; the id is assigned on create and never changes, the parent changes by moving. */
 export type GroupDraft = Omit<Group, "id" | "parentId">;
@@ -9,9 +9,9 @@ function newGroupId(): string {
   return `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** Host-scoped groups document (shared across devices) plus an atomic updater and group actions. */
+/** Synced groups document (shared across devices) plus an atomic updater and group actions. */
 export function useGroups() {
-  const state = useSettings(groupsSettings);
+  const state = useSyncedSettings(groupsSettings);
   const groups = state.status === "ready" ? state.values : EMPTY_GROUPS;
   const update = useCallback(
     (patch: (doc: GroupsDocument) => GroupsDocument): Promise<boolean> => {

@@ -2,6 +2,7 @@ import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import { filtersSchema } from "./filters";
 import { GROUP_COLORS } from "./groups";
+import { defineSyncedSettings, syncStamp } from "./synced-settings";
 
 /** Where a row field renders. Line 1 (status dot, title, last activity) is fixed. */
 export const FIELD_PLACEMENTS = ["line2", "line3", "hidden"] as const;
@@ -99,9 +100,6 @@ export const LIST_INSET = 17;
 /** Row indentation past a top-level heading's left padding. */
 const INDENT_METRICS: Record<Indentation, number> = { small: 4, medium: 10, large: 16 };
 
-/** Version 1 indentation values, mapped to the renamed option with the same spacing. */
-const V1_INDENTATIONS: Record<string, Indentation> = { none: "small", small: "medium", default: "large" };
-
 export function densityMetrics(settings: DisplaySettings): DensityMetrics {
   return {
     ...TEXT_METRICS[settings.textSize],
@@ -113,17 +111,10 @@ export function densityMetrics(settings: DisplaySettings): DensityMetrics {
 
 const placement = z.enum(FIELD_PLACEMENTS);
 
-/** Host-scoped (shared across devices) display preferences. Filters stay per device (`deviceDisplaySettings`). */
-export const displaySettings = defineSettings({
+/** Synced (shared across devices) display preferences. Filters stay per device (`filterSettings`). */
+export const displaySettings = defineSyncedSettings({
   id: "display",
-  scope: "host",
-  version: 2,
-  migrate: (values, fromVersion) => {
-    if (fromVersion >= 2 || typeof values !== "object" || values === null) return values;
-    const { indentation } = values as { indentation?: unknown };
-    if (typeof indentation !== "string" || !(indentation in V1_INDENTATIONS)) return values;
-    return { ...values, indentation: V1_INDENTATIONS[indentation] };
-  },
+  version: 1,
   schema: z.object({
     fields: z
       .object({
@@ -154,24 +145,23 @@ export const displaySettings = defineSettings({
     textSize: z.enum(TEXT_SIZES).default("default"),
     rowHeight: z.enum(ROW_HEIGHTS).default("default"),
     indentation: z.enum(INDENTATIONS).default("small"),
+    /** In project grouping, list a workspace started by another workspace's agent under that workspace. */
+    nestSubAgents: z.boolean().default(true),
+    updatedAt: syncStamp,
   }),
 });
 
-/**
- * Device-scoped document under the same id, where display preferences were stored before they moved to
- * the host. It now holds the host, project, and label filters (empty lists mean "all"); its older display
- * fields are kept (loose object) so they can be copied to the host once (see `useCopyDeviceToHost`).
- */
-export const deviceDisplaySettings = defineSettings({
-  id: "display",
+/** Device-scoped host, project, and label filters (empty lists mean "all"). */
+export const filterSettings = defineSettings({
+  id: "filters",
   scope: "device",
   version: 1,
-  schema: z.looseObject({
+  schema: z.object({
     filters: filtersSchema,
   }),
 });
 
-export type DisplaySettings = z.output<typeof displaySettings.schema>;
+export type DisplaySettings = z.output<typeof displaySettings.device.schema>;
 
 /** Fields placed on the given line, in render order. */
 export function fieldsOnLine(settings: DisplaySettings, line: "line2" | "line3"): RowField[] {

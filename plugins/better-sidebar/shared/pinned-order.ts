@@ -1,29 +1,19 @@
-import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
+import { defineSyncedSettings, syncStamp } from "./synced-settings";
 
-const pinnedOrderSchema = z.object({
-  order: z.array(z.string()).default([]),
-});
-
-/** Host-scoped (shared across devices) manual order of the Pinned section, as workspace ref keys. Unlisted pins keep pinned-at order. */
-export const pinnedOrderSettings = defineSettings({
+/** Synced (shared across devices) manual order of the Pinned section, as workspace ref keys. Unlisted pins keep pinned-at order. */
+export const pinnedOrderSettings = defineSyncedSettings({
   id: "pinned-order",
-  scope: "host",
   version: 1,
-  schema: pinnedOrderSchema,
+  schema: z.object({
+    order: z.array(z.string()).default([]),
+    updatedAt: syncStamp,
+  }),
 });
 
-/** The device-scoped document this order was stored in before it moved to the host; read only to copy it there once. */
-export const devicePinnedOrderSettings = defineSettings({
-  id: "pinned-order",
-  scope: "device",
-  version: 1,
-  schema: pinnedOrderSchema,
-});
+export type PinnedOrderState = z.output<typeof pinnedOrderSettings.device.schema>;
 
-export type PinnedOrderState = z.output<typeof pinnedOrderSettings.schema>;
-
-export const EMPTY_PINNED_ORDER: PinnedOrderState = pinnedOrderSettings.schema.parse({});
+export const EMPTY_PINNED_ORDER: PinnedOrderState = pinnedOrderSettings.device.schema.parse({});
 
 /**
  * Applies a stored order the way Paseo's sidebar does: items named in `stored` swap into the

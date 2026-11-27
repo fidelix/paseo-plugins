@@ -5,22 +5,21 @@ import {
   type FieldPlacement,
   type HostColor,
   type RowField,
-  deviceDisplaySettings,
   displaySettings,
+  filterSettings,
 } from "../shared/display-settings";
 import { type FilterKind, type Filters, filtersSchema, toggleEntry } from "../shared/filters";
-import { useCopyDeviceToHost } from "./copy-to-host";
+import { useSyncedSettings } from "./synced-settings";
 
 const NO_FILTERS: Filters = filtersSchema.parse(undefined);
 
 /**
- * Host-scoped display settings (shared across devices) plus setters for a field's placement and the view
+ * Synced display settings (shared across devices) plus setters for a field's placement and the view
  * options, and the device-scoped filters with their setters.
  */
 export function useDisplaySettings() {
-  const state = useSettings(displaySettings);
-  const device = useSettings(deviceDisplaySettings);
-  useCopyDeviceToHost(displaySettings, state, device);
+  const state = useSyncedSettings(displaySettings);
+  const device = useSettings(filterSettings);
   const filters = device.status === "ready" ? device.values.filters : NO_FILTERS;
   const update = useCallback(
     (patch: (values: DisplaySettings) => DisplaySettings): Promise<boolean> => {

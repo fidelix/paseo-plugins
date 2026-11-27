@@ -1,6 +1,6 @@
 import type { PluginHostSummary, WorkspaceRef } from "@getpaseo/plugin/client";
 import { getPaseoClient } from "@getpaseo/plugin/client";
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
 // Derived from the SDK so the plugin builds without @getpaseo/client installed.
 type PaseoApi = ReturnType<typeof getPaseoClient>;
@@ -76,30 +76,44 @@ class DescriptorStore {
   }
 }
 
-/** Subscribes to one online host's workspace directory and mirrors it into the store. Returns cleanup. */
+const RETRY_FIRST_MS = 2_000;
+const RETRY_MAX_MS = 60_000;
+
+/**
+ * Subscribes to one online host's workspace directory and mirrors it into the store, retrying with backoff
+ * when the subscription fails. Returns cleanup.
+ */
 function followHost(store: DescriptorStore, hostId: string): () => void {
   let disposed = false;
   let release: (() => void) | null = null;
-  getPaseoClient(hostId)
-    .workspaces.list({ subscribe: {}, filter: { includeBackground: true } })
-    .then((result) => {
-      const { subscription } = result;
-      const unsubscribe = subscription.subscribe({
-        snapshot: (snapshot) => store.replaceHost(hostId, snapshot.entries),
-        update: (message) => {
-          if (message.type === "workspace_update") store.apply(hostId, message.payload);
-        },
+  let retry: ReturnType<typeof setTimeout> | null = null;
+  const start = (delay: number) => {
+    getPaseoClient(hostId)
+      .workspaces.list({ subscribe: {}, filter: { includeBackground: true } })
+      .then((result) => {
+        const { subscription } = result;
+        const unsubscribe = subscription.subscribe({
+          snapshot: (snapshot) => store.replaceHost(hostId, snapshot.entries),
+          update: (message) => {
+            if (message.type === "workspace_update") store.apply(hostId, message.payload);
+          },
+        });
+        release = () => {
+          unsubscribe();
+          void subscription.release().catch((error) => console.error("[better-sidebar] feed release failed", error));
+        };
+        if (disposed) release();
+        else store.replaceHost(hostId, result.entries);
+      })
+      .catch((error) => {
+        console.error(`[better-sidebar] workspace feed failed for host ${hostId}`, error);
+        if (!disposed) retry = setTimeout(() => start(Math.min(delay * 2, RETRY_MAX_MS)), delay);
       });
-      release = () => {
-        unsubscribe();
-        void subscription.release().catch((error) => console.error("[sidebar-plus] feed release failed", error));
-      };
-      if (disposed) release();
-      else store.replaceHost(hostId, result.entries);
-    })
-    .catch((error) => console.error(`[sidebar-plus] workspace feed failed for host ${hostId}`, error));
+  };
+  start(RETRY_FIRST_MS);
   return () => {
     disposed = true;
+    if (retry) clearTimeout(retry);
     release?.();
     store.removeHost(hostId);
   };
@@ -107,7 +121,10 @@ function followHost(store: DescriptorStore, hostId: string): () => void {
 
 const DescriptorContext = createContext<DescriptorStore | null>(null);
 
-/** Keeps one live descriptor subscription per online host while mounted. */
+/**
+ * Keeps one live descriptor subscription per online host while mounted. Hosts are followed and released
+ * one by one, so a host connecting or dropping leaves the other hosts' pull request and check data alone.
+ */
 export function WorkspaceDescriptorFeed({
   hosts,
   children,
@@ -116,18 +133,30 @@ export function WorkspaceDescriptorFeed({
   children: ReactNode;
 }) {
   const store = useMemo(() => new DescriptorStore(), []);
+  const followed = useRef(new Map<string, () => void>());
   const onlineIds = hosts
     .filter((host) => host.status === "online")
     .map((host) => host.serverId)
     .sort()
     .join("\n");
   useEffect(() => {
-    if (!onlineIds) return;
-    const cleanups = onlineIds.split("\n").map((hostId) => followHost(store, hostId));
-    return () => {
-      for (const cleanup of cleanups) cleanup();
-    };
+    const online = new Set(onlineIds ? onlineIds.split("\n") : []);
+    for (const [hostId, cleanup] of followed.current) {
+      if (online.has(hostId)) continue;
+      cleanup();
+      followed.current.delete(hostId);
+    }
+    for (const hostId of online) {
+      if (!followed.current.has(hostId)) followed.current.set(hostId, followHost(store, hostId));
+    }
   }, [store, onlineIds]);
+  useEffect(() => {
+    const current = followed.current;
+    return () => {
+      for (const cleanup of current.values()) cleanup();
+      current.clear();
+    };
+  }, []);
   return <DescriptorContext.Provider value={store}>{children}</DescriptorContext.Provider>;
 }
 

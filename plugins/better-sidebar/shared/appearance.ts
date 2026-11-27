@@ -1,6 +1,6 @@
-import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import { GROUP_COLORS, groupIcon } from "./groups";
+import { defineSyncedSettings, syncStamp } from "./synced-settings";
 
 /** A heading's color and icon, as on groups. Both default to none. */
 const appearance = z.object({
@@ -12,23 +12,23 @@ export type Appearance = z.output<typeof appearance>;
 export const NO_APPEARANCE: Appearance = { color: null, icon: null };
 
 /**
- * Host-scoped (shared across devices) Sidebar+ heading appearance for projects and the Pinned section.
+ * Synced (shared across devices) heading appearance for projects and the Pinned section.
  * `projects` maps a project key (`ProjectRef.key`, host-qualified) to its appearance; unmapped projects have none.
- * Paseo's own project icon is not readable or settable from plugins (SDK 0.17.3).
+ * Paseo's own project icon is not readable or settable from plugins (SDK 0.18.0).
  */
-export const appearanceSettings = defineSettings({
+export const appearanceSettings = defineSyncedSettings({
   id: "appearance",
-  scope: "host",
   version: 1,
   schema: z.object({
     projects: z.record(z.string(), appearance).default({}),
     pinned: appearance.default(NO_APPEARANCE),
+    updatedAt: syncStamp,
   }),
 });
 
-export type AppearanceDocument = z.output<typeof appearanceSettings.schema>;
+export type AppearanceDocument = z.output<typeof appearanceSettings.device.schema>;
 
-export const EMPTY_APPEARANCE: AppearanceDocument = appearanceSettings.schema.parse({});
+export const EMPTY_APPEARANCE: AppearanceDocument = appearanceSettings.device.schema.parse({});
 
 /** True when the appearance sets neither a color nor an icon. */
 export function isEmptyAppearance(value: Appearance): boolean {

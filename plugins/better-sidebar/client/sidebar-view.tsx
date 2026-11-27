@@ -57,7 +57,7 @@ import { SearchBox } from "./search-box";
 import { type JumpTracker, JumpPills, useJumpToRow } from "./jump-to-active";
 import { stickyStyle, useSurfaceBehind } from "./web";
 
-const DEFAULT_SETTINGS: DisplaySettings = displaySettings.schema.parse({});
+const DEFAULT_SETTINGS: DisplaySettings = displaySettings.device.schema.parse({});
 
 type Snapshot = PluginWorkspaceSnapshot;
 
@@ -762,8 +762,12 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
   /** Displayed projects of a top-level group, its subgroups included. */
   const allMembersOf = (groupId: string) =>
     projects.filter((project) => topGroupOfProject(groupsDoc, String(project.key))?.id === groupId);
-  /** Project keys are host-qualified, so every workspace in a project shares one host. */
-  const projectHost = (project: (typeof projects)[number]) => project.items[0]?.hostId ?? "";
+  const allProjects = useProjects();
+  /** Workspace groups are keyed by the project ref key. */
+  const projectRefs = useMemo(() => new Map(allProjects.map((reference) => [reference.key, reference])), [allProjects]);
+  /** From the project ref: a project whose workspaces are all pinned has no rows left to read a host from. */
+  const projectHost = (project: (typeof projects)[number]) =>
+    projectRefs.get(String(project.key))?.hostId ?? project.items[0]?.hostId ?? "";
   const multiHost = settings.showHosts && new Set(projects.map(projectHost)).size > 1;
   const ungrouped =
     grouping === "project" ? projects.filter((project) => !groupOfProject(groupsDoc, String(project.key))) : [];
@@ -922,9 +926,6 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
       );
     return <View key={key}>{content}</View>;
   };
-  const allProjects = useProjects();
-  /** Workspace groups are keyed by the project ref key. */
-  const projectRefs = useMemo(() => new Map(allProjects.map((reference) => [reference.key, reference])), [allProjects]);
   const metrics = useMemo(() => densityMetrics(settings), [settings]);
   const hostLabel = (hostId: string) => hostLabels.get(hostId) ?? hostId;
   const renderProject = (

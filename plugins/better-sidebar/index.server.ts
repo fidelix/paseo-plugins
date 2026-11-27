@@ -6,10 +6,10 @@ import { pinnedOrderSettings } from "./shared/pinned-order";
 import { workspaceOrderSettings } from "./shared/workspace-order";
 
 export default function contribute(server: PluginServerContext) {
-  server.registerSettings(groupsSettings);
-  server.registerSettings(appearanceSettings);
-  server.registerSettings(displaySettings);
-  server.registerSettings(workspaceOrderSettings);
-  server.registerSettings(pinnedOrderSettings);
+  server.registerSettings(groupsSettings.host);
+  server.registerSettings(appearanceSettings.host);
+  server.registerSettings(displaySettings.host);
+  server.registerSettings(workspaceOrderSettings.host);
+  server.registerSettings(pinnedOrderSettings.host);
   return () => {};
 }

@@ -1,5 +1,5 @@
-import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
+import { defineSyncedSettings, syncStamp } from "./synced-settings";
 
 /** Named group colors. Stored by name; the client maps each to a display color. */
 export const GROUP_COLORS = ["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"] as const;
@@ -27,21 +27,21 @@ const group = z.object({
 export type Group = z.output<typeof group>;
 
 /**
- * Host-scoped (shared across devices) groups document.
+ * Synced (shared across devices) groups document.
  * `groups` array order is the display order (top-level groups, and each group's subgroups among themselves). `membership` maps a project key
  * (`ProjectRef.key`, host-qualified) to a group id; unmapped projects are ungrouped.
  * `projectOrder` is the plugin's project display order (project keys) inside every group and ungrouped;
  * unlisted projects follow, in their natural order.
  */
-export const groupsSettings = defineSettings({
+export const groupsSettings = defineSyncedSettings({
   id: "groups",
-  scope: "host",
   version: 1,
   schema: z
     .object({
       groups: z.array(group).default([]),
       membership: z.record(z.string(), z.string()).default({}),
       projectOrder: z.array(z.string()).default([]),
+      updatedAt: syncStamp,
     })
     .refine((doc) => new Set(doc.groups.map((entry) => entry.id)).size === doc.groups.length, {
       message: "Group ids must be unique",
@@ -49,9 +49,9 @@ export const groupsSettings = defineSettings({
     }),
 });
 
-export type GroupsDocument = z.output<typeof groupsSettings.schema>;
+export type GroupsDocument = z.output<typeof groupsSettings.device.schema>;
 
-export const EMPTY_GROUPS: GroupsDocument = groupsSettings.schema.parse({});
+export const EMPTY_GROUPS: GroupsDocument = groupsSettings.device.schema.parse({});
 
 /** The group a project belongs to, or null when ungrouped or its group no longer exists. */
 export function groupOfProject(doc: GroupsDocument, projectKey: string): Group | null {

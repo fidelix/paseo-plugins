@@ -1,4 +1,3 @@
-import { useSettings } from "@getpaseo/plugin/client";
 import { useCallback } from "react";
 import {
   type Appearance,
@@ -7,10 +6,11 @@ import {
   appearanceSettings,
   isEmptyAppearance,
 } from "../shared/appearance";
+import { useSyncedSettings } from "./synced-settings";
 
-/** Host-scoped project and Pinned heading appearance (shared across devices), with lookups and setters. */
+/** Synced project and Pinned heading appearance (shared across devices), with lookups and setters. */
 export function useAppearance() {
-  const state = useSettings(appearanceSettings);
+  const state = useSyncedSettings(appearanceSettings);
   const doc = state.status === "ready" ? state.values : EMPTY_APPEARANCE;
   const projectAppearance = useCallback(
     (projectKey: string): Appearance => doc.projects[projectKey] ?? NO_APPEARANCE,
