@@ -42,6 +42,7 @@ import { type MessageKey, useT } from "./i18n";
 import { useGroups } from "./groups";
 import { GroupMenuModal } from "./group-menu";
 import { MoveGroupModal, MoveProjectModal, type ProjectTarget } from "./move-project";
+import { NeedsYouSection } from "./needs-you";
 import { nestWorkspaces } from "./nesting";
 import { ProjectMenuModal, type ProjectMenuTarget } from "./project-menu";
 import { BulkArchiveModal } from "./bulk-archive";
@@ -59,6 +60,8 @@ import { type JumpTracker, JumpPills, useJumpToRow } from "./jump-to-active";
 import { stickyStyle, useSurfaceBehind } from "./web";
 
 const DEFAULT_SETTINGS: DisplaySettings = displaySettings.device.schema.parse({});
+/** Collapse key of the Needs you section, among the status and label section keys. */
+const NEEDS_YOU_SECTION = "needs-you";
 
 type Snapshot = PluginWorkspaceSnapshot;
 
@@ -578,7 +581,7 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
   const collapse = useCollapse();
   /** Search query, kept in memory only (not saved). */
   const [query, setQuery] = useState("");
-  const search = normalizeQuery(query);
+  const search = settings.showSearch ? normalizeQuery(query) : "";
   const searching = search !== "";
   /** undefined: editor closed; null: creating; a group: editing it. */
   const [editing, setEditing] = useState<Group | null | undefined>(undefined);
@@ -1178,7 +1181,13 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
           filters={filters}
           filterOptions={{ projects: projectOptions, labels: labelOptions }}
           onNewGroup={() => newGroup()}
-          search={<SearchBox value={query} onChange={setQuery} theme={theme} />}
+          search={
+            settings.showSearch ? (
+              <SearchBox value={query} onChange={setQuery} theme={theme} />
+            ) : (
+              <View style={{ flex: 1 }} />
+            )
+          }
           rightInset={scrollbarGutter}
           collapseByDefault={collapse.collapsedByDefault}
           onCollapseByDefaultChange={(value) => void collapse.setDefaultCollapsed(value)}
@@ -1222,6 +1231,16 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
                   if (filtersActive) void clearFilters();
                 }}
                 theme={theme}
+              />
+            ) : null}
+            {settings.showNeedsYou && !search ? (
+              <NeedsYouSection
+                activeAgentKey={active.agent?.key ?? null}
+                collapsed={isCollapsed("sections", NEEDS_YOU_SECTION)}
+                onToggle={() => void toggle("sections", NEEDS_YOU_SECTION)}
+                navigation={navigation}
+                theme={theme}
+                metrics={metrics}
               />
             ) : null}
             {pinned.length > 0 ? (

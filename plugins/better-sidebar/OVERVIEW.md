@@ -17,6 +17,13 @@ It is built for setups with more than one host: your layout stays the same when 
 - Collapsed groups and projects show a count, plus a status dot when work needs attention or is running. Sections can start collapsed by default.
 - Group by project, status, or label. Sort by name, last activity, or creation date, or drag workspaces into a manual order.
 
+## Needs you
+
+- A section above Pinned lists agents on any connected host that wait on you: a permission prompt, a failed turn, or a last message that asks a question, hands you a step, or offers to do more.
+- Each entry shows what kind of input is needed, the agent title, and the part of the message that asks. Press it to open the agent.
+- Dismiss an entry to hide it until the agent says something new. Dismissals are shared across your devices.
+- Agents idle for more than 14 days are left out. Turn the section off in Display preferences.
+
 ## Workspace rows
 
 - Status: running, needs input, attention, done, or failed.
@@ -27,7 +34,7 @@ It is built for setups with more than one host: your layout stays the same when 
 
 ## Find and act
 
-- Search matches title, branch, project, label, and host. Filter by host, project, or label.
+- Search matches title, branch, project, label, and host. Filter by host, project, or label. The search bar can be hidden in Display preferences.
 - Jump to current and Jump to latest bring the open or most recently prompted workspace back into view.
 - The workspace menu copies the path or branch, renames, pins, edits labels, and archives with a confirm step.
 - The project menu starts a workspace, copies the path, sets a color and icon, moves the project to a group, and bulk-archives workspaces.
@@ -35,9 +42,10 @@ It is built for setups with more than one host: your layout stays the same when 
 ## Data access
 
 - Reads workspaces, projects, and hosts from your connected Paseo hosts, including pull request, checks, and service details.
+- Reads agents and the last part of their timelines to find the ones waiting on you.
 - Changes a workspace (rename, pin, labels, archive) only when you choose that action.
-- Groups, project order, heading colors and icons, display preferences, and manual workspace and Pinned order are saved on the device and mirrored to the Paseo host that owns the view, which shares them with your other devices.
+- Groups, project order, heading colors and icons, display preferences, manual workspace and Pinned order, and Needs you dismissals are saved on the device and mirrored to the Paseo host that owns the view, which shares them with your other devices.
 - Filters and collapsed state are saved on each device.
 - Contacts no service outside Paseo. Pull request links open in your browser.
 
-Based on Sidebar+ by finly (MIT).
+Based on Sidebar+ by finly (MIT). Needs you text rules adapted from Needs you by Chris Jayden (MIT).

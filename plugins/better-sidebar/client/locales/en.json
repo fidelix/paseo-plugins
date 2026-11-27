@@ -113,6 +113,19 @@
     "title": "Pinned",
     "edit": "Edit Pinned"
   },
+  "needsYou": {
+    "title": "Needs you",
+    "untitled": "Untitled agent",
+    "open": "Open {{name}}",
+    "dismiss": "Dismiss {{name}}",
+    "kind": {
+      "permission": "Approval",
+      "question": "Question",
+      "action": "Your turn",
+      "offer": "Offer",
+      "failed": "Failed"
+    }
+  },
   "empty": {
     "title": "No workspaces match",
     "hint": "Change or clear the sidebar filters to see workspaces.",
@@ -214,6 +227,8 @@
     "hostColors": "Host colors",
     "showBackground": "Show background workspaces",
     "showLastActivity": "Show last activity",
+    "showSearch": "Show search bar",
+    "showNeedsYou": "Show Needs you",
     "manualOrder": "Manual order",
     "nestSubAgents": "Nest sub-agent workspaces",
     "sort": "Sort",

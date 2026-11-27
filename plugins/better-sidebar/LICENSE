@@ -20,3 +20,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+The Needs you text rules in shared/needs-you.ts are adapted from
+paseo-needs-you (https://github.com/multiplehats/paseo-needs-you),
+Copyright (c) 2026 Chris Jayden, released under the MIT License above.

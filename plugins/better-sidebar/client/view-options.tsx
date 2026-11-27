@@ -862,6 +862,20 @@ export function ViewOptionsHeader({
             <SectionTitle title={t("options.display")} theme={theme} />
             <View style={{ paddingLeft: SECTION_INDENT }}>
               <SwitchRow
+                label={t("options.showSearch")}
+                value={settings.showSearch}
+                onChange={(value) => void setOption("showSearch", value)}
+                disabled={disabled}
+                theme={theme}
+              />
+              <SwitchRow
+                label={t("options.showNeedsYou")}
+                value={settings.showNeedsYou}
+                onChange={(value) => void setOption("showNeedsYou", value)}
+                disabled={disabled}
+                theme={theme}
+              />
+              <SwitchRow
                 label={t("options.showBackground")}
                 value={settings.showBackground}
                 onChange={(value) => void setOption("showBackground", value)}
