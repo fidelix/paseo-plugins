@@ -1,4 +1,5 @@
 import type { PluginSidebarViewProps, ProjectRef, WorkspaceRef } from "@getpaseo/plugin/client";
+import * as client from "@getpaseo/plugin/client";
 import * as ui from "@getpaseo/plugin/client/ui";
 import type { ComponentType } from "react";
 import { CAN_OPEN_APP_PATH, openAppPath } from "./web";
@@ -11,6 +12,13 @@ type Navigation = PluginSidebarViewProps["navigation"];
  */
 export const PluginRowBadges =
   (ui as { WorkspaceRowBadges?: ComponentType<{ workspace: WorkspaceRef }> }).WorkspaceRowBadges ?? null;
+
+const useBadgeItems = (client as { useWorkspaceRowBadgeItems?: () => readonly unknown[] }).useWorkspaceRowBadgeItems;
+
+/** Whether any plugin adds row badges; Paseo's list of them where the app has it, else whether it can draw them. */
+export function useHasPluginRowBadges(): boolean {
+  return useBadgeItems ? useBadgeItems().length > 0 : PluginRowBadges !== null;
+}
 
 /** Paseo's settings page for a project, where it can be renamed or removed. */
 export type OpenProjectSettings = (reference: ProjectRef) => void;

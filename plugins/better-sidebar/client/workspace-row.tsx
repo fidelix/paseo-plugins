@@ -10,7 +10,7 @@ import { type RowShows, WorkspaceHoverCard } from "./hover-card";
 import { rowHoverColor, useHoverState } from "./hover";
 import { useT } from "./i18n";
 import { useLabelFieldValues } from "./label-fields";
-import { PluginRowBadges } from "./paseo-compat";
+import { PluginRowBadges, useHasPluginRowBadges } from "./paseo-compat";
 import { usePullRequestFieldValues } from "./pull-request-fields";
 import { useServiceFieldValues } from "./service-fields";
 import { STATUS_SLOT_SIZE, StatusIndicator } from "./status-indicator";
@@ -395,6 +395,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   const t = useT();
   const hover = useHoverState();
   const hovered = hover.hovered;
+  const hasPluginBadges = useHasPluginRowBadges();
   const rowRef = useRef<View>(null);
   const [menuPressed, setMenuPressed] = useState(false);
   const titleSource = settings.title;
@@ -572,14 +573,14 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       <FieldLine
         fields={line2}
         values={values}
-        badges={PluginRowBadges && line2.includes("pluginBadges") ? <PluginRowBadges workspace={reference} /> : null}
+        badges={PluginRowBadges && hasPluginBadges && line2.includes("pluginBadges") ? <PluginRowBadges workspace={reference} /> : null}
         theme={theme}
         metrics={metrics}
       />
       <FieldLine
         fields={line3}
         values={values}
-        badges={PluginRowBadges && line3.includes("pluginBadges") ? <PluginRowBadges workspace={reference} /> : null}
+        badges={PluginRowBadges && hasPluginBadges && line3.includes("pluginBadges") ? <PluginRowBadges workspace={reference} /> : null}
         theme={theme}
         metrics={metrics}
       />

@@ -24,7 +24,7 @@ import { CustomColorPanel, CustomColorSwatch } from "./color-picker";
 import { useDisplaySettings } from "./display-settings";
 import { hostColorValue } from "./group-editor";
 import { type MessageKey, type Translate, useT } from "./i18n";
-import { PluginRowBadges } from "./paseo-compat";
+import { useHasPluginRowBadges } from "./paseo-compat";
 
 const FIELD_LABELS: Record<RowField, MessageKey> = {
   branch: "fields.branch",
@@ -37,7 +37,7 @@ const FIELD_LABELS: Record<RowField, MessageKey> = {
   pluginBadges: "fields.pluginBadges",
 };
 
-const PLACEABLE_FIELDS = PluginRowBadges ? ROW_FIELDS : ROW_FIELDS.filter((field) => field !== "pluginBadges");
+const FIELDS_WITHOUT_BADGES = ROW_FIELDS.filter((field) => field !== "pluginBadges");
 
 interface Option<Value extends string> {
   readonly label: MessageKey;
@@ -619,6 +619,7 @@ export function ViewOptionsHeader({
   /** The host whose custom color panel is open. */
   const [customHost, setCustomHost] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const hasPluginBadges = useHasPluginRowBadges();
   const [hovered, setHovered] = useState(false);
   const [newGroupHovered, setNewGroupHovered] = useState(false);
   const { state, filters: storedFilters, setFieldPlacement, setOption, setHostColor, toggleFilter, clearFilters } = useDisplaySettings();
@@ -702,7 +703,7 @@ export function ViewOptionsHeader({
           <View>
             <SectionTitle title={t("options.show")} theme={theme} />
             <View style={{ paddingLeft: SECTION_INDENT }}>
-              {PLACEABLE_FIELDS.map((field) => (
+              {(hasPluginBadges ? ROW_FIELDS : FIELDS_WITHOUT_BADGES).map((field) => (
                 <OptionRow key={field} label={t(FIELD_LABELS[field])} theme={theme}>
                   <Segmented
                     label={t(FIELD_LABELS[field])}
