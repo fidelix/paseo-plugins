@@ -105,6 +105,68 @@ function FieldLine({
   );
 }
 
+type DisclosureLabel = "tree.expandAgents" | "tree.collapseAgents" | "tree.expandSubAgents" | "tree.collapseSubAgents";
+
+export interface Disclosure {
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+  /** Accessibility labels for expanding and collapsing, given the row's name. */
+  readonly labels: { readonly expand: DisclosureLabel; readonly collapse: DisclosureLabel };
+}
+
+/** Width of the chevron in the gutter left of a row's status slot. */
+export const DISCLOSURE_WIDTH = 14;
+/** Indentation per tree level: the status slot plus its gap, so a child's dot sits under its parent's title. */
+export const TREE_STEP = STATUS_SLOT_SIZE + DOT_GAP;
+
+/** Left padding of a workspace row, which agent rows under it build on. */
+export function workspaceRowPadding(
+  options: { indent?: number; pinned?: boolean; depth?: number },
+  metrics: DensityMetrics,
+): number {
+  return (options.indent ?? (options.pinned ? LIST_INSET + 4 : metrics.rowIndent)) + (options.depth ?? 0) * TREE_STEP;
+}
+
+/** A chevron in the gutter just left of the status slot (`left` is the row's left padding). */
+export function DisclosureButton({
+  disclosure,
+  name,
+  left,
+  top,
+  height,
+  theme,
+}: {
+  disclosure: Disclosure;
+  name: string;
+  left: number;
+  top: number;
+  height: number;
+  theme: PluginTheme;
+}) {
+  const t = useT();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t(disclosure.expanded ? disclosure.labels.collapse : disclosure.labels.expand, { name })}
+      accessibilityState={{ expanded: disclosure.expanded }}
+      onPress={disclosure.onToggle}
+      hitSlop={4}
+      style={({ pressed }) => ({
+        position: "absolute",
+        left: left - DISCLOSURE_WIDTH - 2,
+        top,
+        width: DISCLOSURE_WIDTH,
+        height,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: pressed ? 0.6 : 1,
+      })}
+    >
+      <Icon name={disclosure.expanded ? "ChevronDown" : "ChevronRight"} color={theme.colors.foregroundMuted} size={12} />
+    </Pressable>
+  );
+}
+
 /** Line 2 of a pinned row: the project joins it when the project field is hidden. */
 function pinnedLine2(settings: DisplaySettings): RowField[] {
   if (settings.fields.project !== "hidden") return fieldsOnLine(settings, "line2");
@@ -126,6 +188,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   depth = 0,
   pressProps,
   onMenu,
+  disclosure,
 }: {
   reference: WorkspaceRef;
   active: boolean;
@@ -149,6 +212,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   pressProps?: { onLongPress?(): void; onPressOut?(): void; delayLongPress?: number };
   /** Opens the workspace ⋯ actions menu. */
   onMenu(reference: WorkspaceRef): void;
+  /** A chevron in the left gutter that shows or hides what the row holds (its agents). */
+  disclosure?: Disclosure;
 }) {
   const t = useT();
   const [hovered, setHovered] = useState(false);
@@ -193,6 +258,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   if (!workspace) return null;
   // While the host archives the workspace: spinner for the dot, "Archiving…" for the last activity, dimmed and inert.
   const archiving = workspace.archiving;
+  const paddingLeft = workspaceRowPadding({ indent, pinned, depth }, metrics);
   return (
     <Pressable
       accessibilityRole="button"
@@ -207,13 +273,23 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         minHeight: metrics.rowMinHeight,
         paddingVertical: metrics.rowPaddingVertical,
         paddingRight: PADDING,
-        paddingLeft: (indent ?? (pinned ? LIST_INSET + 4 : metrics.rowIndent)) + depth * (STATUS_SLOT_SIZE + DOT_GAP),
+        paddingLeft,
         justifyContent: "center",
         gap: metrics.lineGap,
         backgroundColor: active ? theme.colors.surface2 : "transparent",
         opacity: archiving ? 0.6 : 1,
       }}
     >
+      {disclosure ? (
+        <DisclosureButton
+          disclosure={disclosure}
+          name={workspace.label}
+          left={paddingLeft}
+          top={metrics.rowPaddingVertical}
+          height={metrics.primaryLineHeight}
+          theme={theme}
+        />
+      ) : null}
       <View style={{ flexDirection: "row", alignItems: "center", gap: DOT_GAP }}>
         {archiving ? (
           <View style={{ width: STATUS_SLOT_SIZE, height: metrics.primaryLineHeight, alignItems: "center", justifyContent: "center" }}>

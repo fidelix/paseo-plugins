@@ -150,6 +150,8 @@ export const displaySettings = defineSyncedSettings({
     indentation: z.enum(INDENTATIONS).default("small"),
     /** In project grouping, list a workspace started by another workspace's agent under that workspace. */
     nestSubAgents: z.boolean().default(true),
+    /** Workspace rows expand to their agents, and agent rows to the sub-agents they started. */
+    showAgents: z.boolean().default(true),
     /** The search field in the view header. Hidden, it leaves only the header buttons and matches nothing. */
     showSearch: z.boolean().default(true),
     /** The Needs you section above Pinned: agents waiting on a reply, an approval, or after a failure. */

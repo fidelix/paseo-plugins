@@ -38,6 +38,15 @@
   "row": {
     "archiving": "Archiving…"
   },
+  "tree": {
+    "untitled": "Untitled agent",
+    "openAgent": "Open agent {{name}}",
+    "expandAgents": "Show agents in {{name}}",
+    "collapseAgents": "Hide agents in {{name}}",
+    "expandSubAgents": "Show sub-agents of {{name}}",
+    "collapseSubAgents": "Hide sub-agents of {{name}}",
+    "elsewhere": "Runs in {{name}}"
+  },
   "status": {
     "needs_input": "needs input",
     "failed": "failed",
@@ -234,6 +243,7 @@
     "showNeedsYou": "Show Needs you",
     "manualOrder": "Manual order",
     "nestSubAgents": "Nest sub-agent workspaces",
+    "showAgents": "Show agents under workspaces",
     "sort": "Sort",
     "checks": "Checks",
     "rowTitle": "Row title",

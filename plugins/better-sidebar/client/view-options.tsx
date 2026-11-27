@@ -946,6 +946,13 @@ export function ViewOptionsHeader({
                 theme={theme}
               />
               <SwitchRow
+                label={t("options.showAgents")}
+                value={settings.showAgents}
+                onChange={(value) => void setOption("showAgents", value)}
+                disabled={disabled}
+                theme={theme}
+              />
+              <SwitchRow
                 label={t("options.manualOrder")}
                 value={settings.manualOrder}
                 onChange={(value) => void setOption("manualOrder", value)}

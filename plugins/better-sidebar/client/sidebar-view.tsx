@@ -56,7 +56,7 @@ import { indicatorColor } from "./status-indicator";
 import { type FilterOptions, ViewOptionsHeader } from "./view-options";
 import { WorkspaceActionsModal } from "./workspace-actions";
 import { useAllDescriptors, WorkspaceDescriptorFeed } from "./workspace-descriptors";
-import { WorkspaceRow } from "./workspace-row";
+import { TreeWorkspaceRow } from "./agent-tree";
 import { SearchBox } from "./search-box";
 import { type JumpTracker, JumpPills, useJumpToRow } from "./jump-to-active";
 import { stickyStyle, useSurfaceBehind } from "./web";
@@ -1058,7 +1058,7 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
       (nestedProjects.get(key) ?? []).map(({ reference, descendants }) => {
           const renderRow = (rowRef: WorkspaceRef, depth: number) =>
             trackRow(
-              <WorkspaceRow
+              <TreeWorkspaceRow
                 key={rowRef.key}
                 reference={rowRef}
                 active={active.workspace?.key === rowRef.key}
@@ -1348,7 +1348,7 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
                           >
                             <DragHandle drag={drag} item={item}>
                               {trackRow(
-                                <WorkspaceRow
+                                <TreeWorkspaceRow
                                   reference={reference}
                                   active={active.workspace?.key === reference.key}
                                   navigation={navigation}
@@ -1397,7 +1397,7 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
                     ? null
                     : section.items.map((reference) =>
                         trackRow(
-                          <WorkspaceRow
+                          <TreeWorkspaceRow
                             key={reference.key}
                             reference={reference}
                             active={active.workspace?.key === reference.key}
