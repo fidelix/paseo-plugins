@@ -21,47 +21,35 @@ export interface CollapseControls {
 
 /**
  * Device-scoped collapsed groups, projects, status and label sections, and Pinned section, with lookups and toggles.
- * The stored lists always hold the ids whose state differs from the default (`collapsedByDefault`), so the default
- * can flip without rewriting them: an id in the list is collapsed when sections start expanded, and expanded when
- * they start collapsed.
+ * Toggling records an explicit choice; headings without one follow `collapsedByDefault`.
  */
 export function useCollapse() {
   const state = useSettings(collapseSettings);
   const values = state.status === "ready" ? state.values : EMPTY_COLLAPSE;
   const collapsedByDefault = values.collapsedByDefault;
-  const flags = useMemo(
-    () => ({ groups: new Set(values.groups), projects: new Set(values.projects), sections: new Set(values.sections) }),
-    [values],
-  );
   const isCollapsed = useCallback(
-    (kind: CollapseKind, id: string) => collapsedByDefault !== flags[kind].has(id),
-    [flags, collapsedByDefault],
+    (kind: CollapseKind, id: string) => values[kind][id] ?? collapsedByDefault,
+    [values, collapsedByDefault],
   );
-  const toggle = useCallback(
-    (kind: CollapseKind, id: string): Promise<boolean> => {
+  /** Records `value` as the choice for every id in `ids` in one save. */
+  const setCollapsed = useCallback(
+    (kind: CollapseKind, ids: readonly string[], value: boolean): Promise<boolean> => {
       if (state.status !== "ready") return Promise.resolve(false);
-      const current = state.values[kind];
-      const next = current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id];
+      const next = { ...state.values[kind] };
+      for (const id of ids) next[id] = value;
       return state.save({ ...state.values, [kind]: next }, state.revision);
     },
     [state],
   );
-  /** Collapses or expands every id in `ids` in one save. */
-  const setCollapsed = useCallback(
-    (kind: CollapseKind, ids: readonly string[], value: boolean): Promise<boolean> => {
-      if (state.status !== "ready") return Promise.resolve(false);
-      const targets = new Set(ids);
-      const rest = state.values[kind].filter((entry) => !targets.has(entry));
-      // The list holds ids that differ from the default, so a state equal to the default removes them.
-      const next = value !== collapsedByDefault ? [...rest, ...targets] : rest;
-      return state.save({ ...state.values, [kind]: next }, state.revision);
-    },
-    [state, collapsedByDefault],
+  const toggle = useCallback(
+    (kind: CollapseKind, id: string): Promise<boolean> => setCollapsed(kind, [id], !isCollapsed(kind, id)),
+    [setCollapsed, isCollapsed],
   );
+  const pinnedCollapsed = values.pinned ?? collapsedByDefault;
   const togglePinned = useCallback((): Promise<boolean> => {
     if (state.status !== "ready") return Promise.resolve(false);
-    return state.save({ ...state.values, pinned: !state.values.pinned }, state.revision);
-  }, [state]);
+    return state.save({ ...state.values, pinned: !pinnedCollapsed }, state.revision);
+  }, [state, pinnedCollapsed]);
   /** Expands the given groups, projects, sections, and (when `pinned`) the Pinned section in one save. */
   const expand = useCallback(
     (targets: {
@@ -71,37 +59,32 @@ export function useCollapse() {
       pinned?: boolean;
     }): Promise<boolean> => {
       if (state.status !== "ready") return Promise.resolve(false);
-      const expandedFlag = collapsedByDefault;
-      const keep = (kind: CollapseKind) => {
-        const ids = new Set(targets[kind] ?? []);
-        const rest = state.values[kind].filter((entry) => !ids.has(entry));
-        return expandedFlag ? [...rest, ...ids] : rest;
+      const opened = (kind: CollapseKind) => {
+        const next = { ...state.values[kind] };
+        for (const id of targets[kind] ?? []) next[id] = false;
+        return next;
       };
       return state.save(
         {
           ...state.values,
-          groups: keep("groups"),
-          projects: keep("projects"),
-          sections: keep("sections"),
-          pinned: targets.pinned ? expandedFlag : state.values.pinned,
+          groups: opened("groups"),
+          projects: opened("projects"),
+          sections: opened("sections"),
+          pinned: targets.pinned ? false : state.values.pinned,
         },
-        state.revision,
-      );
-    },
-    [state, collapsedByDefault],
-  );
-  /** Flips every section to the new default; the stored exceptions are cleared so the result is predictable. */
-  const setDefaultCollapsed = useCallback(
-    (value: boolean): Promise<boolean> => {
-      if (state.status !== "ready") return Promise.resolve(false);
-      return state.save(
-        { groups: [], projects: [], sections: [], pinned: false, collapsedByDefault: value },
         state.revision,
       );
     },
     [state],
   );
-  const pinnedCollapsed = collapsedByDefault !== values.pinned;
+  /** Changes the default for headings never toggled; explicit choices stay. */
+  const setDefaultCollapsed = useCallback(
+    (value: boolean): Promise<boolean> => {
+      if (state.status !== "ready") return Promise.resolve(false);
+      return state.save({ ...state.values, collapsedByDefault: value }, state.revision);
+    },
+    [state],
+  );
   return {
     isCollapsed,
     toggle,
