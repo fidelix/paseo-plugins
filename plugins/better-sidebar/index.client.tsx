@@ -1,12 +1,12 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { messages } from "./client/i18n";
-import { SidebarPlusView } from "./client/sidebar-view";
+import { BetterSidebarView } from "./client/sidebar-view";
 
 export default function contribute(client: PluginClientContext) {
   return client.addSidebarView({
-    id: "sidebar-plus",
+    id: "better-sidebar",
     title: messages.message("view.title"),
     description: messages.message("view.description"),
-    Component: SidebarPlusView,
+    Component: BetterSidebarView,
   });
 }

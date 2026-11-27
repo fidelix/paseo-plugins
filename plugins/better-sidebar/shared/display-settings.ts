@@ -42,7 +42,7 @@ export const CHECKS_DISPLAYS = ["iconAndText", "icon", "none"] as const;
 export type ChecksDisplay = (typeof CHECKS_DISPLAYS)[number];
 
 /**
- * Sidebar sections, as in Paseo's sidebar grouping: by project (with Sidebar+ groups), by status bucket,
+ * Sidebar sections, as in Paseo's sidebar grouping: by project (with plugin groups), by status bucket,
  * or one section per label (plus Unlabelled). Pinned workspaces keep their own section in every mode.
  */
 export const GROUPINGS = ["project", "status", "label"] as const;

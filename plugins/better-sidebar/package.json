@@ -1,23 +1,26 @@
 {
-  "name": "paseo-sidebar-plus",
-  "version": "0.1.2",
-  "description": "Organize sidebar projects into groups and subgroups, and see status, pull requests, and checks on every workspace.",
+  "name": "paseo-better-sidebar",
+  "version": "0.2.0",
+  "description": "Groups, sub-agent nesting, and status, pull requests, and checks on every workspace, across all your hosts.",
   "keywords": [
     "paseo",
     "paseo-plugin",
     "sidebar",
     "workspaces"
   ],
-  "author": "finly",
+  "author": "fidelix",
   "license": "MIT",
-  "repository": "github:finly/paseo-sidebar-plus",
-  "homepage": "https://github.com/finly/paseo-sidebar-plus#readme",
-  "bugs": "https://github.com/finly/paseo-sidebar-plus/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fidelix/fidelix-paseo-plugins.git",
+    "directory": "plugins/better-sidebar"
+  },
+  "homepage": "https://github.com/fidelix/fidelix-paseo-plugins/tree/main/plugins/better-sidebar#readme",
+  "bugs": "https://github.com/fidelix/fidelix-paseo-plugins/issues",
   "private": true,
   "files": [
     "paseo-plugin.json",
     "OVERVIEW.md",
-    "OVERVIEW.*.md",
     "index.client.ts",
     "index.client.tsx",
     "index.server.ts",
@@ -31,7 +34,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@getpaseo/plugin": "0.17.3",
+    "@getpaseo/plugin": "0.18.0",
     "@tanstack/react-query": "^5.90.11",
     "@types/react": "~19.2.0",
     "react": "19.1.0",

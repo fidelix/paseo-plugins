@@ -209,7 +209,7 @@ function HeadingButton({
 }
 
 /**
- * A project heading: collapse chevron, Sidebar+ icon, name (tinted by its color), optional host tag, workspace count, then + (new workspace)
+ * A project heading: collapse chevron, plugin icon, name (tinted by its color), optional host tag, workspace count, then + (new workspace)
  * and ⋯ (menu) buttons, always shown.
  */
 function ProjectHeader({
@@ -231,7 +231,7 @@ function ProjectHeader({
   lineHeight,
 }: {
   title: string;
-  /** Sidebar+ icon and color for the project; none keeps the muted default. */
+  /** Plugin icon and color for the project; none keeps the muted default. */
   appearance: Appearance;
   /** Host label shown after the name when projects span several hosts; null hides it. */
   hostTag: string | null;
@@ -393,7 +393,7 @@ function NewWorkspaceRow({
 }
 
 /**
- * The Pinned section heading: collapse chevron, Sidebar+ icon, title (tinted by its color), count, and a
+ * The Pinned section heading: collapse chevron, plugin icon, title (tinted by its color), count, and a
  * ⋯ button that opens the Pinned icon and color editor (always shown).
  */
 function PinnedHeader({
@@ -568,7 +568,7 @@ function FilterEmptyState({ onClear, theme }: { onClear(): void; theme: PluginSi
   );
 }
 
-export function SidebarPlusView({ active, navigation, theme }: PluginSidebarViewProps) {
+export function BetterSidebarView({ active, navigation, theme }: PluginSidebarViewProps) {
   const t = useT();
   const { state, filters: storedFilters, clearFilters } = useDisplaySettings();
   const settings = state.status === "ready" ? state.values : DEFAULT_SETTINGS;
@@ -592,7 +592,7 @@ export function SidebarPlusView({ active, navigation, theme }: PluginSidebarView
   const [projectMenu, setProjectMenu] = useState<ProjectMenuTarget | null>(null);
   const [groupMenuId, setGroupMenuId] = useState<string | null>(null);
   const [menuFor, setMenuFor] = useState<WorkspaceRef | null>(null);
-  /** The heading whose Sidebar+ icon and color are being edited, or null when the editor is closed. */
+  /** The heading whose plugin icon and color are being edited, or null when the editor is closed. */
   const [editingAppearance, setEditingAppearance] = useState<{ kind: "project"; project: ProjectTarget } | { kind: "pinned" } | null>(null);
   const {
     state: appearanceState,
