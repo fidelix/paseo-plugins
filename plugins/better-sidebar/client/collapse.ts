@@ -1,6 +1,7 @@
 import { useSettings } from "@getpaseo/plugin/client";
 import { useCallback, useMemo, useState } from "react";
 import { type CollapseKind, EMPTY_COLLAPSE, collapseSettings } from "../shared/collapse";
+import { translateRecord } from "../shared/groups";
 
 /** Collapse lookups and toggles; the view and the group menu need nothing else. */
 export interface CollapseControls {
@@ -22,10 +23,16 @@ export interface CollapseControls {
 /**
  * Device-scoped collapsed groups, projects, status and label sections, and Pinned section, with lookups and toggles.
  * Toggling records an explicit choice; headings without one follow `collapsedByDefault`.
+ * `resolveProjectKey` keeps choices saved under a host-qualified project key working when that
+ * project is shown once for every host it exists on.
  */
-export function useCollapse() {
+export function useCollapse(resolveProjectKey: (key: string) => string = (key) => key) {
   const state = useSettings(collapseSettings);
-  const values = state.status === "ready" ? state.values : EMPTY_COLLAPSE;
+  const stored = state.status === "ready" ? state.values : EMPTY_COLLAPSE;
+  const values = useMemo(
+    () => ({ ...stored, projects: translateRecord(stored.projects, resolveProjectKey) }),
+    [stored, resolveProjectKey],
+  );
   const collapsedByDefault = values.collapsedByDefault;
   const isCollapsed = useCallback(
     (kind: CollapseKind, id: string) => values[kind][id] ?? collapsedByDefault,

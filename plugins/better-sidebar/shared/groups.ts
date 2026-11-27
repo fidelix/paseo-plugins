@@ -90,3 +90,43 @@ export function sortByProjectOrder<T>(items: readonly T[], order: readonly strin
   const at = (item: T) => rank.get(keyOf(item)) ?? Number.MAX_SAFE_INTEGER;
   return [...items].sort((a, b) => at(a) - at(b));
 }
+
+/** `keys` with each key mapped through `resolve`, dropping duplicates but keeping first-seen order. */
+export function translateKeys(keys: readonly string[], resolve: (key: string) => string): string[] {
+  const seen = new Set<string>();
+  const next: string[] = [];
+  for (const key of keys) {
+    const mapped = resolve(key);
+    if (seen.has(mapped)) continue;
+    seen.add(mapped);
+    next.push(mapped);
+  }
+  return next;
+}
+
+/** Same translation for a keyed record; an exact key wins over an older key that maps to it. */
+export function translateRecord<T>(record: Readonly<Record<string, T>>, resolve: (key: string) => string): Record<string, T> {
+  const next: Record<string, T> = {};
+  for (const [key, value] of Object.entries(record)) {
+    const mapped = resolve(key);
+    if (mapped !== key && next[mapped] === undefined) next[mapped] = value;
+  }
+  for (const [key, value] of Object.entries(record)) {
+    if (resolve(key) === key) next[key] = value;
+  }
+  return next;
+}
+
+/**
+ * Reads a stored groups document through a project-key translation (a host-qualified ref key to
+ * the shared project key Paseo uses to join a project across hosts). Exact keys win over older
+ * keys that translate to them, so data saved with the new key takes precedence while old settings
+ * keep working until they are rewritten.
+ */
+export function translateGroupsDocument(doc: GroupsDocument, resolve: (key: string) => string): GroupsDocument {
+  return {
+    ...doc,
+    membership: translateRecord(doc.membership, resolve),
+    projectOrder: translateKeys(doc.projectOrder, resolve),
+  };
+}

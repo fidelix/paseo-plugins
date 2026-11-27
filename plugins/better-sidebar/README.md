@@ -25,7 +25,9 @@ Paseo renders a sidebar view once for all connected hosts but binds it to one ho
 
 Better Sidebar keeps each of those documents on the device, where Paseo stores them by plugin id regardless of host, and mirrors them to whichever host currently owns the view. Each copy carries an `updatedAt` stamp and the newer one wins, so a host that takes over receives your layout instead of replacing it, and edits from another device still arrive through the host.
 
-It also follows each host's workspace feed (pull requests, checks, services) on its own, retrying with backoff when a feed fails. Before, one host connecting or dropping restarted every host's feed and blanked that data across the whole list. Host tags and host clustering read the host from the project itself, so a project whose workspaces are all pinned keeps its tag.
+It also follows each host's workspace feed (pull requests, checks, services) on its own, retrying with backoff when a feed fails. Before, one host connecting or dropping restarted every host's feed and blanked that data across the whole list.
+
+The same project on several hosts shares one heading, one group, and one order, using the project key Paseo itself uses to join hosts. Settings saved under the old host-qualified keys are read as the shared key, so a project does not jump to a different place the moment its second host connects. Host tags sit on each workspace row instead, with a color per host; ungrouped projects still cluster by host.
 
 ## Features
 

@@ -15,7 +15,7 @@ It is built for setups with more than one host: your layout stays the same when 
 - Reorder groups, subgroups, projects, and Pinned workspaces by dragging, or drag a project into another group. On touch, long-press first.
 - Workspaces started by a sub-agent sit under the workspace whose agent started them.
 - Collapsed groups and projects show a count, plus a status dot when work needs attention or is running. Sections can start collapsed by default.
-- Group by project, status, or label. Sort by name, last activity, or creation date, or drag workspaces into a manual order.
+- Group by project, status, or label. The same project on several hosts shares one heading. Sort by name, last activity, or creation date, or drag workspaces into a manual order.
 
 ## Needs you
 
