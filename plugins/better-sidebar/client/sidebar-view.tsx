@@ -1,7 +1,7 @@
 import type { PluginWorkspaceSnapshot, WorkspaceIndicator } from "@getpaseo/plugin";
 import type { PluginSidebarViewProps } from "@getpaseo/plugin/client";
 import { type WorkspaceRef, useHosts, useProjects, useWorkspaces } from "@getpaseo/plugin/client";
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useMemo, useRef, useState } from "react";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { type DisplaySettings, LIST_INSET, type SortOrder, densityMetrics, displaySettings } from "../shared/display-settings";
@@ -42,6 +42,7 @@ import { type MessageKey, useT } from "./i18n";
 import { useGroups } from "./groups";
 import { GroupMenuModal } from "./group-menu";
 import { MoveGroupModal, MoveProjectModal, type ProjectTarget } from "./move-project";
+import { nestWorkspaces } from "./nesting";
 import { ProjectMenuModal, type ProjectMenuTarget } from "./project-menu";
 import { BulkArchiveModal } from "./bulk-archive";
 import { applyStoredOrder, moveKey } from "../shared/pinned-order";
@@ -135,6 +136,7 @@ const groupByProject = (workspace: Snapshot) => ({
 const hideBackground = (workspace: Snapshot) => !workspace.background;
 const matchNone = () => false;
 const byLabel = (workspace: Snapshot) => workspace.labels;
+const byParentWorkspace = (workspace: Snapshot) => workspace.parentWorkspace?.key ?? [];
 const isPinned = (workspace: Snapshot) => workspace.pinnedAt != null;
 const isPinnedForeground = (workspace: Snapshot) => isPinned(workspace) && hideBackground(workspace);
 /** Pinned section order, as in Paseo's sidebar: most recently pinned first. */
@@ -722,9 +724,24 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
         a.key === UNLABELLED_SECTION ? 1 : b.key === UNLABELLED_SECTION ? -1 : a.title.localeCompare(b.title),
       );
   }, [grouping, sectionGroups, pinned, t]);
+  const nesting = settings.nestSubAgents && grouping === "project";
+  /** Visible workspaces started by another workspace's agent, grouped by that workspace's key. */
+  const childGroups = useWorkspaces({
+    where: nesting ? where : matchNone,
+    orderBy: SORTERS[settings.sort],
+    groupBy: byParentWorkspace,
+  });
+  const nestedProjects = useMemo(() => {
+    const childrenByParent = new Map(childGroups.map((group) => [String(group.key), group.items]));
+    return new Map(projects.map((project) => [String(project.key), nestWorkspaces(project.items, childrenByParent)]));
+  }, [projects, childGroups]);
+  /** Draggable rows per project: nested workspaces move with their parent, so only top-level rows count. */
   const projectItems = useMemo(
-    () => new Map(projects.map((project) => [String(project.key), project.items.map((reference) => reference.key)])),
-    [projects],
+    () =>
+      new Map(
+        [...nestedProjects].map(([projectKey, rows]) => [projectKey, rows.map((row) => row.reference.key)]),
+      ),
+    [nestedProjects],
   );
   /** Full orders, before filters, so a drag made while filtered keeps the hidden items' places. */
   const fullProjectOrder = (projectKey: string): string[] => {
@@ -965,24 +982,36 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
         <NewWorkspaceRow onPress={() => navigation.openProject(projectRef)} theme={theme} metrics={metrics} />
       ) : null
     ) : (
-      project.items.map((reference) => {
-          const row = (
-            <WorkspaceRow
-              key={reference.key}
-              reference={reference}
-              active={active.workspace?.key === reference.key}
-              navigation={navigation}
-              theme={theme}
-              settings={settings}
-              pressProps={rowDrag ? pressProps : undefined}
-              onMenu={setMenuFor}
-            />
-          );
-          const tracked = {
-            active: activeSpot?.kind === "project" && activeSpot.projectKey === key && reference.key === activeKey,
-            latest: latestSpot?.kind === "project" && latestSpot.projectKey === key && reference.key === latestKey,
-          };
-          if (!rowDrag) return trackRow(row, reference.key, tracked);
+      (nestedProjects.get(key) ?? []).map(({ reference, descendants }) => {
+          const renderRow = (rowRef: WorkspaceRef, depth: number) =>
+            trackRow(
+              <WorkspaceRow
+                key={rowRef.key}
+                reference={rowRef}
+                active={active.workspace?.key === rowRef.key}
+                navigation={navigation}
+                theme={theme}
+                settings={settings}
+                depth={depth}
+                pressProps={rowDrag && depth === 0 ? pressProps : undefined}
+                onMenu={setMenuFor}
+              />,
+              rowRef.key,
+              {
+                active: activeSpot?.kind === "project" && activeSpot.projectKey === key && rowRef.key === activeKey,
+                latest: latestSpot?.kind === "project" && latestSpot.projectKey === key && rowRef.key === latestKey,
+              },
+            );
+          const children = descendants.map((child) => renderRow(child.reference, child.depth));
+          if (!rowDrag)
+            return children.length === 0 ? (
+              renderRow(reference, 0)
+            ) : (
+              <Fragment key={reference.key}>
+                {renderRow(reference, 0)}
+                {children}
+              </Fragment>
+            );
           const rowItem: DragItem = { kind: "workspace", key: reference.key, projectKey: key, groupId };
           return (
             <DragBlock
@@ -993,8 +1022,9 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
               theme={theme}
             >
               <DragHandle drag={drag} item={rowItem}>
-                {trackRow(row, reference.key, tracked)}
+                {renderRow(reference, 0)}
               </DragHandle>
+              {children}
             </DragBlock>
           );
         })

@@ -883,6 +883,14 @@ export function ViewOptionsHeader({
                 theme={theme}
               />
               <SwitchRow
+                label={t("options.nestSubAgents")}
+                value={settings.nestSubAgents}
+                onChange={(value) => void setOption("nestSubAgents", value)}
+                // Nesting happens inside projects, so it applies in project grouping only.
+                disabled={disabled || settings.grouping !== "project"}
+                theme={theme}
+              />
+              <SwitchRow
                 label={t("options.manualOrder")}
                 value={settings.manualOrder}
                 onChange={(value) => void setOption("manualOrder", value)}

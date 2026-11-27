@@ -119,6 +119,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   fieldValues = EMPTY_VALUES,
   pinned = false,
   indent,
+  depth = 0,
   pressProps,
   onMenu,
 }: {
@@ -133,6 +134,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   pinned?: boolean;
   /** Left padding; defaults to the indentation setting, or the row padding when pinned. */
   indent?: number;
+  /** Levels below the workspace whose agent started it; each level lines the status dot up under the parent's title. */
+  depth?: number;
   /** Long-press handling for the row (drag arming on touch). */
   pressProps?: { onLongPress?(): void; onPressOut?(): void; delayLongPress?: number };
   /** Opens the workspace ⋯ actions menu. */
@@ -195,7 +198,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         minHeight: metrics.rowMinHeight,
         paddingVertical: metrics.rowPaddingVertical,
         paddingRight: PADDING,
-        paddingLeft: indent ?? (pinned ? LIST_INSET + 4 : metrics.rowIndent),
+        paddingLeft: (indent ?? (pinned ? LIST_INSET + 4 : metrics.rowIndent)) + depth * (STATUS_SLOT_SIZE + DOT_GAP),
         justifyContent: "center",
         gap: metrics.lineGap,
         backgroundColor: active ? theme.colors.surface2 : "transparent",

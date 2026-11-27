@@ -215,6 +215,7 @@
     "showBackground": "Show background workspaces",
     "showLastActivity": "Show last activity",
     "manualOrder": "Manual order",
+    "nestSubAgents": "Nest sub-agent workspaces",
     "sort": "Sort",
     "checks": "Checks",
     "rowTitle": "Row title",
