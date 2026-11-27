@@ -1,9 +1,14 @@
 import { z } from "zod";
+import { hexColor } from "./colors";
 import { defineSyncedSettings, syncStamp } from "./synced-settings";
 
 /** Named group colors. Stored by name; the client maps each to a display color. */
 export const GROUP_COLORS = ["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"] as const;
 export type GroupColor = (typeof GROUP_COLORS)[number];
+
+/** A heading color: a named color, which follows the theme where it can, or a custom `#rrggbb`. */
+export const colorChoice = z.union([z.enum(GROUP_COLORS), hexColor]);
+export type ColorChoice = z.output<typeof colorChoice>;
 
 /** A group icon: a Lucide export name (PascalCase, e.g. "FolderGit2") or a single emoji. */
 export const groupIcon = z.discriminatedUnion("kind", [
@@ -16,7 +21,7 @@ const group = z.object({
   /** Stable id, never reused; membership references it. */
   id: z.string().min(1),
   name: z.string().trim().min(1).max(80),
-  color: z.enum(GROUP_COLORS).nullable().default(null),
+  color: colorChoice.nullable().default(null),
   icon: groupIcon.nullable().default(null),
   /**
    * Parent group id: set on a subgroup (one level only). The parent must be a top-level group;

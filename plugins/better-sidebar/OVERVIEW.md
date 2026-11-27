@@ -11,7 +11,7 @@ It is built for setups with more than one host: your layout stays the same when 
 
 ## Organize
 
-- Put projects in groups, one subgroup level deep, each with a color and an icon or emoji.
+- Put projects in groups, one subgroup level deep, each with a color and an icon or emoji. Pick a palette color or any custom color; host tags take custom colors too.
 - Reorder groups, subgroups, projects, and Pinned workspaces by dragging, or drag a project into another group. On touch, long-press first.
 - Workspaces started by a sub-agent sit under the workspace whose agent started them.
 - Collapsed groups and projects show a count, plus a status dot when work needs attention or is running. Sections can start collapsed by default.

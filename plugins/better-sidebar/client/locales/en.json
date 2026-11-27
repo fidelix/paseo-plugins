@@ -79,7 +79,8 @@
     "teal": "teal",
     "blue": "blue",
     "purple": "purple",
-    "pink": "pink"
+    "pink": "pink",
+    "custom": "Custom color"
   },
   "a11y": {
     "status": "Status: {{status}}",
@@ -179,6 +180,8 @@
     "makeTopLevel": "Make top-level group"
   },
   "editor": {
+    "hexColor": "Hex color",
+    "systemColor": "Pick from the system color dialog",
     "newGroup": "New group",
     "newSubgroup": "New subgroup",
     "editGroup": "Edit group",

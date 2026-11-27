@@ -18,7 +18,9 @@ import {
   ROW_FIELDS,
 } from "../shared/display-settings";
 import { useHosts } from "@getpaseo/plugin/client";
+import { isHexColor } from "../shared/colors";
 import { type FilterKind, type Filters, UNLABELLED_KEY } from "../shared/filters";
+import { CustomColorPanel, CustomColorSwatch } from "./color-picker";
 import { useDisplaySettings } from "./display-settings";
 import { hostColorValue } from "./group-editor";
 import { type MessageKey, type Translate, useT } from "./i18n";
@@ -256,23 +258,31 @@ function OptionRow({ label, theme, children }: { label: string; theme: PluginThe
   );
 }
 
-const HOST_SWATCH = 14;
+const HOST_SWATCH = 12;
 /** Swatch plus its selection ring. */
 const HOST_SWATCH_RING = HOST_SWATCH + 6;
 
-/** One host's tag color picker: none, then the theme accent, then the group colors. Fits the segmented control width. */
+/**
+ * One host's tag color picker: none, the theme accent, the group colors, then a custom color. Fits the segmented
+ * control width; the custom color panel opens under the row.
+ */
 function HostColorPicker({
   value,
   onChange,
+  customOpen,
+  onToggleCustom,
   disabled,
   theme,
 }: {
   value: HostColor;
   onChange(value: HostColor): void;
+  customOpen: boolean;
+  onToggleCustom(): void;
   disabled: boolean;
   theme: PluginTheme;
 }) {
   const t = useT();
+  const custom = isHexColor(value) ? value : null;
   return (
     <View
       accessibilityRole="radiogroup"
@@ -321,6 +331,16 @@ function HostColorPicker({
           </Pressable>
         );
       })}
+      <CustomColorSwatch
+        value={custom}
+        selected={custom !== null}
+        expanded={customOpen}
+        size={HOST_SWATCH}
+        ringWidth={2}
+        onPress={onToggleCustom}
+        disabled={disabled}
+        theme={theme}
+      />
     </View>
   );
 }
@@ -592,6 +612,8 @@ export function ViewOptionsHeader({
   const [expandedFilter, setExpandedFilter] = useState<FilterKind | null>(null);
   const toggleExpanded = (kind: FilterKind) => setExpandedFilter((current) => (current === kind ? null : kind));
   const [hostColorsExpanded, setHostColorsExpanded] = useState(false);
+  /** The host whose custom color panel is open. */
+  const [customHost, setCustomHost] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [newGroupHovered, setNewGroupHovered] = useState(false);
@@ -842,16 +864,35 @@ export function ViewOptionsHeader({
                   />
                   {hostColorsExpanded ? (
                     <View style={{ paddingLeft: SECTION_INDENT, paddingBottom: 4 }}>
-                      {hosts.map((host) => (
-                        <OptionRow key={host.serverId} label={host.label} theme={theme}>
-                          <HostColorPicker
-                            value={settings.hostColors[host.serverId] ?? "accent"}
-                            onChange={(value) => void setHostColor(host.serverId, value)}
-                            disabled={disabled || !settings.showHosts}
-                            theme={theme}
-                          />
-                        </OptionRow>
-                      ))}
+                      {hosts.map((host) => {
+                        const value = settings.hostColors[host.serverId] ?? "accent";
+                        const customOpen = customHost === host.serverId && settings.showHosts;
+                        return (
+                          <View key={host.serverId}>
+                            <OptionRow label={host.label} theme={theme}>
+                              <HostColorPicker
+                                value={value}
+                                onChange={(next) => void setHostColor(host.serverId, next)}
+                                customOpen={customOpen}
+                                onToggleCustom={() =>
+                                  setCustomHost((current) => (current === host.serverId ? null : host.serverId))
+                                }
+                                disabled={disabled || !settings.showHosts}
+                                theme={theme}
+                              />
+                            </OptionRow>
+                            {customOpen ? (
+                              <View style={{ marginVertical: 4 }}>
+                                <CustomColorPanel
+                                  value={isHexColor(value) ? value : null}
+                                  onChange={(next) => void setHostColor(host.serverId, next)}
+                                  theme={theme}
+                                />
+                              </View>
+                            ) : null}
+                          </View>
+                        );
+                      })}
                     </View>
                   ) : null}
                 </>

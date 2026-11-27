@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import type { HostColor } from "../shared/display-settings";
 import type { Appearance } from "../shared/appearance";
-import { GROUP_COLORS, type Group, type GroupColor, type GroupIcon } from "../shared/groups";
+import { isHexColor } from "../shared/colors";
+import { type ColorChoice, GROUP_COLORS, type Group, type GroupColor, type GroupIcon } from "../shared/groups";
+import { CustomColorPanel, CustomColorSwatch } from "./color-picker";
 import { type GroupDraft, useGroups } from "./groups";
 import { CountColumn } from "./count-chip";
 import { LIST_INSET } from "../shared/display-settings";
@@ -26,15 +28,16 @@ const GROUP_COLOR_VALUES: Record<Exclude<GroupColor, "gray">, string> = {
   pink: "#ec4899",
 };
 
-/** Display color of a host tag: muted for none, the theme accent, or a group color. */
+/** Display color of a host tag: muted for none, the theme accent, a group color, or a custom color. */
 export function hostColorValue(color: HostColor, theme: PluginTheme): string {
   if (color === "none") return theme.colors.foregroundMuted;
   return color === "accent" ? theme.colors.accent : groupColorValue(color, theme);
 }
 
-export function groupColorValue(color: GroupColor | null, theme: PluginTheme): string {
+export function groupColorValue(color: ColorChoice | null, theme: PluginTheme): string {
   if (!color || color === "gray") return theme.colors.foregroundMuted;
-  return GROUP_COLOR_VALUES[color];
+  if (isHexColor(color)) return color;
+  return GROUP_COLOR_VALUES[color as Exclude<GroupColor, "gray">] ?? theme.colors.foregroundMuted;
 }
 
 /** Curated Lucide icons offered in the picker (PascalCase export names). */
@@ -186,6 +189,8 @@ export function AppearanceFields({
 }) {
   const t = useT();
   const accent = groupColorValue(value.color, theme);
+  const custom = isHexColor(value.color) ? value.color : null;
+  const [customOpen, setCustomOpen] = useState(custom !== null);
   return (
     <>
       <View>
@@ -228,7 +233,21 @@ export function AppearanceFields({
               </Pressable>
             );
           })}
+          <CustomColorSwatch
+            value={custom}
+            selected={custom !== null}
+            expanded={customOpen}
+            size={SWATCH}
+            ringWidth={2}
+            onPress={() => setCustomOpen((open) => !open)}
+            theme={theme}
+          />
         </View>
+        {customOpen ? (
+          <View style={{ marginTop: 10 }}>
+            <CustomColorPanel value={custom} onChange={(color) => onChange({ ...value, color })} theme={theme} />
+          </View>
+        ) : null}
       </View>
 
       <View>

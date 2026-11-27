@@ -1,5 +1,6 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
+import { hexColor } from "./colors";
 import { filtersSchema } from "./filters";
 import { GROUP_COLORS } from "./groups";
 import { defineSyncedSettings, syncStamp } from "./synced-settings";
@@ -30,9 +31,11 @@ export const DEFAULT_FIELD_PLACEMENTS: Readonly<Record<RowField, FieldPlacement>
   diffStats: "line3",
 };
 
-/** Host tag color: none (muted text, no fill), the theme accent, or one of the named group colors. */
+/** Named host tag colors: none (muted text, no fill), the theme accent, or one of the named group colors. */
 export const HOST_COLORS = ["none", "accent", ...GROUP_COLORS] as const;
-export type HostColor = (typeof HOST_COLORS)[number];
+const hostColor = z.union([z.enum(HOST_COLORS), hexColor]);
+/** A named host color or a custom `#rrggbb`. */
+export type HostColor = z.output<typeof hostColor>;
 
 /** Line 1 text: the workspace title (falling back to its name), its name, or its branch. */
 export const TITLE_SOURCES = ["title", "name", "branch"] as const;
@@ -137,7 +140,7 @@ export const displaySettings = defineSyncedSettings({
     /** With projects on several hosts: split ungrouped projects by host and tag grouped projects with their host. */
     showHosts: z.boolean().default(true),
     /** Host tag color per host, keyed by server id; unset hosts use the accent. */
-    hostColors: z.record(z.string(), z.enum(HOST_COLORS)).default({}),
+    hostColors: z.record(z.string(), hostColor).default({}),
     /** Show workspaces marked as background. */
     showBackground: z.boolean().default(false),
     /** Show the last activity time on the right of line 1. */

@@ -16,8 +16,47 @@ interface DomEvent {
   stopPropagation(): void;
   preventDefault(): void;
 }
+interface DomInput {
+  type: string;
+  value: string;
+  style: Record<string, string>;
+  addEventListener(type: "input" | "change", listener: () => void): void;
+  click(): void;
+  remove(): void;
+}
+declare const document: {
+  createElement(tag: "input"): DomInput;
+  body: { appendChild(node: DomInput): void };
+};
 
 const IS_WEB = Platform.OS === "web";
+
+/** Whether `openSystemColorPicker` can open the operating system's color dialog. */
+export const CAN_PICK_SYSTEM_COLOR = IS_WEB;
+
+let colorInput: DomInput | null = null;
+
+/**
+ * Web and desktop: opens the system color dialog through a hidden color input, calling `onPick` with `#rrggbb`
+ * as the color changes. Browsers report no cancel, so the previous input is cleaned up on the next open.
+ */
+export function openSystemColorPicker(initial: string, onPick: (hex: string) => void): void {
+  if (!IS_WEB) return;
+  colorInput?.remove();
+  const input = document.createElement("input");
+  colorInput = input;
+  input.type = "color";
+  input.value = initial;
+  Object.assign(input.style, { position: "fixed", left: "0", top: "0", width: "0", height: "0", opacity: "0", border: "0" });
+  input.addEventListener("input", () => onPick(input.value));
+  input.addEventListener("change", () => {
+    onPick(input.value);
+    input.remove();
+    if (colorInput === input) colorInput = null;
+  });
+  document.body.appendChild(input);
+  input.click();
+}
 
 export async function openExternal(url: string): Promise<void> {
   if (IS_WEB) {

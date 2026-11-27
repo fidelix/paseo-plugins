@@ -31,7 +31,7 @@ The same project on several hosts shares one heading, one group, and one order, 
 
 ## Features
 
-- Groups and subgroups (one level deep) with a color and a Lucide icon or emoji. Drag groups, subgroups, projects, and pinned workspaces to reorder them; long-press first on touch.
+- Groups and subgroups (one level deep) with a color and a Lucide icon or emoji. Colors for groups, projects, Pinned, and host tags come from the palette or a custom color picker with a hex field (and the system color dialog on desktop and web). Drag groups, subgroups, projects, and pinned workspaces to reorder them; long-press first on touch.
 - Workspaces started by another workspace's agent are listed under that workspace, one indent level per generation. Turn it off with **Nest sub-agent workspaces** in Display preferences.
 - A Needs you section above Pinned lists agents on any connected host that wait on you: a permission prompt, a failed turn, or a last message that asks a question, hands you a step, or offers to do more. Press an entry to open the agent, or dismiss it until the agent says something new. Agents idle for more than 14 days and sub-agents (unless blocked on a permission) are left out. Turn it off with **Show Needs you** in Display preferences.
 - Group by project, status, or label, with a Pinned section in every mode.

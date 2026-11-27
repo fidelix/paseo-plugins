@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { GROUP_COLORS, groupIcon } from "./groups";
+import { colorChoice, groupIcon } from "./groups";
 import { defineSyncedSettings, syncStamp } from "./synced-settings";
 
 /** A heading's color and icon, as on groups. Both default to none. */
 const appearance = z.object({
-  color: z.enum(GROUP_COLORS).nullable().default(null),
+  color: colorChoice.nullable().default(null),
   icon: groupIcon.nullable().default(null),
 });
 export type Appearance = z.output<typeof appearance>;
