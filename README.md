@@ -15,5 +15,6 @@ paseo plugin add fidelix/fidelix-paseo-plugins --path plugins/cursor-provider
 | Directory | Plugin ID | Description |
 | --- | --- | --- |
 | `plugins/cursor-provider` | `cursor-provider` | Cursor coding agent via the official Cursor SDK (local runtime), with retriable-failure detection and retry |
+| `plugins/better-sidebar` | `better-sidebar` | Sidebar view with project groups, sub-agent nesting, and PR, checks, and services on every row, that keeps its layout across multiple hosts |
 
 See each plugin's own README for setup, limitations, and parity notes.

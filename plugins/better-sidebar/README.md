@@ -1,125 +1,59 @@
-# Sidebar+
+# Better Sidebar
 
-**Your sidebar, organized. See every status at a glance.**
+A Paseo sidebar view that puts projects in groups, nests sub-agent workspaces under the workspace that started them, and shows status, pull requests, checks, diff stats, and services on every row, across all your hosts.
 
-![Sidebar+ for Paseo: groups and subgroups, with status, pull requests, checks, diff stats, and services on every row](assets/00-thumbnail.png)
+<sub>Forked from [Sidebar+](https://github.com/finly/paseo-sidebar-plus) by finly, with ideas from [Project groups](https://github.com/topar12/paseo-project-groups) and [Recent projects](https://github.com/gengjiawen/paseo-recent-projects). Better Sidebar reworks how layout and workspace data are stored and fetched, so it keeps working when you connect more than one host.</sub>
 
-Sidebar+ puts your Paseo projects in groups and subgroups, and shows status, pull requests, checks, diff stats, and services on every workspace row.
-
-https://github.com/user-attachments/assets/a758b9a0-15e9-418c-b2fd-41fc52a142db
-
-- **Remember the branch, but forgot the workspace?** Search by branch, project, label, or host.
-- **Too many projects?** Put them in groups and subgroups with colors and icons.
-- **Collapsed a project?** Its status dot still tells you when a workspace needs input.
-- **PRs merged?** Select those workspaces and archive them together.
-
-![Sidebar+ grouped by project, with Pinned, status, pull requests, checks, and services](assets/01-hero.png)
+![Better Sidebar grouped by project, with Pinned, status, pull requests, checks, and services](assets/01-hero.png)
 
 ## Get started
 
-Requires Paseo 0.16.0 or later on the daemon and the app.
+Requires Paseo 0.18.0 or later on the daemon and the app.
 
 1. Turn on **Enable plugins** in **Settings > Plugins**.
-2. Install Sidebar+:
+2. Install it:
 
    ```bash
-   paseo plugin add finly/paseo-sidebar-plus
+   paseo plugin add fidelix/fidelix-paseo-plugins --path plugins/better-sidebar
    ```
 
-   Or paste `finly/paseo-sidebar-plus` into **Settings > Plugins > Plugin source** and select **Install plugin**.
+3. Choose **Better Sidebar** in **Settings > Sidebar**. Pick the default view there to switch back.
 
-3. Choose **Sidebar+** in **Settings > Sidebar**.
+## Multiple hosts
 
-You can switch back to the default sidebar in that same setting.
+Paseo renders a sidebar view once for all connected hosts but binds it to one host's copy of the plugin, the first by server id. Plugin settings with host scope live on that host only. In Sidebar+, that meant groups, project order, colors, and display preferences came from whichever host happened to own the view: when it disconnected, the view moved to another host and showed a different or empty layout, edits made in the meantime landed on the wrong daemon, and everything flipped back when the first host returned.
 
-## Why Sidebar+
+Better Sidebar keeps each of those documents on the device, where Paseo stores them by plugin id regardless of host, and mirrors them to whichever host currently owns the view. Each copy carries an `updatedAt` stamp and the newer one wins, so a host that takes over receives your layout instead of replacing it, and edits from another device still arrive through the host.
 
-- **Stop clicking into workspaces.** PR state and checks sit right in the row.
-- **Know what's running.** Services and ports, at a glance.
-- **Set it up once.** Your layout follows you to every device.
-- **Make it fit.** Move fields, shrink rows, or go roomy.
+It also follows each host's workspace feed (pull requests, checks, services) on its own, retrying with backoff when a feed fails. Before, one host connecting or dropping restarted every host's feed and blanked that data across the whole list. Host tags and host clustering read the host from the project itself, so a project whose workspaces are all pinned keeps its tag.
 
-## Organize
+## Features
 
-- **Groups and subgroups**, one level deep, each with a color and an icon or emoji.
-- **Drag and drop** groups, subgroups, projects, and Pinned. Long-press on touch.
-- **Manual order** for workspaces, saved per project.
-- **Pinned** section with its own color and icon.
-- **Collapse** groups and projects. They show a count, plus a status dot when work needs attention or is running.
-
-![Group editor with colors, icons, and an emoji](assets/03-group-editor.png)
+- Groups and subgroups (one level deep) with a color and a Lucide icon or emoji. Drag groups, subgroups, projects, and pinned workspaces to reorder them; long-press first on touch.
+- Workspaces started by another workspace's agent are listed under that workspace, one indent level per generation. Turn it off with **Nest sub-agent workspaces** in Display preferences.
+- Group by project, status, or label, with a Pinned section in every mode.
+- Rows show status, branch, project, pull request number and state, checks, diff stats, running services with ports, labels, and last activity. Each field can go on line 2 or 3, or be hidden.
+- Search by title, branch, project, label, or host, and filter by host, project, or label.
+- Jump to current and Jump to latest pills bring the open or most recently prompted workspace back into view, expanding collapsed groups on the way.
+- Sections can start collapsed by default. Collapsed groups and projects show a count and the most urgent status.
+- Bulk archive from a project, with quick picks for done, merged, and idle workspaces. Running, needs-input, pinned, open, and open-PR workspaces start unselected.
+- UI in English, Chinese (Simplified), Japanese, Korean, Spanish, French, Portuguese (Brazil), Russian, and Arabic.
 
 ![Collapsed groups and projects with counts and status dots](assets/02-collapsed.png)
 
-## See at a glance
-
-- **Status** for running, needs input, attention, done, and failed.
-- **Pull request** number and state: open, draft, merged, or closed. Press it to open the PR.
-- **Checks** as passed, pending, or failed count.
-- **Diff stats**, **running services** (with ports when available), and **labels**.
-- **Last activity** time, on by default.
-- **Compact rows** that shrink to one line when there is nothing more to show.
-
-![Grouped by status, with pull requests, checks, diff stats, and services on each row](assets/05-group-by-status.png)
-
-## Find
-
-- **Search** by title, branch, project, label, or host.
-- **Filters** by host, project, or label.
-- **Jump to current** brings the open workspace back into view.
-- **Sticky headings** on web and desktop.
-- **Group by** project, status, or label.
-
-![Search matching across groups, with Jump to current](assets/06-search.png)
-
-## Act
-
-- **Workspace menu:** copy path or branch, rename, pin, labels, archive.
-- **Group menu:** edit, new subgroup, collapse or expand all, delete.
-- **Project:** start a workspace with the **+** button. Open its menu to move or style the project, copy its path, or archive workspaces.
-
-![Workspace menu](assets/07-workspace-menu.png)
-
-![Labels picker](assets/08-labels-picker.png)
-
-## Bulk archive
-
-- **Quick picks:** Done, PR merged, Idle > 7 days, All, None.
-- **Unselected by default:** running, needs input, pinned, and currently open workspaces, and those with an open or draft PR. You can still pick them.
-- **Live progress** with cancel and a failure summary.
-
-![Bulk archive sheet](assets/09-bulk-archive.png)
-
-## Multi-host
-
-With projects on several hosts:
-
-- **Ungrouped projects** split by host.
-- **Host tags** on grouped projects, with a color per host.
-
-## Your language, your theme
-
-- **9 languages:** English, Chinese (Simplified), Japanese, Korean, Spanish, French, Portuguese (Brazil), Russian, and Arabic.
-- **Theme colors** match Paseo in light and dark.
-
-## What syncs
-
-- **Shared across devices:** groups and subgroups, project, workspace, and Pinned order, project and Pinned colors and icons, and display preferences.
-- **Only on this device:** filters, and collapsed groups and projects.
-
-## Settings
-
-Open **Display preferences** with the sliders button to choose row fields, adjust density, or filter by host, project, or label.
-
 ![Display preferences](assets/04-display-preferences.png)
+
+## What is stored where
+
+Groups, project order, heading colors and icons, display preferences, and manual workspace and Pinned order are saved on each device and mirrored to the host that owns the view, so your devices share them. Filters and collapsed state stay on the device. The plugin contacts no service outside Paseo.
 
 ## Development
 
 ```bash
 npm install
 npm run typecheck
-paseo plugin install "$PWD" --id sidebar-plus
-paseo plugin reload sidebar-plus
+paseo plugin install "$PWD" --id better-sidebar
+paseo plugin reload better-sidebar
 ```
 
 ## License
