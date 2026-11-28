@@ -604,14 +604,14 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       <FieldLine
         fields={line2}
         values={values}
-        badges={PluginRowBadges && hasPluginBadges && line2.includes("pluginBadges") ? <PluginRowBadges workspace={reference} /> : null}
+        badges={PluginRowBadges && hasPluginBadges && line2.includes("pluginBadges") ? <PluginRowBadges workspace={reference} theme={theme} /> : null}
         theme={theme}
         metrics={metrics}
       />
       <FieldLine
         fields={line3}
         values={values}
-        badges={PluginRowBadges && hasPluginBadges && line3.includes("pluginBadges") ? <PluginRowBadges workspace={reference} /> : null}
+        badges={PluginRowBadges && hasPluginBadges && line3.includes("pluginBadges") ? <PluginRowBadges workspace={reference} theme={theme} /> : null}
         theme={theme}
         metrics={metrics}
       />

@@ -59,7 +59,7 @@ declare const document: {
   documentElement: { addEventListener(type: "pointerleave", listener: () => void): void; removeEventListener(type: "pointerleave", listener: () => void): void };
 };
 
-const IS_WEB = Platform.OS === "web";
+export const IS_WEB = Platform.OS === "web";
 
 /** Whether `openSystemColorPicker` can open the operating system's color dialog. */
 export const CAN_PICK_SYSTEM_COLOR = IS_WEB;
@@ -174,6 +174,13 @@ export function usePointerNear(ref: RefObject<View | null>, radius: number): boo
     };
   }, [ref, radius]);
   return near;
+}
+
+/** Web: the React fiber react-dom keeps on a rendered DOM node, or null. */
+export function reactFiberOf(node: unknown): unknown {
+  if (!IS_WEB || typeof node !== "object" || node === null) return null;
+  const key = Object.keys(node).find((name) => name.startsWith("__reactFiber$"));
+  return key ? (node as Record<string, unknown>)[key] : null;
 }
 
 const IS_MAC = IS_WEB && /Mac|iPhone|iPad/.test(navigator.platform ?? navigator.userAgent);

@@ -57,6 +57,7 @@ import { useWorkspaceOrder } from "./workspace-order";
 import { UrgentDot, mostUrgent, useWorkspaceIndicators } from "./urgent-status";
 import { indicatorColor } from "./status-indicator";
 import { type FilterOptions, SlidersIcon, ViewOptionsModal } from "./view-options";
+import { useBadgeBridge } from "./badge-bridge";
 import { SelectionBar, useWorkspaceSelection } from "./selection";
 import { TOOLBAR_CLEARANCE, type ToolbarAction, ViewToolbar } from "./view-toolbar";
 import { WorkspaceActionsModal } from "./workspace-actions";
@@ -65,7 +66,7 @@ import { TreeWorkspaceRow } from "./agent-tree";
 import { TREE_STEP } from "./workspace-row";
 import { SearchBox } from "./search-box";
 import { type JumpTracker, useJumpToRow } from "./jump-to-active";
-import { projectSettingsOpener } from "./paseo-compat";
+import { OFFICIAL_ROW_BADGES, projectSettingsOpener } from "./paseo-compat";
 import { stickyStyle, useSurfaceBehind } from "./web";
 
 const DEFAULT_SETTINGS: DisplaySettings = displaySettings.device.schema.parse({});
@@ -1017,6 +1018,7 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
   const activeCollapsed = collapsedParents(activeSpot);
   const latestCollapsed = collapsedParents(latestSpot);
   const viewportRef = useRef<View>(null);
+  useBadgeBridge(viewportRef, !OFFICIAL_ROW_BADGES);
   const jump = useJumpToRow(drag.scrollRef, viewportRef, activeKey);
   const latestJump = useJumpToRow(drag.scrollRef, viewportRef, latestKey);
   /** Stuck headings take the sidebar's own background so rows scroll out of sight under them. */

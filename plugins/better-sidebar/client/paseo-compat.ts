@@ -1,23 +1,35 @@
+import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginSidebarViewProps, ProjectRef, WorkspaceRef } from "@getpaseo/plugin/client";
 import * as client from "@getpaseo/plugin/client";
 import * as ui from "@getpaseo/plugin/client/ui";
 import type { ComponentType } from "react";
-import { CAN_OPEN_APP_PATH, openAppPath } from "./web";
+import { BridgedRowBadges, useHasBridgedRowBadges } from "./badge-bridge";
+import { CAN_OPEN_APP_PATH, IS_WEB, openAppPath } from "./web";
 
 type Navigation = PluginSidebarViewProps["navigation"];
 
+/** Takes `theme` too, which Paseo's ignores. */
+type RowBadgesComponent = ComponentType<{ workspace: WorkspaceRef; theme: PluginTheme }>;
+
+const OfficialRowBadges = (ui as { WorkspaceRowBadges?: RowBadgesComponent }).WorkspaceRowBadges;
+
+/** Whether the row badges come from Paseo's `WorkspaceRowBadges`; otherwise the bridge draws them on web. */
+export const OFFICIAL_ROW_BADGES = OfficialRowBadges !== undefined;
+
 /**
- * Paseo's `WorkspaceRowBadges`: every other plugin's badges for a workspace, as Paseo's own rows draw them.
- * Null in apps that predate it. Each badge renders bare, so a plugin with nothing to show leaves no gap.
+ * Every other plugin's badges for a workspace, as Paseo's own rows draw them: Paseo's `WorkspaceRowBadges`,
+ * else the bridge on web, else null. Each badge renders bare, so a plugin with nothing to show leaves no gap.
  */
-export const PluginRowBadges =
-  (ui as { WorkspaceRowBadges?: ComponentType<{ workspace: WorkspaceRef }> }).WorkspaceRowBadges ?? null;
+export const PluginRowBadges: RowBadgesComponent | null =
+  OfficialRowBadges ?? (IS_WEB ? BridgedRowBadges : null);
 
 const useBadgeItems = (client as { useWorkspaceRowBadgeItems?: () => readonly unknown[] }).useWorkspaceRowBadgeItems;
 
-/** Whether any plugin adds row badges; Paseo's list of them where the app has it, else whether it can draw them. */
+/** Whether any plugin adds row badges; Paseo's list of them where the app has it, else the bridge's. */
 export function useHasPluginRowBadges(): boolean {
-  return useBadgeItems ? useBadgeItems().length > 0 : PluginRowBadges !== null;
+  if (useBadgeItems) return useBadgeItems().length > 0;
+  if (OfficialRowBadges) return true;
+  return useHasBridgedRowBadges();
 }
 
 /** Paseo's settings page for a project, where it can be renamed or removed. */
