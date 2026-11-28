@@ -1,4 +1,4 @@
-import type { PluginAgentSnapshot, PluginTheme } from "@getpaseo/plugin";
+import type { PluginAgentSnapshot, PluginTheme, PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import {
   type AgentRef,
   type PluginPaseoApi,
@@ -6,6 +6,7 @@ import {
   useAgent,
   useAgents,
   usePaseo,
+  useWorkspaces,
 } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
@@ -46,10 +47,12 @@ function failed(agent: Pick<PluginAgentSnapshot, "status" | "attentionReason">):
  * Agents blocked on the person, from what Paseo reports and nothing read into their messages: a pending
  * permission prompt (questions from the provider's ask tool and plans arrive as one) blocks an agent whoever
  * started it; a failed turn counts on top-level agents, since a sub-agent's failure goes to its parent.
+ * An agent can wait on a prompt while still running, with no attention reason; the agent snapshot has no
+ * pending count, but its workspace then shows needs input, so every agent there is probed.
  */
-function isCandidate(agent: PluginAgentSnapshot): boolean {
+function isCandidate(agent: PluginAgentSnapshot, waiting: ReadonlySet<string>): boolean {
   if (agent.background) return false;
-  if (agent.attentionReason === "permission") return true;
+  if (agent.attentionReason === "permission" || waiting.has(agent.workspace.key)) return true;
   if (agent.parentAgent !== null || !failed(agent)) return false;
   return Date.now() - Date.parse(agent.updatedAt) < FAILURE_WINDOW_MS;
 }
@@ -59,6 +62,8 @@ interface AgentState {
   readonly attentionReason: PluginAgentSnapshot["attentionReason"];
   readonly updatedAt: string;
   readonly subAgent: boolean;
+  /** Its workspace shows needs input. */
+  readonly waiting: boolean;
 }
 
 async function probe(paseo: PluginPaseoApi, reference: AgentRef, state: AgentState): Promise<Need | null> {
@@ -99,7 +104,7 @@ function limited<T>(work: () => Promise<T>): Promise<T> {
 }
 
 function probeOnce(paseo: PluginPaseoApi, reference: AgentRef, state: AgentState): Promise<Need | null> {
-  const id = `${reference.key}|${state.updatedAt}|${state.status}|${state.attentionReason}`;
+  const id = `${reference.key}|${state.updatedAt}|${state.status}|${state.attentionReason}|${state.waiting}`;
   let result = probes.get(id);
   if (!result) {
     result = limited(() => probe(paseo, reference, state));
@@ -127,6 +132,7 @@ const NeedsYouRow = memo(function NeedsYouRow({
   reference,
   hidden,
   dismissedPrint,
+  waitingWorkspaces,
   active,
   onReport,
   onDismiss,
@@ -138,6 +144,7 @@ const NeedsYouRow = memo(function NeedsYouRow({
   /** Collapsed section: keep probing so the count stays right, render nothing. */
   hidden: boolean;
   dismissedPrint: string | null;
+  waitingWorkspaces: ReadonlySet<string>;
   active: boolean;
   onReport(key: string, listed: boolean): void;
   onDismiss(reference: AgentRef, print: string): void;
@@ -153,6 +160,7 @@ const NeedsYouRow = memo(function NeedsYouRow({
     attentionReason: item.attentionReason,
     updatedAt: item.updatedAt,
     subAgent: item.parentAgent !== null,
+    workspaceKey: item.workspace.key,
   }));
   const [need, setNeed] = useState<Need | null>(null);
   const [hovered, setHovered] = useState(false);
@@ -160,17 +168,18 @@ const NeedsYouRow = memo(function NeedsYouRow({
   const attentionReason = agent?.attentionReason ?? null;
   const updatedAt = agent?.updatedAt;
   const subAgent = agent?.subAgent ?? false;
+  const waiting = agent ? waitingWorkspaces.has(agent.workspaceKey) : false;
   useEffect(() => {
     if (!status || !updatedAt) return;
     let live = true;
-    probeOnce(paseo, reference, { status, attentionReason, updatedAt, subAgent }).then(
+    probeOnce(paseo, reference, { status, attentionReason, updatedAt, subAgent, waiting }).then(
       (found) => live && setNeed(found),
       () => undefined,
     );
     return () => {
       live = false;
     };
-  }, [paseo, reference, status, attentionReason, updatedAt, subAgent]);
+  }, [paseo, reference, status, attentionReason, updatedAt, subAgent, waiting]);
   const listed = need !== null && need.print !== dismissedPrint;
   useEffect(() => {
     onReport(reference.key, listed);
@@ -233,6 +242,8 @@ const NeedsYouRow = memo(function NeedsYouRow({
 });
 
 /** One row per agent when a host is connected under two entries, which lists its agents twice. */
+const needsInput = (workspace: PluginWorkspaceSnapshot) => workspace.indicator === "needs_input";
+
 function uniqueAgents(references: readonly AgentRef[]): readonly AgentRef[] {
   const seen = new Set<string>();
   return references.filter((reference) => {
@@ -275,7 +286,12 @@ export function NeedsYouSection({
   metrics: DensityMetrics;
 }) {
   const t = useT();
-  const allCandidates = useAgents({ where: isCandidate, orderBy: ["updatedAt", "desc"] });
+  const waitingRefs = useWorkspaces({ where: needsInput });
+  const waitingId = waitingRefs.map((reference) => reference.key).join("\n");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const waitingWorkspaces = useMemo<ReadonlySet<string>>(() => new Set(waitingRefs.map((reference) => reference.key)), [waitingId]);
+  const where = useCallback((agent: PluginAgentSnapshot) => isCandidate(agent, waitingWorkspaces), [waitingWorkspaces]);
+  const allCandidates = useAgents({ where, orderBy: ["updatedAt", "desc"] });
   const candidates = useMemo(() => uniqueAgents(allCandidates), [allCandidates]);
   const { dismissed, dismiss } = useDismissals();
   const [listed, setListed] = useState<ReadonlySet<string>>(() => new Set());
@@ -338,6 +354,7 @@ export function NeedsYouSection({
           reference={reference}
           hidden={collapsed}
           dismissedPrint={dismissed[reference.key]?.print ?? null}
+          waitingWorkspaces={waitingWorkspaces}
           active={reference.key === activeAgentKey}
           onReport={report}
           onDismiss={onDismiss}

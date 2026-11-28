@@ -13,6 +13,7 @@ import { useLabelFieldValues } from "./label-fields";
 import { PluginRowBadges, useHasPluginRowBadges } from "./paseo-compat";
 import { usePullRequestFieldValues } from "./pull-request-fields";
 import { useServiceFieldValues } from "./service-fields";
+import { canMarkRead } from "./read-state";
 import { STATUS_SLOT_SIZE, StatusIndicator } from "./status-indicator";
 import { lastActivityText, selectSnapshotFields, snapshotFieldText, useMinuteNow } from "./snapshot-fields";
 import { Checkbox } from "./selection";
@@ -562,6 +563,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
             color: theme.colors.foreground,
             fontSize: metrics.primaryFontSize,
             lineHeight: metrics.primaryLineHeight,
+            fontWeight: canMarkRead(workspace.indicator) ? "500" : "400",
           }}
         >
           {workspace.label}
