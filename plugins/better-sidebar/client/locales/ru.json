@@ -16,7 +16,9 @@
     "newGroupEllipsis": "Новая группа…",
     "newWorkspace": "Новая область",
     "ungrouped": "Без группы",
-    "unlabelled": "Без метки"
+    "unlabelled": "Без метки",
+    "showMore_one": "Показать ещё {{count}}",
+    "showMore_other": "Показать ещё {{count}}"
   },
   "search": {
     "placeholder": "Поиск областей",
@@ -253,7 +255,9 @@
     "default": "Обычный",
     "large": "Крупный",
     "compact": "Плотно",
-    "roomy": "Просторно"
+    "roomy": "Просторно",
+    "sectionRows": "Строк в разделе",
+    "sectionAge": "Скрывать старше (дней)"
   },
   "bulkArchive": {
     "title": "Архивировать рабочие пространства в {{name}}",

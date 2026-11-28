@@ -156,6 +156,10 @@ export const displaySettings = defineSyncedSettings({
     textSize: z.enum(TEXT_SIZES).default("default"),
     rowHeight: z.enum(ROW_HEIGHTS).default("default"),
     indentation: z.enum(INDENTATIONS).default("small"),
+    /** Most rows a project or label section shows; the rest wait behind "Show more". Status sections and Pinned are never capped. */
+    sectionRowLimit: z.number().int().min(1).max(99).default(6),
+    /** Rows with no activity this many days hide behind "Show more"; 0 disables the age limit. */
+    sectionAgeLimitDays: z.number().int().min(0).max(365).default(30),
     /** In project grouping, list a workspace started by another workspace's agent under that workspace. */
     nestSubAgents: z.boolean().default(true),
     /** Nested workspace rows use the same lines as top-level rows; off, they show line 1 only. */

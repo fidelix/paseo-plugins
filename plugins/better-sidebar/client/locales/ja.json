@@ -16,7 +16,9 @@
     "newGroupEllipsis": "新規グループ…",
     "newWorkspace": "新規ワークスペース",
     "ungrouped": "グループなし",
-    "unlabelled": "ラベルなし"
+    "unlabelled": "ラベルなし",
+    "showMore_one": "さらに{{count}}件表示",
+    "showMore_other": "さらに{{count}}件表示"
   },
   "search": {
     "placeholder": "ワークスペースを検索",
@@ -245,7 +247,9 @@
     "default": "標準",
     "large": "大",
     "compact": "コンパクト",
-    "roomy": "ゆったり"
+    "roomy": "ゆったり",
+    "sectionRows": "セクションごとの行数",
+    "sectionAge": "これより古いものを隠す（日）"
   },
   "bulkArchive": {
     "title": "{{name}} のワークスペースをアーカイブ",

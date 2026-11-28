@@ -16,7 +16,9 @@
     "newGroupEllipsis": "Nuevo grupo…",
     "newWorkspace": "Nuevo espacio",
     "ungrouped": "Sin grupo",
-    "unlabelled": "Sin etiqueta"
+    "unlabelled": "Sin etiqueta",
+    "showMore_one": "Mostrar {{count}} más",
+    "showMore_other": "Mostrar {{count}} más"
   },
   "search": {
     "placeholder": "Buscar espacios",
@@ -245,7 +247,9 @@
     "default": "Normal",
     "large": "Grande",
     "compact": "Compacta",
-    "roomy": "Amplia"
+    "roomy": "Amplia",
+    "sectionRows": "Filas por sección",
+    "sectionAge": "Ocultar más antiguos que (días)"
   },
   "bulkArchive": {
     "title": "Archivar espacios de trabajo en {{name}}",

@@ -19,6 +19,8 @@ It is built for setups with more than one host: your layout stays the same when 
 - Expand a workspace to see its agents, and an agent to see the sub-agents it started. A sub-agent that runs in another workspace is listed under its parent agent and in its own workspace.
 - Collapsed groups and projects show a count, plus a status dot when work needs attention or is running. Sections can start collapsed by default.
 - Group by project, status, or label. The same project on several hosts shares one heading. Sort by name, last activity, or creation date, or drag workspaces into a manual order.
+- Project and label sections show their first 6 workspaces, and hide ones idle for over 30 days, behind a Show more row. Both limits are in Display preferences. The open workspace always shows, and searching or filtering lifts the limits.
+- Shift+click selects a range of workspaces and Cmd+click (Ctrl off macOS) adds one, as in Paseo's sidebar. Archive them together from the bar that appears; Escape leaves selection.
 
 ## Needs you
 
@@ -32,7 +34,7 @@ It is built for setups with more than one host: your layout stays the same when 
 - Status: running, needs input, attention, done, or failed.
 - Line 1 shows the title, and last activity when that option is on.
 - Branch, project, pull request, checks, diff stats, running services, and labels can each go on line 2 or line 3, or be hidden.
-- Other plugins' row badges show at the end of line 2, on Paseo apps that let sidebar views draw them.
+- Other plugins' row badges show at the end of line 2.
 - Press a pull request with a link to open it in your browser.
 - Empty lines collapse, so simple workspaces stay one line tall.
 - On desktop and web, hovering a row shows Archive (press twice to confirm) and the actions menu, plus a card with the details the row does not already show, such as the path, review decision, and failing checks.

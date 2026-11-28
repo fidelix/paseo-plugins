@@ -57,6 +57,10 @@ import { useWorkspaceOrder } from "./workspace-order";
 import { UrgentDot, mostUrgent, useWorkspaceIndicators } from "./urgent-status";
 import { indicatorColor } from "./status-indicator";
 import { type FilterOptions, SlidersIcon, ViewOptionsModal } from "./view-options";
+import { useSectionReveal } from "./reveal";
+import { useWorkspaceActivity } from "./workspace-activity";
+import { useMinuteNow } from "./snapshot-fields";
+import { capSectionItems, cutoffOf } from "../shared/section-cap";
 import { useBadgeBridge } from "./badge-bridge";
 import { SelectionBar, useWorkspaceSelection } from "./selection";
 import { TOOLBAR_CLEARANCE, type ToolbarAction, ViewToolbar } from "./view-toolbar";
@@ -361,6 +365,45 @@ function ProjectHeader({
         onHoverChange={setButtonHovered}
         theme={theme}
       />
+    </Pressable>
+  );
+}
+
+/** A muted row under a capped section that reveals the workspaces the cap hides. */
+function ShowMoreRow({
+  count,
+  onPress,
+  theme,
+  metrics,
+}: {
+  count: number;
+  onPress(): void;
+  theme: PluginSidebarViewProps["theme"];
+  metrics: ReturnType<typeof densityMetrics>;
+}) {
+  const t = useT();
+  const [hovered, setHovered] = useState(false);
+  const color = hovered ? theme.colors.foreground : theme.colors.foregroundMuted;
+  const label = t("common.showMore", { count });
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
+      style={{
+        minHeight: metrics.rowMinHeight,
+        paddingVertical: metrics.rowPaddingVertical,
+        paddingRight: 12,
+        paddingLeft: metrics.rowIndent,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+      }}
+    >
+      <Icon name="ChevronDown" color={color} size={metrics.secondaryFontSize} />
+      <Text style={{ color, fontSize: metrics.secondaryFontSize, lineHeight: metrics.secondaryLineHeight }}>{label}</Text>
     </Pressable>
   );
 }
@@ -681,8 +724,7 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
   const filtered = filtersActive || searching;
   // While searching or filtered, every section with matches starts expanded; collapsing then is in memory only,
   // and the stored collapse state applies again, untouched, once the search and filters are cleared.
-  const viewCollapse = useViewCollapse(collapse, filtered);
-  const { isCollapsed, toggle, pinnedCollapsed, togglePinned } = viewCollapse;
+  const narrowedCollapse = useViewCollapse(collapse, filtered);
   const matches = useMemo(
     () =>
       filtered
@@ -705,6 +747,43 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
   /** Visible workspaces by last activity; the first item is the latest one. */
   const latestOrder = useWorkspaces({ where, orderBy: SORTERS.lastActivity, groupBy: () => "latest" });
   const grouping = settings.grouping;
+  const reveal = useSectionReveal(`${grouping}:${filtered}`);
+  const now = useMinuteNow();
+  const activity = useWorkspaceActivity(backgroundWhere);
+  /** Section caps are off while searching or filtering, and never apply to status sections. */
+  const capped = !filtered && grouping !== "status";
+  /** The open and the latest workspace always show, even past a section's cap. */
+  const openKey = active.workspace?.key ?? null;
+  const newestKey = latestOrder[0]?.items[0]?.key ?? null;
+  const capOptions = useMemo(
+    () => ({
+      count: capped ? settings.sectionRowLimit : 0,
+      cutoff: capped ? cutoffOf(settings.sectionAgeLimitDays, now) : null,
+      activity,
+      alwaysVisible: new Set([openKey, newestKey].filter((key): key is string => key !== null)),
+    }),
+    [capped, settings.sectionRowLimit, settings.sectionAgeLimitDays, now, activity, openKey, newestKey],
+  );
+  /** Collapsing a section also drops its "Show more", so it opens capped again. */
+  const viewCollapse = useMemo<typeof narrowedCollapse>(
+    () => ({
+      ...narrowedCollapse,
+      toggle: (kind, id) => {
+        if (!narrowedCollapse.isCollapsed(kind, id)) reveal.conceal([id]);
+        return narrowedCollapse.toggle(kind, id);
+      },
+      setCollapsed: (kind, ids, value) => {
+        if (value) reveal.conceal(ids);
+        return narrowedCollapse.setCollapsed(kind, ids, value);
+      },
+      setMany: (targets, value) => {
+        if (value) reveal.conceal([...(targets.projects ?? []), ...(targets.sections ?? [])]);
+        return narrowedCollapse.setMany(targets, value);
+      },
+    }),
+    [narrowedCollapse, reveal],
+  );
+  const { isCollapsed, toggle, pinnedCollapsed, togglePinned } = viewCollapse;
   /** Status or label sections; matches nothing in project grouping. */
   const sectionGroups = useWorkspaces({
     where: grouping === "project" ? matchNone : where,
@@ -773,6 +852,16 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
         a.key === UNLABELLED_SECTION ? 1 : b.key === UNLABELLED_SECTION ? -1 : a.title.localeCompare(b.title),
       );
   }, [grouping, sectionGroups, pinned, t]);
+  const cappedSections = useMemo(
+    () =>
+      new Map(
+        flatSections.map((section) => [
+          section.key,
+          capSectionItems(section.items, (reference) => [reference.key], { ...capOptions, revealed: reveal.has(section.key) }),
+        ]),
+      ),
+    [flatSections, capOptions, reveal],
+  );
   const nesting = settings.nestSubAgents && grouping === "project";
   const { parents: manualParents, setWorkspaceParent } = useHierarchy();
   /** A parent set by dragging wins; otherwise, with nesting on, the workspace whose agent started it. */
@@ -801,10 +890,24 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
     );
     return new Map(projects.map((project) => [String(project.key), nestWorkspaces(project.items, childrenByParent)]));
   }, [projects, childGroups, manualSort, ordersByIdentity]);
+  /** Each project's top-level rows within its cap; a nested row goes with its top-level row. */
+  const cappedProjects = useMemo(
+    () =>
+      new Map(
+        [...nestedProjects].map(([projectKey, rows]) => [
+          projectKey,
+          capSectionItems(rows, (row) => [row.reference.key, ...row.descendants.map((child) => child.reference.key)], {
+            ...capOptions,
+            revealed: reveal.has(projectKey),
+          }),
+        ]),
+      ),
+    [nestedProjects, capOptions, reveal],
+  );
   /** Every displayed row per project, nested ones included, depth first. */
   const projectRows = useMemo(
-    () => new Map([...nestedProjects].map(([projectKey, rows]) => [projectKey, treeRows(rows)])),
-    [nestedProjects],
+    () => new Map([...cappedProjects].map(([projectKey, rows]) => [projectKey, treeRows(rows.visible)])),
+    [cappedProjects],
   );
   /** Full orders, before filters, so a drag made while filtered keeps the hidden items' places. */
   const fullProjectOrder = (projectKey: string): string[] => {
@@ -1166,7 +1269,8 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
         <NewWorkspaceRow onPress={() => navigation.openProject(projectRef)} theme={theme} metrics={metrics} />
       ) : null
     ) : (
-      (nestedProjects.get(key) ?? []).map((row) => {
+      <>
+        {(cappedProjects.get(key)?.visible ?? []).map((row) => {
         /** A workspace block: its row (the drag handle) and, inside the same block, the rows nested under it. */
         const renderNode = (node: RowNode, depth: number, parentKey: string | null): ReactNode => {
           const rowRef = node.reference;
@@ -1209,7 +1313,16 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
           );
         };
         return renderNode(rowTree(row), 0, null);
-      })
+        })}
+        {(cappedProjects.get(key)?.hidden ?? 0) > 0 ? (
+          <ShowMoreRow
+            count={cappedProjects.get(key)?.hidden ?? 0}
+            onPress={() => reveal.revealSection(key)}
+            theme={theme}
+            metrics={metrics}
+          />
+        ) : null}
+      </>
     );
     // Stuck headings sit away from their measured layout slot, so drop targets under them are off.
     const sticky = drag.dragging ? undefined : stickyStyle(groupId ? groupHeadingHeight : 0, surface, STICKY_PROJECT_Z);
@@ -1379,7 +1492,10 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
           open={optionsOpen}
           onOpenChange={setOptionsOpen}
           collapseByDefault={collapse.collapsedByDefault}
-          onCollapseByDefaultChange={(value) => void collapse.setDefaultCollapsed(value)}
+          onCollapseByDefaultChange={(value) => {
+            reveal.resetAll();
+            void collapse.setDefaultCollapsed(value);
+          }}
         />
         <View ref={viewportRef} collapsable={false} style={{ flex: 1 }}>
           <ScrollView
@@ -1513,9 +1629,9 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
                       lineHeight={metrics.primaryLineHeight}
                     />
                   </View>
-                  {collapsed
-                    ? null
-                    : section.items.map((reference) =>
+                  {collapsed ? null : (
+                    <>
+                      {(cappedSections.get(section.key)?.visible ?? section.items).map((reference) =>
                         trackRow(
                           <TreeWorkspaceRow
                             key={reference.key}
@@ -1542,6 +1658,16 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
                           },
                         ),
                       )}
+                      {(cappedSections.get(section.key)?.hidden ?? 0) > 0 ? (
+                        <ShowMoreRow
+                          count={cappedSections.get(section.key)?.hidden ?? 0}
+                          onPress={() => reveal.revealSection(section.key)}
+                          theme={theme}
+                          metrics={metrics}
+                        />
+                      ) : null}
+                    </>
+                  )}
                 </View>
               );
             })}

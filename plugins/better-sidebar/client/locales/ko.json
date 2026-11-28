@@ -16,7 +16,9 @@
     "newGroupEllipsis": "새 그룹…",
     "newWorkspace": "새 워크스페이스",
     "ungrouped": "그룹 없음",
-    "unlabelled": "레이블 없음"
+    "unlabelled": "레이블 없음",
+    "showMore_one": "{{count}}개 더 보기",
+    "showMore_other": "{{count}}개 더 보기"
   },
   "search": {
     "placeholder": "워크스페이스 검색",
@@ -245,7 +247,9 @@
     "default": "기본",
     "large": "크게",
     "compact": "좁게",
-    "roomy": "넓게"
+    "roomy": "넓게",
+    "sectionRows": "섹션당 행 수",
+    "sectionAge": "다음보다 오래된 항목 숨기기(일)"
   },
   "bulkArchive": {
     "title": "{{name}}의 워크스페이스 보관",

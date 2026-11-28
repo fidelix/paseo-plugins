@@ -39,13 +39,15 @@ The same project on several hosts shares one heading, one group, and one order, 
 - A Needs you section above Pinned lists agents on any connected host that are blocked on you, as Paseo reports it: a question asked through the provider's ask tool, a plan waiting for approval, another permission prompt, or a failed turn. Nothing is guessed from what agents write. Press an entry to open the agent, or dismiss it until the agent asks something new or fails again. Failures older than 14 days and sub-agent failures are left out. Turn it off with **Show Needs you** in Display preferences.
 - Group by project, status, or label, with a Pinned section in every mode.
 - Rows show status, branch, project, pull request number and state, checks, diff stats, running services with ports, labels, and last activity. Each field can go on line 2 or 3, or be hidden.
-- Other plugins' workspace row badges show at the end of line 2, as in Paseo's own sidebar. This needs a Paseo app that lets sidebar views draw them; on older apps the **Plugin badges** option is not shown.
+- Other plugins' workspace row badges show at the end of line 2, as in Paseo's own sidebar. Until Paseo lets sidebar views draw them, the web and desktop apps borrow Paseo's own plugin host to draw them; mobile apps show none.
 - On desktop and web, hovering a row slides in Archive and the actions menu at its right edge. Archive asks for a second press. On touch, the actions menu button stays visible.
 - Hovering a row on desktop and web also opens a card with the details the row does not already show: path, base branch, review decision, merge conflicts, failing checks with links, created time, and any hidden field. Branch and path have copy buttons.
 - The project menu opens Paseo's settings page for the project, where you rename or remove it. Plugins cannot do either directly.
 - Search by title, branch, project, label, or host, and filter by host, project, or label. Hide the search bar with **Show search bar** in Display preferences.
 - Jump to current and Jump to latest pills bring the open or most recently prompted workspace back into view, expanding collapsed groups on the way.
 - Sections can start collapsed by default. Collapsed groups and projects show a count and the most urgent status.
+- Project and label sections show their first 6 workspaces and hide ones idle for over 30 days behind a Show more row. Change both in Display preferences. The open workspace always shows; search and filters lift the limits. From [Sidebar+ #10](https://github.com/finly/paseo-sidebar-plus/pull/10) by bexem.
+- Shift+click selects a range of workspaces and Cmd+click (Ctrl off macOS) adds one, as in Paseo's sidebar, then archive them together.
 - Bulk archive from a project, with quick picks for done, merged, and idle workspaces. Running, needs-input, pinned, open, and open-PR workspaces start unselected.
 - UI in English, Chinese (Simplified), Japanese, Korean, Spanish, French, Portuguese (Brazil), Russian, and Arabic.
 

@@ -16,7 +16,9 @@
     "newGroupEllipsis": "新建分组…",
     "newWorkspace": "新建工作区",
     "ungrouped": "未分组",
-    "unlabelled": "无标签"
+    "unlabelled": "无标签",
+    "showMore_one": "再显示 {{count}} 个",
+    "showMore_other": "再显示 {{count}} 个"
   },
   "search": {
     "placeholder": "搜索工作区",
@@ -245,7 +247,9 @@
     "default": "默认",
     "large": "大",
     "compact": "紧凑",
-    "roomy": "宽松"
+    "roomy": "宽松",
+    "sectionRows": "每节行数",
+    "sectionAge": "隐藏早于（天）"
   },
   "bulkArchive": {
     "title": "归档 {{name}} 中的工作区",

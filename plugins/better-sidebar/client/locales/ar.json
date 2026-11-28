@@ -16,7 +16,9 @@
     "newGroupEllipsis": "مجموعة جديدة…",
     "newWorkspace": "مساحة عمل جديدة",
     "ungrouped": "بلا مجموعة",
-    "unlabelled": "بلا تسمية"
+    "unlabelled": "بلا تسمية",
+    "showMore_one": "عرض {{count}} أخرى",
+    "showMore_other": "عرض {{count}} أخرى"
   },
   "search": {
     "placeholder": "البحث في مساحات العمل",
@@ -261,7 +263,9 @@
     "default": "افتراضي",
     "large": "كبير",
     "compact": "مضغوط",
-    "roomy": "واسع"
+    "roomy": "واسع",
+    "sectionRows": "الصفوف لكل قسم",
+    "sectionAge": "إخفاء الأقدم من (أيام)"
   },
   "bulkArchive": {
     "title": "أرشفة مساحات العمل في {{name}}",
