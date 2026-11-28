@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
   type LayoutChangeEvent,
@@ -13,7 +13,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { type DropTarget, type Span, type TreeRow, workspaceDropTarget } from "./drop-target";
-import { suppressInfoCards, swallowNextClick } from "./web";
+import { suppressInfoCards, swallowNextClick, watchMouseDrag } from "./web";
 
 // This plugin typechecks without the DOM library. Declare only what this module uses.
 interface DomNode {
@@ -565,10 +565,25 @@ export function DragHandle({
 }) {
   const live = useRef({ drag, item });
   live.current = { drag, item };
+  const node = useRef<View>(null);
+  /** Web: a mouse press is being watched, so the PanResponder stays out of it. */
+  const mousePress = useRef(false);
+  useEffect(
+    () =>
+      watchMouseDrag(node.current, MOVE_THRESHOLD, {
+        press: (active) => {
+          mousePress.current = active;
+        },
+        start: (clientY) => live.current.drag.start(live.current.item, clientY),
+        move: (dx, dy) => live.current.drag.move(dx, dy),
+        end: (commit) => live.current.drag.end(commit),
+      }),
+    [],
+  );
   const responder = useMemo(
     () =>
       PanResponder.create({
-        onMoveShouldSetPanResponderCapture: (_event, gesture) => live.current.drag.canStart(gesture),
+        onMoveShouldSetPanResponderCapture: (_event, gesture) => !mousePress.current && live.current.drag.canStart(gesture),
         onPanResponderGrant: (event) => live.current.drag.start(live.current.item, event.nativeEvent.pageY),
         onPanResponderMove: (_event, gesture) => live.current.drag.move(gesture.dx, gesture.dy),
         onPanResponderRelease: () => live.current.drag.end(true),
@@ -580,6 +595,7 @@ export function DragHandle({
   );
   return (
     <View
+      ref={node}
       {...responder.panHandlers}
       onLayout={(event) => {
         drag.onHeaderLayout(item)(event);

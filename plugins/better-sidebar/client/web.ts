@@ -14,6 +14,8 @@ declare const window: {
   addEventListener(type: "blur", listener: () => void, capture: boolean): void;
   removeEventListener(type: "click", listener: (event: DomEvent) => void, capture: boolean): void;
   removeEventListener(type: "keydown", listener: (event: DomKeyEvent) => void, capture: boolean): void;
+  addEventListener(type: DragEventType, listener: (event: DomDragEvent) => void, capture: boolean): void;
+  removeEventListener(type: DragEventType, listener: (event: DomDragEvent) => void, capture: boolean): void;
   dispatchEvent(event: unknown): boolean;
   innerHeight: number;
   innerWidth: number;
@@ -24,6 +26,13 @@ declare const navigator: { platform?: string; userAgent: string };
 interface DomEvent {
   stopPropagation(): void;
   preventDefault(): void;
+}
+type DragEventType = "pointermove" | "pointerup" | "pointercancel";
+interface DomDragEvent extends DomEvent {
+  clientX: number;
+  clientY: number;
+  button: number;
+  pointerType: string;
 }
 interface DomKeyEvent extends DomEvent {
   key: string;
@@ -38,6 +47,7 @@ interface DomNode extends DomElement {
   offsetHeight: number;
   isConnected: boolean;
   addEventListener(type: string, listener: (event: DomEvent) => void): void;
+  removeEventListener(type: string, listener: (event: DomEvent) => void): void;
   appendChild(node: DomNode): void;
   replaceChild(next: DomNode, current: DomNode): void;
   replaceChildren(): void;
@@ -114,6 +124,56 @@ export function swallowNextClick(): void {
   window.addEventListener("click", swallow, true);
   // No click follows when the pointer is released outside the window.
   const timer = setTimeout(remove, 100);
+}
+
+/**
+ * Web: a mouse or pen press on `node` that travels past `threshold` reports a drag, wherever the pointer then is.
+ * React Native Web only offers a move to responders under the pointer, so a quick drag that leaves a short heading
+ * on its first move never reached the heading's PanResponder. `press` is true from press to release. Touch is left to
+ * the PanResponder. Returns cleanup.
+ */
+export function watchMouseDrag(
+  node: unknown,
+  threshold: number,
+  handlers: {
+    press(active: boolean): void;
+    start(clientY: number): void;
+    move(dx: number, dy: number): void;
+    end(commit: boolean): void;
+  },
+): () => void {
+  if (!IS_WEB || !isElement(node)) return () => {};
+  const onDown = (down: DomEvent) => {
+    const { button, pointerType, clientX, clientY } = down as DomDragEvent;
+    if (button !== 0 || pointerType === "touch") return;
+    let started = false;
+    const move = (event: DomDragEvent) => {
+      const dx = event.clientX - clientX;
+      const dy = event.clientY - clientY;
+      if (!started) {
+        if (Math.abs(dx) <= threshold && Math.abs(dy) <= threshold) return;
+        started = true;
+        handlers.start(clientY);
+      }
+      event.preventDefault();
+      handlers.move(dx, dy);
+    };
+    const finish = (commit: boolean) => () => {
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", release, true);
+      window.removeEventListener("pointercancel", cancel, true);
+      handlers.press(false);
+      if (started) handlers.end(commit);
+    };
+    const release = finish(true);
+    const cancel = finish(false);
+    handlers.press(true);
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", cancel, true);
+  };
+  node.addEventListener("pointerdown", onDown);
+  return () => node.removeEventListener("pointerdown", onDown);
 }
 
 const isTransparent = (color: string) => color === "" || color === "transparent" || /^rgba\(.*,\s*0\)$/.test(color);
