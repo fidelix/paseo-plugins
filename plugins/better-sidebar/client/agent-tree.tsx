@@ -121,7 +121,11 @@ export function AgentTreeProvider({
 export function TreeWorkspaceRow(props: ComponentProps<typeof WorkspaceRow>) {
   const tree = useContext(TreeContext);
   const key = props.reference.key;
-  const agents = tree?.roots.get(key) ?? NO_AGENTS;
+  const roots = tree?.roots.get(key) ?? NO_AGENTS;
+  // A lone agent is the workspace itself: the row lists its sub-agents, and has no tree without them.
+  const lone = roots.length === 1 ? roots[0] : null;
+  const agents = lone ? (tree?.children.get(lone.key) ?? NO_AGENTS).filter((child) => child.key !== lone.key) : roots;
+  const ancestors = useMemo(() => (lone ? new Set([lone.key]) : EMPTY_PATH), [lone]);
   const metrics = useMemo(() => densityMetrics(props.settings), [props.settings]);
   if (!tree || agents.length === 0) return <WorkspaceRow {...props} />;
   const expanded = tree.isExpanded("workspaces", key);
@@ -133,7 +137,9 @@ export function TreeWorkspaceRow(props: ComponentProps<typeof WorkspaceRow>) {
         disclosure={{
           expanded,
           onToggle: () => tree.toggle("workspaces", key),
-          labels: { expand: "tree.expandAgents", collapse: "tree.collapseAgents" },
+          labels: lone
+            ? { expand: "tree.expandSubAgents", collapse: "tree.collapseSubAgents" }
+            : { expand: "tree.expandAgents", collapse: "tree.collapseAgents" },
         }}
       />
       {expanded
@@ -143,7 +149,7 @@ export function TreeWorkspaceRow(props: ComponentProps<typeof WorkspaceRow>) {
               reference={agent}
               home={key}
               paddingLeft={padding + TREE_STEP}
-              ancestors={EMPTY_PATH}
+              ancestors={ancestors}
               theme={props.theme}
               metrics={metrics}
             />

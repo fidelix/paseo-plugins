@@ -200,6 +200,8 @@ export function DisclosureButton({
       hitSlop={4}
       style={({ pressed }) => ({
         position: "absolute",
+        // Every React Native Web view is positioned, so the row content drawn after this would cover it.
+        zIndex: 1,
         left: HAS_HOVER ? left : Math.max(0, left - DISCLOSURE_WIDTH - 2),
         top,
         width: HAS_HOVER ? STATUS_SLOT_SIZE : DISCLOSURE_WIDTH,
