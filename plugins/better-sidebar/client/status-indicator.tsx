@@ -2,6 +2,7 @@ import type { PluginTheme, PluginWorkspaceSnapshot, WorkspaceIndicator } from "@
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { memo, useEffect } from "react";
 import { Animated, Easing, Platform, View } from "react-native";
+import { isDark } from "./host-appearance";
 import { useT } from "./i18n";
 
 /** Width of the leading status slot on a workspace row; secondary lines indent by it. */
@@ -19,21 +20,21 @@ const RING_FRAME_SIZE = RING_SIZE + 2;
 const RING_TRACK_OPACITY = 0.3;
 const RING_HEAD_OPACITY = 0.9;
 const RING_PERIOD_MS = 900;
-const DONE_OPACITY = 0.3;
+/**
+ * Paseo paints the read dot in `foregroundExtraMuted` at 30%, which the plugin theme lacks; `foregroundMuted` at 20%
+ * lands on the same ink over the default sidebar surfaces.
+ */
+const DONE_OPACITY = 0.2;
+
+/** Paseo's status dot band, louder than the status colors and fixed per light and dark. The plugin theme lacks it. */
+const DOT_COLORS = {
+  dark: { needs_input: "#db932e", failed: "#f7796d", attention: "#35c264", running: "#5caaf6" },
+  light: { needs_input: "#b37824", failed: "#f12e2f", attention: "#299f51", running: "#268ae0" },
+} as const;
 
 export function indicatorColor(theme: PluginTheme, indicator: string): string {
-  switch (indicator) {
-    case "needs_input":
-      return theme.colors.statusWarning;
-    case "attention":
-      return theme.colors.statusSuccess;
-    case "failed":
-      return theme.colors.statusDanger;
-    case "running":
-      return theme.colors.accent;
-    default:
-      return theme.colors.border;
-  }
+  const band = DOT_COLORS[isDark(theme) ? "dark" : "light"];
+  return indicator in band ? band[indicator as keyof typeof band] : theme.colors.border;
 }
 
 // One rotation shared by every ring, so rings that mount mid-turn stay in phase.

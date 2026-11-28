@@ -139,7 +139,7 @@ export function usePaseoHostAppearance(): ReadonlyMap<string, PaseoHostAppearanc
 }
 
 /** A dark theme has a dark list surface. */
-function isDark(theme: PluginTheme): boolean {
+export function isDark(theme: PluginTheme): boolean {
   const hex = /^#([0-9a-f]{6})/i.exec(theme.colors.surface0)?.[1];
   if (!hex) return true;
   const value = Number.parseInt(hex, 16);
