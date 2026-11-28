@@ -141,7 +141,9 @@
     "labelSearch": "ラベルを検索または作成",
     "noLabels": "ラベルはまだありません。名前を入力して作成します。",
     "createLabel": "「{{name}}」を作成",
-    "archiveConfirm": "{{name}} をアーカイブしますか？エージェントとターミナルは停止し、ワークツリーの未コミットの変更は失われます。"
+    "archiveConfirm": "{{name}} をアーカイブしますか？エージェントとターミナルは停止し、ワークツリーの未コミットの変更は失われます。",
+    "markRead": "既読にする",
+    "markUnread": "未読にする"
   },
   "groupMenu": {
     "fallbackTitle": "グループ",
@@ -294,6 +296,9 @@
     "confirm": "アーカイブ？",
     "exit": "選択を終了 (Esc)",
     "confirmA11y": "もう一度押すとアーカイブ",
-    "failed": "{{count}}件をアーカイブできませんでした。{{title}}: {{error}}"
+    "failed": "{{count}}件をアーカイブできませんでした。{{title}}: {{error}}",
+    "markRead": "既読にする（{{count}}）",
+    "markUnread": "未読にする（{{count}}）",
+    "markFailed": "{{count}}件を未読にできませんでした"
   }
 }

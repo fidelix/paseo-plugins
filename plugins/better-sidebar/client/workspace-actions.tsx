@@ -6,6 +6,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Button } from "./group-editor";
 import { useT } from "./i18n";
+import { canMarkRead, canMarkUnread, markRead, markUnread, readStateAvailable } from "./read-state";
 
 type Page = "menu" | "rename" | "labels" | "archive";
 
@@ -17,6 +18,7 @@ interface MenuTarget {
   hostId: string;
   pinned: boolean;
   labels: readonly string[];
+  indicator: PluginWorkspaceSnapshot["indicator"];
 }
 
 function selectTarget(workspace: PluginWorkspaceSnapshot): MenuTarget {
@@ -28,6 +30,7 @@ function selectTarget(workspace: PluginWorkspaceSnapshot): MenuTarget {
     hostId: workspace.hostId,
     pinned: workspace.pinnedAt !== null,
     labels: workspace.labels,
+    indicator: workspace.indicator,
   };
 }
 
@@ -41,6 +44,7 @@ function sameTarget(left: MenuTarget | null, right: MenuTarget | null): boolean 
     left.branch === right.branch &&
     left.hostId === right.hostId &&
     left.pinned === right.pinned &&
+    left.indicator === right.indicator &&
     left.labels.join("\n") === right.labels.join("\n")
   );
 }
@@ -144,7 +148,7 @@ const inputStyle = (theme: PluginTheme) => ({
 });
 
 /**
- * A workspace's ⋯ actions: copy path, copy branch name, rename, pin, labels, archive.
+ * A workspace's ⋯ actions: copy path, copy branch name, rename, mark read or unread, pin, labels, archive.
  * Rename, labels, and the archive confirmation open as pages inside the same modal.
  */
 export function WorkspaceActionsModal({
@@ -186,6 +190,7 @@ export function WorkspaceActionsModal({
   }, [labelGroups, target?.labels]);
 
   const open = reference !== null && target !== null;
+  const readable = readStateAvailable();
   const handle = () => paseo.workspaces.ref(reference!);
   const goTo = (next: Page) => {
     setError(null);
@@ -292,6 +297,29 @@ export function WorkspaceActionsModal({
               }}
               theme={theme}
             />
+            {readable && canMarkRead(target.indicator) ? (
+              <MenuItem
+                label={t("workspaceMenu.markRead")}
+                icon="CircleCheck"
+                disabled={busy}
+                onPress={() => void run(() => markRead([{ hostId: target.hostId, id: reference!.id }]), true)}
+                theme={theme}
+              />
+            ) : null}
+            {readable && canMarkUnread(target.indicator) ? (
+              <MenuItem
+                label={t("workspaceMenu.markUnread")}
+                icon="Circle"
+                disabled={busy}
+                onPress={() =>
+                  void run(async () => {
+                    const [failure] = await markUnread([{ hostId: target.hostId, id: reference!.id }]);
+                    if (failure) throw failure.error;
+                  }, true)
+                }
+                theme={theme}
+              />
+            ) : null}
             <MenuItem
               label={target.pinned ? t("workspaceMenu.unpin") : t("workspaceMenu.pin")}
               icon={target.pinned ? "PinOff" : "Pin"}

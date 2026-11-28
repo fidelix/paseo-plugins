@@ -5,6 +5,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { archiveMany } from "./archive-many";
 import { useT } from "./i18n";
+import { canMarkRead, canMarkUnread, markRead, markUnread, readStateAvailable } from "./read-state";
 import { HoverTooltip } from "./tooltip";
 import { pressModifiers, useEscapeKey } from "./web";
 
@@ -17,6 +18,7 @@ interface SelectionState {
 }
 
 const perWorkspace = (workspace: PluginWorkspaceSnapshot) => ({ key: workspace.ref.key, title: workspace.title ?? workspace.name });
+const byIndicator = (workspace: PluginWorkspaceSnapshot) => workspace.indicator;
 
 /** How long the Archive button waits for the confirming second press. */
 const CONFIRM_MS = 3000;
@@ -123,7 +125,8 @@ function BarButton({
 }
 
 /**
- * The bar shown in select mode over the bottom of the list: the count, Archive (press twice), and exit.
+ * The bar shown in select mode over the bottom of the list: the count, mark read or unread, Archive (press
+ * twice), and exit.
  * Escape exits too.
  */
 export function SelectionBar({
@@ -149,19 +152,44 @@ export function SelectionBar({
     },
     [],
   );
+  const [marking, setMarking] = useState(false);
   const archiving = progress !== null;
+  const busy = archiving || marking;
   const exit = useCallback(() => {
-    if (!archiving) onExit();
-  }, [archiving, onExit]);
+    if (!busy) onExit();
+  }, [busy, onExit]);
   useEscapeKey(true, exit);
-  const chosen = useWorkspaces({ where: useCallback((workspace: PluginWorkspaceSnapshot) => keys.has(workspace.ref.key), [keys]), groupBy: perWorkspace });
+  const isChosen = useCallback((workspace: PluginWorkspaceSnapshot) => keys.has(workspace.ref.key), [keys]);
+  const chosen = useWorkspaces({ where: isChosen, groupBy: perWorkspace });
+  const byStatus = useWorkspaces({ where: isChosen, groupBy: byIndicator });
+  const readable = readStateAvailable();
+  const unread = byStatus.flatMap((group) => (canMarkRead(group.key as PluginWorkspaceSnapshot["indicator"]) ? group.items : []));
+  const read = byStatus.flatMap((group) => (canMarkUnread(group.key as PluginWorkspaceSnapshot["indicator"]) ? group.items : []));
+  const mark = (action: () => Promise<number>) => {
+    if (busy) return;
+    setMarking(true);
+    void action()
+      .then(
+        (failed) => {
+          if (failed > 0) toast.show(t("selection.markFailed", { count: failed }), { variant: "error" });
+        },
+        (error: unknown) => toast.show(error instanceof Error ? error.message : String(error), { variant: "error" }),
+      )
+      .finally(() => setMarking(false));
+  };
+  const markAllRead = () =>
+    mark(async () => {
+      await markRead(unread);
+      return 0;
+    });
+  const markAllUnread = () => mark(async () => (await markUnread(read)).length);
   const targets = useMemo(
     () => chosen.flatMap((group) => (group.items[0] ? [{ ref: group.items[0], title: group.title ?? String(group.key) }] : [])),
     [chosen],
   );
   const count = keys.size;
   const archive = () => {
-    if (count === 0 || archiving) return;
+    if (count === 0 || busy) return;
     if (!confirming) {
       setConfirming(true);
       timer.current = setTimeout(() => setConfirming(false), CONFIRM_MS);
@@ -210,10 +238,20 @@ export function SelectionBar({
           ? t("bulkArchive.progress", { done: progress.done, total: progress.total })
           : t("bulkArchive.selectedCount", { count })}
       </Text>
+      {readable && unread.length > 0 ? (
+        <BarButton label={t("selection.markRead", { count: unread.length })} onPress={markAllRead} disabled={busy} theme={theme}>
+          <Icon name="CircleCheck" color={muted} size={14} />
+        </BarButton>
+      ) : null}
+      {readable && read.length > 0 ? (
+        <BarButton label={t("selection.markUnread", { count: read.length })} onPress={markAllUnread} disabled={busy} theme={theme}>
+          <Icon name="Circle" color={muted} size={14} />
+        </BarButton>
+      ) : null}
       <BarButton
         label={confirming ? t("selection.confirmA11y") : t("bulkArchive.archiveCount", { count })}
         onPress={archive}
-        disabled={count === 0 || archiving}
+        disabled={count === 0 || busy}
         theme={theme}
       >
         {archiving ? (
@@ -225,7 +263,7 @@ export function SelectionBar({
           {confirming ? t("selection.confirm") : t("selection.archive")}
         </Text>
       </BarButton>
-      <BarButton label={t("selection.exit")} onPress={exit} disabled={archiving} theme={theme}>
+      <BarButton label={t("selection.exit")} onPress={exit} disabled={busy} theme={theme}>
         <Icon name="X" color={muted} size={14} />
       </BarButton>
     </View>

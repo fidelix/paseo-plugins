@@ -141,7 +141,9 @@
     "labelSearch": "Buscar ou criar rótulo",
     "noLabels": "Ainda não há rótulos. Digite um nome para criar.",
     "createLabel": "Criar \"{{name}}\"",
-    "archiveConfirm": "Arquivar {{name}}? Seus agentes e terminais param, e alterações não commitadas no worktree são perdidas."
+    "archiveConfirm": "Arquivar {{name}}? Seus agentes e terminais param, e alterações não commitadas no worktree são perdidas.",
+    "markRead": "Marcar como lido",
+    "markUnread": "Marcar como não lido"
   },
   "groupMenu": {
     "fallbackTitle": "Grupo",
@@ -294,6 +296,9 @@
     "confirm": "Arquivar?",
     "exit": "Sair da seleção (Esc)",
     "confirmA11y": "Pressione de novo para arquivar",
-    "failed": "{{count}} não arquivado(s). {{title}}: {{error}}"
+    "failed": "{{count}} não arquivado(s). {{title}}: {{error}}",
+    "markRead": "Marcar como lido ({{count}})",
+    "markUnread": "Marcar como não lido ({{count}})",
+    "markFailed": "{{count}} não puderam ser marcados como não lidos"
   }
 }

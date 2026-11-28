@@ -141,7 +141,9 @@
     "labelSearch": "搜索或创建标签",
     "noLabels": "还没有标签。输入名称即可创建。",
     "createLabel": "创建“{{name}}”",
-    "archiveConfirm": "归档 {{name}}？其代理和终端将停止，工作树中未提交的更改将丢失。"
+    "archiveConfirm": "归档 {{name}}？其代理和终端将停止，工作树中未提交的更改将丢失。",
+    "markRead": "标为已读",
+    "markUnread": "标为未读"
   },
   "groupMenu": {
     "fallbackTitle": "分组",
@@ -294,6 +296,9 @@
     "confirm": "归档？",
     "exit": "退出选择 (Esc)",
     "confirmA11y": "再按一次以归档",
-    "failed": "{{count}} 个未归档。{{title}}：{{error}}"
+    "failed": "{{count}} 个未归档。{{title}}：{{error}}",
+    "markRead": "标为已读（{{count}}）",
+    "markUnread": "标为未读（{{count}}）",
+    "markFailed": "{{count}} 个无法标为未读"
   }
 }

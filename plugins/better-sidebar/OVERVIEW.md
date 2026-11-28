@@ -20,7 +20,8 @@ It is built for setups with more than one host: your layout stays the same when 
 - Collapsed groups and projects show a count, plus a status dot when work needs attention or is running. Sections can start collapsed by default.
 - Group by project, status, or label. The same project on several hosts shares one heading. Sort by name, last activity, or creation date, or drag workspaces into a manual order.
 - Project and label sections show their first 6 workspaces, and hide ones idle for over 30 days, behind a Show more row. Both limits are in Display preferences. The open workspace always shows, and searching or filtering lifts the limits.
-- Shift+click selects a range of workspaces and Cmd+click (Ctrl off macOS) adds one, as in Paseo's sidebar. Archive them together from the bar that appears; Escape leaves selection.
+- Shift+click selects a range of workspaces and Cmd+click (Ctrl off macOS) adds one, as in Paseo's sidebar. Archive them or mark them read or unread from the bar that appears; Escape leaves selection.
+- A workspace's ⋯ menu marks it read (when it is ready to review or failed) or unread (when it is done).
 
 ## Needs you
 

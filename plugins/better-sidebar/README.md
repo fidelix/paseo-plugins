@@ -47,7 +47,8 @@ The same project on several hosts shares one heading, one group, and one order, 
 - Jump to current and Jump to latest pills bring the open or most recently prompted workspace back into view, expanding collapsed groups on the way.
 - Sections can start collapsed by default. Collapsed groups and projects show a count and the most urgent status.
 - Project and label sections show their first 6 workspaces and hide ones idle for over 30 days behind a Show more row. Change both in Display preferences. The open workspace always shows; search and filters lift the limits. From [Sidebar+ #10](https://github.com/finly/paseo-sidebar-plus/pull/10) by bexem.
-- Shift+click selects a range of workspaces and Cmd+click (Ctrl off macOS) adds one, as in Paseo's sidebar, then archive them together.
+- Shift+click selects a range of workspaces and Cmd+click (Ctrl off macOS) adds one, as in Paseo's sidebar, then archive them together or mark them read or unread.
+- Mark a workspace read or unread from its ⋯ menu, with the same rules as Paseo's sidebar. The plugin API has no call for this yet, so the plugin uses the host client Paseo publishes on `globalThis`; the actions hide if that goes away.
 - Bulk archive from a project, with quick picks for done, merged, and idle workspaces. Running, needs-input, pinned, open, and open-PR workspaces start unselected.
 - UI in English, Chinese (Simplified), Japanese, Korean, Spanish, French, Portuguese (Brazil), Russian, and Arabic.
 

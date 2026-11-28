@@ -190,7 +190,9 @@
     "labelSearch": "Search or create label",
     "noLabels": "No labels yet. Type a name to create one.",
     "createLabel": "Create \"{{name}}\"",
-    "archiveConfirm": "Archive {{name}}? Its agents and terminals stop, and uncommitted changes in a worktree are lost."
+    "archiveConfirm": "Archive {{name}}? Its agents and terminals stop, and uncommitted changes in a worktree are lost.",
+    "markRead": "Mark as read",
+    "markUnread": "Mark as unread"
   },
   "groupMenu": {
     "fallbackTitle": "Group",
@@ -355,6 +357,9 @@
     "confirm": "Archive?",
     "exit": "Exit selection (Esc)",
     "confirmA11y": "Press again to archive",
-    "failed": "{{count}} not archived. {{title}}: {{error}}"
+    "failed": "{{count}} not archived. {{title}}: {{error}}",
+    "markRead": "Mark as read ({{count}})",
+    "markUnread": "Mark as unread ({{count}})",
+    "markFailed": "{{count}} could not be marked unread"
   }
 }

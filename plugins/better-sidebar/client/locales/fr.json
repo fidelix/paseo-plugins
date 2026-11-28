@@ -141,7 +141,9 @@
     "labelSearch": "Rechercher ou créer un libellé",
     "noLabels": "Aucun libellé. Saisissez un nom pour en créer un.",
     "createLabel": "Créer « {{name}} »",
-    "archiveConfirm": "Archiver {{name}} ? Ses agents et terminaux s’arrêtent, et les modifications non validées du worktree sont perdues."
+    "archiveConfirm": "Archiver {{name}} ? Ses agents et terminaux s’arrêtent, et les modifications non validées du worktree sont perdues.",
+    "markRead": "Marquer comme lu",
+    "markUnread": "Marquer comme non lu"
   },
   "groupMenu": {
     "fallbackTitle": "Groupe",
@@ -294,6 +296,9 @@
     "confirm": "Archiver ?",
     "exit": "Quitter la sélection (Échap)",
     "confirmA11y": "Appuyez à nouveau pour archiver",
-    "failed": "{{count}} non archivé(s). {{title}} : {{error}}"
+    "failed": "{{count}} non archivé(s). {{title}} : {{error}}",
+    "markRead": "Marquer comme lu ({{count}})",
+    "markUnread": "Marquer comme non lu ({{count}})",
+    "markFailed": "Impossible de marquer comme non lu : {{count}}"
   }
 }
