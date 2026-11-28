@@ -1,9 +1,10 @@
 import type { PluginTheme, PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import type { WorkspaceRef } from "@getpaseo/plugin/client";
 import { usePaseo, useWorkspace, useWorkspaces } from "@getpaseo/plugin/client";
-import { Icon, Modal, TextInput, copyText, useToast } from "@getpaseo/plugin/client/ui";
+import { Icon, TextInput, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import { type Anchor, Dropdown } from "./dropdown";
 import { Button } from "./group-editor";
 import { useT } from "./i18n";
 import { canMarkRead, canMarkUnread, markRead, markUnread, readStateAvailable } from "./read-state";
@@ -149,14 +150,17 @@ const inputStyle = (theme: PluginTheme) => ({
 
 /**
  * A workspace's ⋯ actions: copy path, copy branch name, rename, mark read or unread, pin, labels, archive.
- * Rename, labels, and the archive confirmation open as pages inside the same modal.
+ * Drops from the ⋯ button; rename, labels, and the archive confirmation open as pages inside it.
  */
-export function WorkspaceActionsModal({
+export function WorkspaceActionsMenu({
   reference,
+  anchor,
   onClose,
   theme,
 }: {
   reference: WorkspaceRef | null;
+  /** The ⋯ button the menu drops from. */
+  anchor: Anchor | null;
   onClose(): void;
   theme: PluginTheme;
 }) {
@@ -253,22 +257,10 @@ export function WorkspaceActionsModal({
         ? t("workspaceMenu.labels")
         : page === "archive"
           ? t("workspaceMenu.archiveTitle")
-          : (target?.title ?? t("workspaceMenu.fallbackTitle"));
+          : undefined;
 
   return (
-    <Modal
-      title={title}
-      icon={
-        page === "labels" ? (
-          <BackButton onPress={() => goTo("menu")} theme={theme} />
-        ) : undefined
-      }
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
-    >
-      <Modal.Content contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 12, gap: 2 }}>
+    <Dropdown open={open} anchor={anchor} onClose={onClose} title={title} onBack={page === "menu" ? undefined : () => goTo("menu")} theme={theme}>
         {target && page === "menu" ? (
           <>
             <MenuItem
@@ -340,7 +332,7 @@ export function WorkspaceActionsModal({
         ) : null}
 
         {target && page === "rename" ? (
-          <View style={{ gap: 12, paddingHorizontal: 8, paddingVertical: 4 }}>
+          <View style={{ gap: 12, padding: 6 }}>
             <TextInput
               value={draft}
               onChangeText={setDraft}
@@ -365,7 +357,7 @@ export function WorkspaceActionsModal({
 
         {target && page === "labels" ? (
           <>
-            <View style={{ paddingBottom: 6 }}>
+            <View style={{ padding: 2, paddingBottom: 6 }}>
               <TextInput
                 value={query}
                 onChangeText={setQuery}
@@ -415,7 +407,7 @@ export function WorkspaceActionsModal({
         ) : null}
 
         {target && page === "archive" ? (
-          <View style={{ gap: 12, paddingHorizontal: 8, paddingVertical: 4 }}>
+          <View style={{ gap: 12, padding: 6 }}>
             <Text style={{ color: theme.colors.foreground, fontSize: 13, lineHeight: 18 }}>
               {t("workspaceMenu.archiveConfirm", { name: target.title })}
             </Text>
@@ -435,7 +427,6 @@ export function WorkspaceActionsModal({
         {error ? (
           <Text style={{ color: theme.colors.statusDanger, fontSize: 12, marginTop: 6, paddingHorizontal: 10 }}>{error}</Text>
         ) : null}
-      </Modal.Content>
-    </Modal>
+    </Dropdown>
   );
 }

@@ -331,6 +331,8 @@ export interface InfoCardRow {
   readonly label: string;
   readonly value: string;
   readonly color?: string;
+  /** Draws the value as colored pieces instead (a diff's additions and deletions); `value` stays the plain text. */
+  readonly parts?: readonly { readonly text: string; readonly color: string }[];
   /** Opens the value, like a link. */
   readonly onPress?: () => void;
   /** Copies the value on click; the icon turns into a copy icon on hover and a check once copied. */
@@ -451,8 +453,12 @@ function cardRow(row: InfoCardRow, colors: InfoCardColors): DomNode {
   const value = element(
     "div",
     { flex: "1", minWidth: "0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: restColor },
-    row.value,
+    row.parts ? undefined : row.value,
   );
+  row.parts?.forEach((part, index) => {
+    if (index > 0) value.appendChild(element("span", {}, " "));
+    value.appendChild(element("span", { color: part.color }, part.text));
+  });
   let glyph = icon(ICONS[row.icon], restColor);
   const setGlyph = (nodes: readonly SvgNode[], color: string) => {
     const next = icon(nodes, color);

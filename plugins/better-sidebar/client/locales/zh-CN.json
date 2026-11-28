@@ -18,7 +18,8 @@
     "ungrouped": "未分组",
     "unlabelled": "无标签",
     "showMore_one": "再显示 {{count}} 个",
-    "showMore_other": "再显示 {{count}} 个"
+    "showMore_other": "再显示 {{count}} 个",
+    "close": "关闭"
   },
   "search": {
     "placeholder": "搜索工作区",

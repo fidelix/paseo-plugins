@@ -18,7 +18,8 @@
     "ungrouped": "グループなし",
     "unlabelled": "ラベルなし",
     "showMore_one": "さらに{{count}}件表示",
-    "showMore_other": "さらに{{count}}件表示"
+    "showMore_other": "さらに{{count}}件表示",
+    "close": "閉じる"
   },
   "search": {
     "placeholder": "ワークスペースを検索",

@@ -18,7 +18,8 @@
     "ungrouped": "Без группы",
     "unlabelled": "Без метки",
     "showMore_one": "Показать ещё {{count}}",
-    "showMore_other": "Показать ещё {{count}}"
+    "showMore_other": "Показать ещё {{count}}",
+    "close": "Закрыть"
   },
   "search": {
     "placeholder": "Поиск областей",

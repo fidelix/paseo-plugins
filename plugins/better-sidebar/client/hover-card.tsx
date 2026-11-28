@@ -99,7 +99,15 @@ function buildRows(
   rows.push({ icon: "status", label: t("card.status"), value: fields.indicatorLabel ?? t(STATUS_TEXT[fields.indicator]) });
   if (fields.label !== fields.name && settings.title !== "name") rows.push({ icon: "name", label: t("card.name"), value: fields.name });
   if (!shows.fields.has("diffStats") && (fields.additions > 0 || fields.deletions > 0)) {
-    rows.push({ icon: "diff", label: t("fields.diffStats"), value: `+${fields.additions} −${fields.deletions}` });
+    rows.push({
+      icon: "diff",
+      label: t("fields.diffStats"),
+      value: `+${fields.additions} −${fields.deletions}`,
+      parts: [
+        ...(fields.additions > 0 ? [{ text: `+${fields.additions}`, color: theme.colors.statusSuccess }] : []),
+        ...(fields.deletions > 0 ? [{ text: `−${fields.deletions}`, color: theme.colors.statusDanger }] : []),
+      ],
+    });
   }
   if (!shows.host) rows.push({ icon: "server", label: t("filter.host"), value: hostLabel });
   if (!shows.project && fields.project) rows.push({ icon: "project", label: t("fields.project"), value: fields.project });

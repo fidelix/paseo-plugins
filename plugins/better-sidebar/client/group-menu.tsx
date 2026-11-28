@@ -1,9 +1,9 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Modal } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import type { Group } from "../shared/groups";
 import type { CollapseControls } from "./collapse";
+import { type Anchor, Dropdown } from "./dropdown";
 import { Button } from "./group-editor";
 import { useGroups } from "./groups";
 import { useT } from "./i18n";
@@ -16,8 +16,9 @@ type Page = "menu" | "delete";
  * (device-scoped, subgroups included), and delete with a confirm page. Subgroup: edit, move to group,
  * and delete with a confirm page. `projectKeys` are the group's projects as shown in the view.
  */
-export function GroupMenuModal({
+export function GroupMenu({
   group,
+  anchor,
   parent,
   subgroupCount,
   projectKeys,
@@ -29,6 +30,8 @@ export function GroupMenuModal({
   theme,
 }: {
   group: Group | null;
+  /** The ⋯ button the menu drops from. */
+  anchor: Anchor | null;
   /** The parent group when `group` is a subgroup; null for a top-level group. */
   parent: Group | null;
   /** Number of subgroups of a top-level group. */
@@ -65,25 +68,19 @@ export function GroupMenuModal({
   const ready = state.status === "ready";
 
   return (
-    <Modal
-      title={
-        page === "delete"
-          ? parent
-            ? t("groupMenu.deleteSubgroupTitle")
-            : t("groupMenu.deleteGroupTitle")
-          : (group?.name ?? t("groupMenu.fallbackTitle"))
-      }
+    <Dropdown
       open={group !== null}
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
+      anchor={anchor}
+      onClose={onClose}
+      title={page === "delete" ? (parent ? t("groupMenu.deleteSubgroupTitle") : t("groupMenu.deleteGroupTitle")) : undefined}
+      onBack={page === "delete" ? () => setPage("menu") : undefined}
+      theme={theme}
     >
-      <Modal.Content contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 12, gap: 2 }}>
         {group && page === "menu" && parent ? (
           <>
             <MenuItem label={t("groupMenu.editSubgroup")} icon="Pencil" disabled={busy} onPress={() => onEdit(group)} theme={theme} />
             <MenuItem label={t("common.moveToGroup")} icon="FolderInput" disabled={busy} onPress={() => onMove(group)} theme={theme} />
-            <View style={{ height: 1, backgroundColor: theme.colors.border, marginVertical: 6 }} />
+            <View style={{ height: 1, backgroundColor: theme.colors.border, marginVertical: 4 }} />
             <MenuItem
               label={t("groupMenu.deleteSubgroup")}
               icon="Trash2"
@@ -119,7 +116,7 @@ export function GroupMenuModal({
               onPress={() => void run(() => setCollapsed("projects", projectKeys, false))}
               theme={theme}
             />
-            <View style={{ height: 1, backgroundColor: theme.colors.border, marginVertical: 6 }} />
+            <View style={{ height: 1, backgroundColor: theme.colors.border, marginVertical: 4 }} />
             <MenuItem
               label={t("groupMenu.deleteGroup")}
               icon="Trash2"
@@ -132,7 +129,7 @@ export function GroupMenuModal({
         ) : null}
 
         {group && page === "delete" ? (
-          <View style={{ gap: 12, paddingHorizontal: 8, paddingVertical: 4 }}>
+          <View style={{ gap: 12, padding: 6 }}>
             <Text style={{ color: theme.colors.foreground, fontSize: 13, lineHeight: 18 }}>
               {parent
                 ? t("groupMenu.deleteSubgroupConfirm", { name: group.name, parent: parent.name })
@@ -158,7 +155,6 @@ export function GroupMenuModal({
             {state.saveError}
           </Text>
         ) : null}
-      </Modal.Content>
-    </Modal>
+    </Dropdown>
   );
 }

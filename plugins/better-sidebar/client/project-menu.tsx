@@ -1,8 +1,9 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { type ProjectRef, useProject } from "@getpaseo/plugin/client";
-import { Modal, copyText, useToast } from "@getpaseo/plugin/client/ui";
+import { copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
+import { type Anchor, Dropdown } from "./dropdown";
 import type { ProjectTarget } from "./move-project";
 import { useT } from "./i18n";
 import { MenuItem } from "./workspace-actions";
@@ -57,8 +58,9 @@ function ProjectItems({
  * (plugin icon and color), move to group, archive workspaces (bulk sheet). Open in new window and open in file manager
  * are not available to plugins.
  */
-export function ProjectMenuModal({
+export function ProjectMenu({
   project,
+  anchor,
   onNewWorkspace,
   onEdit,
   onMove,
@@ -68,6 +70,8 @@ export function ProjectMenuModal({
   theme,
 }: {
   project: ProjectMenuTarget | null;
+  /** The ⋯ button the menu drops from. */
+  anchor: Anchor | null;
   onNewWorkspace(reference: ProjectRef): void;
   /** Opens Paseo's settings screen for the project; absent where a plugin cannot open it (native). */
   onOpenSettings?(reference: ProjectRef): void;
@@ -105,14 +109,7 @@ export function ProjectMenuModal({
   };
 
   return (
-    <Modal
-      title={project?.title ?? t("projectMenu.fallbackTitle")}
-      open={project !== null}
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
-    >
-      <Modal.Content contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 12, gap: 2 }}>
+    <Dropdown open={project !== null} anchor={anchor} onClose={onClose} theme={theme}>
         {project ? (
           <>
             {project.ref ? (
@@ -140,7 +137,7 @@ export function ProjectMenuModal({
               />
             ) : null}
             {project.ref ? (
-              <View style={{ height: 1, backgroundColor: theme.colors.border, marginVertical: 6 }} />
+              <View style={{ height: 1, backgroundColor: theme.colors.border, marginVertical: 4 }} />
             ) : null}
             <MenuItem
               label={t("projectMenu.editProject")}
@@ -156,7 +153,7 @@ export function ProjectMenuModal({
               onPress={() => onMove({ key: project.key, title: project.title })}
               theme={theme}
             />
-            <View style={{ height: 1, backgroundColor: theme.colors.border, marginVertical: 6 }} />
+            <View style={{ height: 1, backgroundColor: theme.colors.border, marginVertical: 4 }} />
             <MenuItem
               label={t("projectMenu.archiveWorkspaces")}
               icon="Archive"
@@ -172,7 +169,6 @@ export function ProjectMenuModal({
             {error}
           </Text>
         ) : null}
-      </Modal.Content>
-    </Modal>
+    </Dropdown>
   );
 }

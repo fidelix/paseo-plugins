@@ -588,7 +588,7 @@ export function GroupHeader({
   /** Shown while collapsed: the most urgent workspace status inside the group. */
   status?: WorkspaceIndicator | null;
   onToggle(): void;
-  onMenu(): void;
+  onMenu(event: unknown): void;
   /** Long-press handling for the heading (drag arming on touch). */
   pressProps?: { onLongPress?(): void; onPressOut?(): void; delayLongPress?: number };
   theme: PluginTheme;

@@ -18,7 +18,8 @@
     "ungrouped": "بلا مجموعة",
     "unlabelled": "بلا تسمية",
     "showMore_one": "عرض {{count}} أخرى",
-    "showMore_other": "عرض {{count}} أخرى"
+    "showMore_other": "عرض {{count}} أخرى",
+    "close": "إغلاق"
   },
   "search": {
     "placeholder": "البحث في مساحات العمل",

@@ -237,7 +237,7 @@ function ActionButton({
   icon: string;
   label: string;
   color: string;
-  onPress(): void;
+  onPress(event: unknown): void;
   hover: HoverReport;
   theme: PluginTheme;
   children?: ReactNode;
@@ -290,7 +290,8 @@ function HoverActions({
 }: {
   reference: WorkspaceRef;
   name: string;
-  onMenu(reference: WorkspaceRef): void;
+  /** `event` is the ⋯ press, to place the menu under the button. */
+  onMenu(reference: WorkspaceRef, event: unknown): void;
   hover: HoverReport;
   theme: PluginTheme;
   metrics: DensityMetrics;
@@ -357,7 +358,7 @@ function HoverActions({
         icon="Ellipsis"
         label={t("a11y.workspaceActions", { name })}
         color={theme.colors.foregroundMuted}
-        onPress={() => onMenu(reference)}
+        onPress={(event) => onMenu(reference, event)}
         hover={hover}
         theme={theme}
       />
@@ -412,7 +413,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   /** Long-press handling for the row (drag arming on touch). */
   pressProps?: { onLongPress?(): void; onPressOut?(): void; delayLongPress?: number };
   /** Opens the workspace ⋯ actions menu. */
-  onMenu(reference: WorkspaceRef): void;
+  /** `event` is the ⋯ press, to place the menu under the button. */
+  onMenu(reference: WorkspaceRef, event: unknown): void;
   /** A chevron in the left gutter that shows or hides what the row holds (its agents). */
   disclosure?: Disclosure;
   /** Line 1 only: a nested row, unless Full details on nested rows is on. */
@@ -602,7 +604,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
             accessibilityLabel={t("a11y.workspaceActions", { name: workspace.label })}
             onPressIn={() => setMenuPressed(true)}
             onPressOut={() => setMenuPressed(false)}
-            onPress={() => onMenu(reference)}
+            onPress={(event) => onMenu(reference, event)}
             disabled={archiving}
             hitSlop={6}
             style={{
