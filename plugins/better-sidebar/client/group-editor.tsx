@@ -9,6 +9,7 @@ import { type ColorChoice, GROUP_COLORS, type Group, type GroupColor, type Group
 import { CustomColorPanel, CustomColorSwatch } from "./color-picker";
 import { type GroupDraft, useGroups } from "./groups";
 import { CountColumn } from "./count-chip";
+import { HeadingChevron } from "./heading-chevron";
 import { LIST_INSET } from "../shared/display-settings";
 import { UrgentDot } from "./urgent-status";
 import { useT } from "./i18n";
@@ -619,7 +620,7 @@ export function GroupHeader({
         paddingBottom: 4,
       }}
     >
-      <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} color={theme.colors.foregroundMuted} size={fontSize} />
+      <HeadingChevron collapsed={collapsed} visible={hovered || buttonHovered} theme={theme} size={fontSize} />
       {group.icon ? (
         <GroupIconView icon={group.icon} color={color} size={fontSize + 1} />
       ) : group.color ? (
@@ -634,7 +635,7 @@ export function GroupHeader({
           color: group.color ? color : theme.colors.foreground,
           fontSize,
           lineHeight,
-          fontWeight: "600",
+          fontWeight: "500",
         }}
       >
         {group.name}

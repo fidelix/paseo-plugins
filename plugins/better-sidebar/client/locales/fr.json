@@ -23,8 +23,13 @@
     "clear": "Effacer la recherche"
   },
   "jump": {
-    "label": "Aller à l’actuel",
     "a11y": "Aller à l’espace de travail actuel"
+  },
+  "toolbar": {
+    "collapseAll": "Tout réduire",
+    "expandAll": "Tout développer",
+    "search": "Afficher la recherche",
+    "hideSearch": "Masquer la recherche"
   },
   "time": {
     "now": "à l’instant",
@@ -177,6 +182,7 @@
     "emojiIcon": "Icône emoji"
   },
   "fields": {
+    "host": "Hôte",
     "branch": "Branche",
     "project": "Projet",
     "pullRequest": "Pull request",

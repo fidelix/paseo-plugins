@@ -4,15 +4,18 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { useT } from "./i18n";
 
-/** Search field in the view header: search icon, query input, and a Clear button while a query is typed. Fills the free width. */
+/** Search field at the top of the view: search icon, query input, and a Clear button while a query is typed. Fills the free width. */
 export function SearchBox({
   value,
   onChange,
   theme,
+  autoFocus = false,
 }: {
   value: string;
   onChange(value: string): void;
   theme: PluginSidebarViewProps["theme"];
+  /** Focus the input when it mounts, as after the search bar is turned on. */
+  autoFocus?: boolean;
 }) {
   const t = useT();
   const [clearHovered, setClearHovered] = useState(false);
@@ -36,6 +39,7 @@ export function SearchBox({
       <Icon name="Search" color={theme.colors.foregroundMuted} size={14} />
       <TextInput
         value={value}
+        autoFocus={autoFocus}
         onChangeText={onChange}
         onKeyPress={(event) => {
           if (event.nativeEvent.key === "Escape") onChange("");

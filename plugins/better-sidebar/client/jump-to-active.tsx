@@ -1,7 +1,5 @@
-import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon } from "@getpaseo/plugin/client/ui";
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, type ScrollView, Text, View } from "react-native";
+import type { ScrollView, View } from "react-native";
 
 /** Where a tracked row is relative to the viewport; null while it is in view or not measured. */
 export type Offscreen = "above" | "below" | null;
@@ -93,89 +91,4 @@ export function useJumpToRow(
       if (!afterExpand) measure();
     },
   }), [offscreen, measure, evaluate]);
-}
-
-/** One action in the bottom pill: where to scroll and what to call it. */
-export interface JumpAction {
-  readonly id: string;
-  readonly label: string;
-  readonly accessibilityLabel: string;
-  /** Arrow toward the row; null (row inside a collapsed parent) shows a locate icon. */
-  readonly direction: Offscreen;
-  onPress(): void;
-}
-
-function JumpPill({
-  action,
-  theme,
-  fontSize,
-  lineHeight,
-}: {
-  action: JumpAction;
-  theme: PluginTheme;
-  fontSize: number;
-  lineHeight: number;
-}) {
-  const [hovered, setHovered] = useState(false);
-  const color = hovered ? theme.colors.foreground : theme.colors.foregroundMuted;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={action.accessibilityLabel}
-      onPress={action.onPress}
-      onHoverIn={() => setHovered(true)}
-      onHoverOut={() => setHovered(false)}
-      style={({ pressed }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 6,
-        paddingHorizontal: 10,
-        paddingVertical: 4,
-        borderRadius: 999,
-        borderWidth: 1,
-        borderColor: pressed || hovered ? theme.colors.foregroundMuted : theme.colors.border,
-        backgroundColor: theme.colors.surface2,
-      })}
-    >
-      <Icon
-        name={action.direction === "above" ? "ArrowUp" : action.direction === "below" ? "ArrowDown" : "LocateFixed"}
-        color={color}
-        size={fontSize}
-      />
-      <Text style={{ color, fontSize, lineHeight }}>{action.label}</Text>
-    </Pressable>
-  );
-}
-
-/** Pills at the bottom of the view that jump to the open workspace or to the latest one. */
-export function JumpPills({
-  actions,
-  theme,
-  fontSize,
-  lineHeight,
-}: {
-  actions: readonly JumpAction[];
-  theme: PluginTheme;
-  fontSize: number;
-  lineHeight: number;
-}) {
-  if (actions.length === 0) return null;
-  return (
-    <View
-      pointerEvents="box-none"
-      style={{ position: "absolute", left: 0, right: 0, bottom: 8, alignItems: "center", zIndex: 2 }}
-    >
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        {actions.map((action) => (
-          <JumpPill
-            key={action.id}
-            action={action}
-            theme={theme}
-            fontSize={fontSize}
-            lineHeight={lineHeight}
-          />
-        ))}
-      </View>
-    </View>
-  );
 }

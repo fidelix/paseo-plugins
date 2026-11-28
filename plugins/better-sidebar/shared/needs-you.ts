@@ -28,20 +28,35 @@ export function addDismissal(doc: Dismissals, key: string, print: string, at: nu
   return { ...doc, dismissed: Object.fromEntries(entries.slice(0, MAX_DISMISSALS)) };
 }
 
-// The rules lean towards listing too much: a wrong entry costs one dismissal, a missed question is
-// what the section exists to prevent.
+// Agents put what they want from the person at the end of a reply, so only the closing paragraph is
+// read. A question quoted from an error, a table header or an aside earlier in the reply is not an ask.
 
 const CODE_BLOCK = /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/g;
 
-/** What a person reads as prose. Punctuation in code, links, quotes and headings says nothing. */
+/** What a person reads as prose. Punctuation in code, links, quotes, tables and headings says nothing. */
 export function readable(text: string): string {
   return text
     .replace(CODE_BLOCK, "\n")
     .replace(/`[^`\n]*`/g, " ")
     .replace(/!?\[[^\]]*\]\([^)]*\)/g, " ")
     .replace(/\bhttps?:\/\/\S+/g, " ")
-    .replace(/^\s*(?:>|#{1,6}\s).*$/gm, "")
+    .replace(/^\s*(?:>|#{1,6}\s|\|).*$/gm, "")
+    .replace(/"[^"\n]*"|“[^”\n]*”|«[^»\n]*»|\([^()\n]*\)/g, " ")
     .trim();
+}
+
+/** Words a closing paragraph needs before the one above it stops being part of the ask. */
+const SHORT_CLOSING_WORDS = 12;
+
+/** The reply's last paragraph, plus the one above when the last is only a short sign-off. */
+export function closing(text: string): string {
+  const blocks = readable(text)
+    .split(/\n\s*\n/)
+    .map((block) => block.trim())
+    .filter(Boolean);
+  const last = blocks.at(-1) ?? "";
+  if (blocks.length < 2 || last.split(/\s+/).length >= SHORT_CLOSING_WORDS) return last;
+  return `${blocks.at(-2)}\n${last}`;
 }
 
 const APOSTROPHE = "['’]";
@@ -59,6 +74,12 @@ const ACTION = new RegExp(
     "\\bplease (?:confirm|run|provide|share|send|check|approve|review|paste|add|set|restart)\\b",
     `\\b(?:when|whenever) you${APOSTROPHE}re ready\\b`,
     `\\byou(?:${APOSTROPHE}ll| will)? need to\\b`,
+    "\\bme (?:avis[ae]|diga|fala|confirm[ae])\\b",
+    "\\bpreciso (?:que voc[eê]|da sua|do seu|de voc[eê])",
+    "\\b(?:sua|tua) (?:decis[aã]o|resposta|aprova[cç][aã]o|escolha)\\b",
+    "\\bpor favor,? (?:confirm|rod|envi|mand|verifiqu|aprov|revis|col)",
+    "\\bav[ií]same\\b",
+    "\\bnecesito (?:que|tu)\\b",
   ].join("|"),
   "i",
 );
@@ -70,13 +91,27 @@ const OFFER = new RegExp(
     "\\bi can (?:also )?[^.\\n]{0,60}\\bif you\\b",
     "\\bwant me to\\b",
     "\\bshould i\\b",
+    "\\bse (?:voc[eê] )?quiser\\b",
+    "\\bquer que eu\\b",
+    "\\bposso (?:tamb[eé]m )?[^.\\n]{0,60}\\bse (?:voc[eê] )?quiser\\b",
+    "\\bsi quieres\\b",
+    "\\bquieres que\\b",
   ].join("|"),
   "i",
 );
 
+/** A sentence that ends in a question mark, not one buried mid-sentence. */
+const QUESTION = /\?(?:\s|$)/;
+/** A question earlier in the paragraph, answered by the sentences after it, is rhetorical. */
+const ASKING_SENTENCES = 2;
+
+function lastSentences(paragraph: string): string {
+  return paragraph.split(/(?<=[.!?…])\s+/).slice(-ASKING_SENTENCES).join(" ");
+}
+
 export function ruleVerdict(text: string): Verdict {
-  const body = readable(text);
-  if (body.includes("?")) return "question";
+  const body = closing(text);
+  if (QUESTION.test(lastSentences(body))) return "question";
   if (ACTION.test(body)) return "action";
   if (OFFER.test(body)) return "offer";
   return "none";
@@ -101,7 +136,7 @@ export function excerpt(text: string, max = 240): string {
     .split("\n")
     .map((raw) => ({ raw, body: readable(raw) }))
     .filter((line) => line.body);
-  const asks = lines.filter(({ body }) => body.includes("?") || ACTION.test(body) || OFFER.test(body));
+  const asks = lines.filter(({ body }) => QUESTION.test(body) || ACTION.test(body) || OFFER.test(body));
   const chosen = asks.length ? asks.slice(-3).slice(0, 2) : lines.slice(-1);
   const joined = chosen.map(({ raw }) => plain(raw)).join(" ");
   return joined.length > max ? `${joined.slice(0, max - 1).trimEnd()}…` : joined;

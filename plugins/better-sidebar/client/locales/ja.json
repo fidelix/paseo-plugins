@@ -23,8 +23,13 @@
     "clear": "検索をクリア"
   },
   "jump": {
-    "label": "現在へ移動",
     "a11y": "現在のワークスペースへ移動"
+  },
+  "toolbar": {
+    "collapseAll": "すべて折りたたむ",
+    "expandAll": "すべて展開",
+    "search": "検索を表示",
+    "hideSearch": "検索を隠す"
   },
   "time": {
     "now": "今",
@@ -177,6 +182,7 @@
     "emojiIcon": "絵文字アイコン"
   },
   "fields": {
+    "host": "ホスト",
     "branch": "ブランチ",
     "project": "プロジェクト",
     "pullRequest": "プルリクエスト",

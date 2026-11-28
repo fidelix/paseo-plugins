@@ -11,6 +11,8 @@ export type FieldPlacement = (typeof FIELD_PLACEMENTS)[number];
 
 /** Configurable row fields, in render order within a line. */
 export const ROW_FIELDS = [
+  /** The host tag, only when workspaces span several hosts. First, so a long line never clips it. */
+  "host",
   "branch",
   "project",
   "pullRequest",
@@ -24,6 +26,7 @@ export const ROW_FIELDS = [
 export type RowField = (typeof ROW_FIELDS)[number];
 
 export const DEFAULT_FIELD_PLACEMENTS: Readonly<Record<RowField, FieldPlacement>> = {
+  host: "line2",
   branch: "line2",
   project: "hidden",
   pullRequest: "line3",
@@ -124,6 +127,7 @@ export const displaySettings = defineSyncedSettings({
   schema: z.object({
     fields: z
       .object({
+        host: placement.default(DEFAULT_FIELD_PLACEMENTS.host),
         branch: placement.default(DEFAULT_FIELD_PLACEMENTS.branch),
         project: placement.default(DEFAULT_FIELD_PLACEMENTS.project),
         pullRequest: placement.default(DEFAULT_FIELD_PLACEMENTS.pullRequest),
@@ -141,7 +145,7 @@ export const displaySettings = defineSyncedSettings({
     sort: z.enum(SORT_ORDERS).default("created").catch("created"),
     /** Drag workspaces into a saved order per project; workspaces not yet dragged keep their `sort` slot. */
     manualOrder: z.boolean().default(false),
-    /** With projects on several hosts: split ungrouped projects by host and tag grouped projects with their host. */
+    /** With workspaces on several hosts: split ungrouped projects by host and tag rows with their host (`fields.host`). */
     showHosts: z.boolean().default(true),
     /** Host tag color per host, keyed by server id; unset hosts use the accent. */
     hostColors: z.record(z.string(), hostColor).default({}),

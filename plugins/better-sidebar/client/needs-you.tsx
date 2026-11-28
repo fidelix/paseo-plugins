@@ -8,7 +8,7 @@ import {
   usePaseo,
 } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { memo, useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type DensityMetrics, LIST_INSET } from "../shared/display-settings";
 import {
@@ -21,6 +21,7 @@ import {
   ruleVerdict,
 } from "../shared/needs-you";
 import { CountColumn } from "./count-chip";
+import { HeadingChevron } from "./heading-chevron";
 import { type MessageKey, useT } from "./i18n";
 import { useSyncedSettings } from "./synced-settings";
 
@@ -222,7 +223,7 @@ const NeedsYouRow = memo(function NeedsYouRow({
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Text style={{ color, ...text, fontWeight: "600", flexShrink: 0 }}>{t(KIND_LABELS[need.kind])}</Text>
+        <Text style={{ color, ...text, fontWeight: "500", flexShrink: 0 }}>{t(KIND_LABELS[need.kind])}</Text>
         <Text
           numberOfLines={1}
           style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: metrics.primaryFontSize, lineHeight: metrics.primaryLineHeight }}
@@ -257,6 +258,16 @@ const NeedsYouRow = memo(function NeedsYouRow({
   );
 });
 
+/** One row per agent when a host is connected under two entries, which lists its agents twice. */
+function uniqueAgents(references: readonly AgentRef[]): readonly AgentRef[] {
+  const seen = new Set<string>();
+  return references.filter((reference) => {
+    if (seen.has(reference.id)) return false;
+    seen.add(reference.id);
+    return true;
+  });
+}
+
 function useDismissals() {
   const state = useSyncedSettings(dismissalSettings);
   const dismissed: Dismissals["dismissed"] = state.status === "ready" ? state.values.dismissed : {};
@@ -290,7 +301,8 @@ export function NeedsYouSection({
   metrics: DensityMetrics;
 }) {
   const t = useT();
-  const candidates = useAgents({ where: isCandidate, orderBy: ["updatedAt", "desc"] });
+  const allCandidates = useAgents({ where: isCandidate, orderBy: ["updatedAt", "desc"] });
+  const candidates = useMemo(() => uniqueAgents(allCandidates), [allCandidates]);
   const { dismissed, dismiss } = useDismissals();
   const [listed, setListed] = useState<ReadonlySet<string>>(() => new Set());
   const report = useCallback((key: string, on: boolean) => {
@@ -306,6 +318,7 @@ export function NeedsYouSection({
   const onOpen = useCallback((reference: AgentRef) => navigation.openAgent(reference), [navigation]);
   const count = candidates.filter((reference) => listed.has(reference.key)).length;
   const title = t("needsYou.title");
+  const [headingHovered, setHeadingHovered] = useState(false);
   return (
     <View style={count > 0 ? { paddingBottom: 4 } : undefined}>
       {count > 0 ? (
@@ -313,6 +326,8 @@ export function NeedsYouSection({
           accessibilityRole="button"
           accessibilityLabel={t(collapsed ? "a11y.expandSection" : "a11y.collapseSection", { name: title })}
           accessibilityState={{ expanded: !collapsed }}
+          onHoverIn={() => setHeadingHovered(true)}
+          onHoverOut={() => setHeadingHovered(false)}
           onPress={onToggle}
           style={{
             flexDirection: "row",
@@ -325,7 +340,7 @@ export function NeedsYouSection({
             paddingBottom: 4,
           }}
         >
-          <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} color={theme.colors.foregroundMuted} size={metrics.primaryFontSize} />
+          <HeadingChevron collapsed={collapsed} visible={headingHovered} theme={theme} size={metrics.primaryFontSize} />
           <Icon name="Inbox" color={theme.colors.statusWarning} size={metrics.primaryFontSize} />
           <Text
             numberOfLines={1}
@@ -335,7 +350,6 @@ export function NeedsYouSection({
               color: theme.colors.foregroundMuted,
               fontSize: metrics.primaryFontSize,
               lineHeight: metrics.primaryLineHeight,
-              fontWeight: "600",
             }}
           >
             {title}

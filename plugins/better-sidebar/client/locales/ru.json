@@ -23,8 +23,13 @@
     "clear": "Очистить поиск"
   },
   "jump": {
-    "label": "К текущей",
     "a11y": "Перейти к текущей рабочей области"
+  },
+  "toolbar": {
+    "collapseAll": "Свернуть все",
+    "expandAll": "Развернуть все",
+    "search": "Показать поиск",
+    "hideSearch": "Скрыть поиск"
   },
   "time": {
     "now": "сейчас",
@@ -179,6 +184,7 @@
     "emojiIcon": "Эмодзи-значок"
   },
   "fields": {
+    "host": "Хост",
     "branch": "Ветка",
     "project": "Проект",
     "pullRequest": "Pull request",

@@ -258,6 +258,7 @@ const AgentRow = memo(function AgentRow({
             left={paddingLeft}
             top={metrics.rowPaddingVertical}
             height={metrics.primaryLineHeight}
+            rowHovered={hovered}
             theme={theme}
           />
         ) : null}

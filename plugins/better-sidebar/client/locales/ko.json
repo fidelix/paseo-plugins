@@ -23,8 +23,13 @@
     "clear": "검색 지우기"
   },
   "jump": {
-    "label": "현재로 이동",
     "a11y": "현재 워크스페이스로 이동"
+  },
+  "toolbar": {
+    "collapseAll": "모두 접기",
+    "expandAll": "모두 펼치기",
+    "search": "검색 표시",
+    "hideSearch": "검색 숨기기"
   },
   "time": {
     "now": "방금",
@@ -177,6 +182,7 @@
     "emojiIcon": "이모지 아이콘"
   },
   "fields": {
+    "host": "호스트",
     "branch": "브랜치",
     "project": "프로젝트",
     "pullRequest": "풀 리퀘스트",

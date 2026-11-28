@@ -23,8 +23,13 @@
     "clear": "清除搜索"
   },
   "jump": {
-    "label": "跳到当前",
     "a11y": "跳到当前工作区"
+  },
+  "toolbar": {
+    "collapseAll": "全部折叠",
+    "expandAll": "全部展开",
+    "search": "显示搜索",
+    "hideSearch": "隐藏搜索"
   },
   "time": {
     "now": "刚刚",
@@ -177,6 +182,7 @@
     "emojiIcon": "表情图标"
   },
   "fields": {
+    "host": "主机",
     "branch": "分支",
     "project": "项目",
     "pullRequest": "拉取请求",

@@ -41,6 +41,7 @@ import {
   hostColorValue,
 } from "./group-editor";
 import { type MessageKey, useT } from "./i18n";
+import { HeadingChevron } from "./heading-chevron";
 import { HostTag } from "./host-tag";
 import { useGroups } from "./groups";
 import { GroupMenuModal } from "./group-menu";
@@ -55,13 +56,14 @@ import { usePinnedOrder } from "./pinned-order";
 import { useWorkspaceOrder } from "./workspace-order";
 import { UrgentDot, mostUrgent, useWorkspaceIndicators } from "./urgent-status";
 import { indicatorColor } from "./status-indicator";
-import { type FilterOptions, ViewOptionsHeader } from "./view-options";
+import { type FilterOptions, SlidersIcon, ViewOptionsModal } from "./view-options";
+import { TOOLBAR_CLEARANCE, type ToolbarAction, ViewToolbar } from "./view-toolbar";
 import { WorkspaceActionsModal } from "./workspace-actions";
-import { useAllDescriptors, WorkspaceDescriptorFeed } from "./workspace-descriptors";
+import { useProjectIdentities, WorkspaceDescriptorFeed } from "./workspace-descriptors";
 import { TreeWorkspaceRow } from "./agent-tree";
 import { TREE_STEP } from "./workspace-row";
 import { SearchBox } from "./search-box";
-import { type JumpTracker, JumpPills, useJumpToRow } from "./jump-to-active";
+import { type JumpTracker, useJumpToRow } from "./jump-to-active";
 import { projectSettingsOpener } from "./paseo-compat";
 import { stickyStyle, useSurfaceBehind } from "./web";
 
@@ -285,7 +287,7 @@ function ProjectHeader({
         paddingBottom: 4,
       }}
     >
-      <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} color={theme.colors.foregroundMuted} size={fontSize} />
+      <HeadingChevron collapsed={collapsed} visible={hovered || buttonHovered} theme={theme} size={fontSize} />
       <HeadingMark appearance={appearance} theme={theme} fontSize={fontSize} />
       <Text
         numberOfLines={1}
@@ -295,7 +297,7 @@ function ProjectHeader({
           color: headingNameColor(appearance, theme, theme.colors.foregroundMuted),
           fontSize,
           lineHeight,
-          fontWeight: "600",
+          fontWeight: "400",
         }}
       >
         {title}
@@ -444,7 +446,7 @@ function PinnedHeader({
         paddingBottom: 4,
       }}
     >
-      <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} color={theme.colors.foregroundMuted} size={fontSize} />
+      <HeadingChevron collapsed={collapsed} visible={hovered || buttonHovered} theme={theme} size={fontSize} />
       <HeadingMark appearance={appearance} theme={theme} fontSize={fontSize} />
       <Text
         numberOfLines={1}
@@ -454,7 +456,7 @@ function PinnedHeader({
           color: headingNameColor(appearance, theme, theme.colors.foregroundMuted),
           fontSize,
           lineHeight,
-          fontWeight: "600",
+          fontWeight: "400",
         }}
       >
         {t("pinned.title")}
@@ -495,11 +497,14 @@ function SectionHeader({
   lineHeight: number;
 }) {
   const t = useT();
+  const [hovered, setHovered] = useState(false);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={t(collapsed ? "a11y.expandSection" : "a11y.collapseSection", { name: title })}
       accessibilityState={{ expanded: !collapsed }}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
       onPress={onToggle}
       style={{
         flexDirection: "row",
@@ -512,7 +517,7 @@ function SectionHeader({
         paddingBottom: 4,
       }}
     >
-      <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} color={theme.colors.foregroundMuted} size={fontSize} />
+      <HeadingChevron collapsed={collapsed} visible={hovered} theme={theme} size={fontSize} />
       {indicator ? (
         <View style={{ width: fontSize, alignItems: "center" }}>
           <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: indicatorColor(theme, indicator) }} />
@@ -522,7 +527,7 @@ function SectionHeader({
       )}
       <Text
         numberOfLines={1}
-        style={{ flex: 1, minWidth: 0, color: theme.colors.foregroundMuted, fontSize, lineHeight, fontWeight: "600" }}
+        style={{ flex: 1, minWidth: 0, color: theme.colors.foregroundMuted, fontSize, lineHeight, fontWeight: "400" }}
       >
         {title}
       </Text>
@@ -581,20 +586,11 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
   const settings = state.status === "ready" ? state.values : DEFAULT_SETTINGS;
   const openProjectSettings = useMemo(() => projectSettingsOpener(navigation), [navigation]);
   /**
-   * Paseo joins the same project across hosts with a shared `project.projectKey` carried on the full
-   * workspace descriptor (not on the plugin snapshot). Map the host-qualified project ref keys used
-   * by saved settings to that shared key, falling back to the ref key before descriptors arrive.
+   * Paseo joins the same project across hosts by the shared project key from each host's project list
+   * (not on the plugin snapshot). Map the host-qualified project ref keys used by saved settings to
+   * that shared key, falling back to the ref key until the project lists arrive.
    */
-  const descriptors = useAllDescriptors();
-  const identityByProjectKey = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const { hostId, descriptor } of descriptors) {
-      const shared = descriptor.project?.projectKey;
-      if (!shared) continue;
-      map.set(JSON.stringify([hostId, descriptor.projectId]), shared);
-    }
-    return map;
-  }, [descriptors]);
+  const identityByProjectKey = useProjectIdentities();
   const identityOfKey = useCallback((key: string) => identityByProjectKey.get(key) ?? key, [identityByProjectKey]);
   const identityOf = useCallback((workspace: Snapshot) => identityOfKey(workspace.project.key), [identityOfKey]);
   /** Every host-qualified key that maps to a shared project key, for reading settings saved before the switch. */
@@ -615,6 +611,9 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
   const collapse = useCollapse(identityOfKey);
   /** Search query, kept in memory only (not saved). */
   const [query, setQuery] = useState("");
+  /** The search bar was just turned on from the toolbar, so its input takes focus. */
+  const [searchJustOpened, setSearchJustOpened] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const search = settings.showSearch ? normalizeQuery(query) : "";
   const searching = search !== "";
   /** undefined: editor closed; null: creating; a group: editing it. */
@@ -1019,6 +1018,56 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
       void viewCollapse.expand(collapsed);
     } else tracker.jump(false);
   };
+  /** Every heading on display that can collapse, for Collapse all and Expand all. */
+  const collapseTargets = {
+    groups: visibleGroups.flatMap((group) => [group.id, ...visibleSubgroups(group.id).map((subgroup) => subgroup.id)]),
+    projects: grouping === "project" ? projects.map((project) => String(project.key)) : [],
+    sections: flatSections.map((section) => section.key),
+    pinned: pinned.length > 0,
+  };
+  const anyExpanded =
+    collapseTargets.groups.some((id) => !isCollapsed("groups", id)) ||
+    collapseTargets.projects.some((key) => !isCollapsed("projects", key)) ||
+    collapseTargets.sections.some((key) => !isCollapsed("sections", key)) ||
+    (collapseTargets.pinned && !pinnedCollapsed);
+  const hasCollapsible =
+    collapseTargets.groups.length + collapseTargets.projects.length + collapseTargets.sections.length > 0 ||
+    collapseTargets.pinned;
+  const toolbarActions: ToolbarAction[] = [
+    ...(showActiveJump
+      ? [{ id: "active", icon: "LocateFixed", label: t("jump.a11y"), onPress: () => jumpTo(jump, activeCollapsed) }]
+      : []),
+    ...(showLatestJump
+      ? [{ id: "latest", icon: "History", label: t("jump.latestA11y"), onPress: () => jumpTo(latestJump, latestCollapsed) }]
+      : []),
+    ...(hasCollapsible
+      ? [
+          {
+            id: "collapse",
+            icon: anyExpanded ? "ChevronsDownUp" : "ChevronsUpDown",
+            label: t(anyExpanded ? "toolbar.collapseAll" : "toolbar.expandAll"),
+            onPress: () => void viewCollapse.setMany(collapseTargets, anyExpanded),
+          },
+        ]
+      : []),
+    ...(grouping === "project" ? [{ id: "newGroup", icon: "ListPlus", label: t("common.newGroup"), onPress: () => newGroup() }] : []),
+    {
+      id: "search",
+      icon: "Search",
+      label: t(settings.showSearch ? "toolbar.hideSearch" : "toolbar.search"),
+      active: settings.showSearch,
+      onPress: () => {
+        setSearchJustOpened(!settings.showSearch);
+        void setOption("showSearch", !settings.showSearch);
+      },
+    },
+    {
+      id: "options",
+      icon: (color: string) => <SlidersIcon color={color} size={14} />,
+      label: t("options.preferences"),
+      onPress: () => setOptionsOpen(true),
+    },
+  ];
   /** Wraps a tracked workspace row so its position can be measured for a jump. */
   const trackRow = (node: ReactNode, key: string, tracked: { active: boolean; latest: boolean }) => {
     if (!tracked.active && !tracked.latest) return node;
@@ -1280,20 +1329,28 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
   return (
     <WorkspaceDescriptorFeed hosts={hosts}>
       <View style={{ flex: 1 }}>
-        <ViewOptionsHeader
+        {settings.showSearch ? (
+          <View
+            style={{
+              zIndex: 1,
+              flexDirection: "row",
+              paddingLeft: 8,
+              paddingRight: 8 + scrollbarGutter,
+              paddingVertical: 6,
+              borderBottomWidth: 1,
+              borderBottomColor: theme.colors.border,
+            }}
+          >
+            <SearchBox value={query} onChange={setQuery} theme={theme} autoFocus={searchJustOpened} />
+          </View>
+        ) : null}
+        <ViewOptionsModal
           theme={theme}
           settings={settings}
           filters={filters}
           filterOptions={{ projects: projectOptions, labels: labelOptions }}
-          onNewGroup={() => newGroup()}
-          search={
-            settings.showSearch ? (
-              <SearchBox value={query} onChange={setQuery} theme={theme} />
-            ) : (
-              <View style={{ flex: 1 }} />
-            )
-          }
-          rightInset={scrollbarGutter}
+          open={optionsOpen}
+          onOpenChange={setOptionsOpen}
           collapseByDefault={collapse.collapsedByDefault}
           onCollapseByDefaultChange={(value) => void collapse.setDefaultCollapsed(value)}
         />
@@ -1301,6 +1358,7 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
           <ScrollView
             ref={drag.scrollRef}
             style={{ flex: 1 }}
+            contentContainerStyle={{ paddingBottom: TOOLBAR_CLEARANCE }}
             scrollEnabled={!drag.locked}
             scrollEventThrottle={16}
             onScroll={(event) => {
@@ -1490,37 +1548,7 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
               }}
             />
           </ScrollView>
-          {showActiveJump || showLatestJump ? (
-            <JumpPills
-              actions={[
-                ...(showActiveJump
-                  ? [
-                      {
-                        id: "active",
-                        label: t("jump.label"),
-                        accessibilityLabel: t("jump.a11y"),
-                        direction: activeCollapsed ? null : jump.offscreen,
-                        onPress: () => jumpTo(jump, activeCollapsed),
-                      },
-                    ]
-                  : []),
-                ...(showLatestJump
-                  ? [
-                      {
-                        id: "latest",
-                        label: t("jump.latestLabel"),
-                        accessibilityLabel: t("jump.latestA11y"),
-                        direction: latestCollapsed ? null : latestJump.offscreen,
-                        onPress: () => jumpTo(latestJump, latestCollapsed),
-                      },
-                    ]
-                  : []),
-              ]}
-              theme={theme}
-              fontSize={metrics.secondaryFontSize}
-              lineHeight={metrics.secondaryLineHeight}
-            />
-          ) : null}
+          {drag.dragging === null ? <ViewToolbar actions={toolbarActions} theme={theme} rightInset={scrollbarGutter} /> : null}
         </View>
         <GroupEditorModal
           open={editing !== undefined}

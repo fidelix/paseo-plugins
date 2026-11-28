@@ -27,6 +27,7 @@ import { type MessageKey, type Translate, useT } from "./i18n";
 import { useHasPluginRowBadges } from "./paseo-compat";
 
 const FIELD_LABELS: Record<RowField, MessageKey> = {
+  host: "fields.host",
   branch: "fields.branch",
   project: "fields.project",
   pullRequest: "fields.pullRequest",
@@ -419,7 +420,7 @@ function SwitchRow({
 }
 
 /** Sliders icon (Lucide "settings-2") drawn with Views, since the host Icon renders nothing here. */
-function SlidersIcon({ color, size = 16 }: { color: string; size?: number }) {
+export function SlidersIcon({ color, size = 16 }: { color: string; size?: number }) {
   const unit = size / 24;
   const stroke = Math.max(1.25, 2 * unit);
   const ring = 6 * unit + stroke;
@@ -586,15 +587,14 @@ function filterSummary(
 
 const hostCount = (t: Translate) => (count: number) => t("filter.hostCount", { count });
 
-/** "Workspaces" header with a display preferences button, matching Paseo's own sidebar header. */
-export function ViewOptionsHeader({
+/** The display preferences dialog: shown fields, filters, grouping, sorting, and density. */
+export function ViewOptionsModal({
   theme,
   settings,
   filters,
   filterOptions,
-  onNewGroup,
-  search,
-  rightInset = 0,
+  open,
+  onOpenChange,
   collapseByDefault,
   onCollapseByDefaultChange,
 }: {
@@ -603,11 +603,8 @@ export function ViewOptionsHeader({
   /** The filters as applied (stale keys resolved away). */
   filters: Filters;
   filterOptions: FilterOptions;
-  onNewGroup(): void;
-  /** The search field, shown in place of a title, left of the header buttons. */
-  search: ReactNode;
-  /** The list's scrollbar gutter: keeps the header buttons in line with the list's + and ⋯ buttons. */
-  rightInset?: number;
+  open: boolean;
+  onOpenChange(open: boolean): void;
   /** Device-scoped: groups, projects, and sections start collapsed; their expanded ones stay expanded. */
   collapseByDefault: boolean;
   onCollapseByDefaultChange(value: boolean): void;
@@ -618,10 +615,7 @@ export function ViewOptionsHeader({
   const [hostColorsExpanded, setHostColorsExpanded] = useState(false);
   /** The host whose custom color panel is open. */
   const [customHost, setCustomHost] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
   const hasPluginBadges = useHasPluginRowBadges();
-  const [hovered, setHovered] = useState(false);
-  const [newGroupHovered, setNewGroupHovered] = useState(false);
   const { state, filters: storedFilters, setFieldPlacement, setOption, setHostColor, toggleFilter, clearFilters } = useDisplaySettings();
   const hosts = useHosts();
   const disabled = state.status !== "ready";
@@ -634,426 +628,361 @@ export function ViewOptionsHeader({
   const showProjectFilter = filterOptions.projects.length > 1;
   const showLabelFilter = filterOptions.labels.length > 0 || storedFilters.labels.length > 0;
   return (
-    <View
-      style={{
-        zIndex: 1,
-        flexDirection: "row",
-        alignItems: "center",
-        // Space between the search box and the header buttons.
-        gap: 12,
-        paddingLeft: 8,
-        paddingRight: 8 + rightInset,
-        paddingVertical: 6,
-        borderBottomWidth: 1,
-        borderBottomColor: theme.colors.border,
-      }}
-    >
-      {search}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-        {/* Groups only exist in project grouping. */}
-        {settings.grouping === "project" ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("common.newGroup")}
-            onPress={() => {
-              setNewGroupHovered(false);
-              onNewGroup();
-            }}
-            onHoverIn={() => setNewGroupHovered(true)}
-            onHoverOut={() => setNewGroupHovered(false)}
-            style={({ pressed }) => ({
-              width: 28,
-              height: 28,
-              borderRadius: 6,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: pressed || newGroupHovered ? theme.colors.surface2 : "transparent",
-            })}
-          >
-            <Icon
-              name="ListPlus"
-              size={16}
-              color={newGroupHovered ? theme.colors.foreground : theme.colors.foregroundMuted}
-            />
-          </Pressable>
-        ) : null}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("options.preferences")}
-          onPress={() => {
-            setHovered(false);
-            setOpen(true);
-          }}
-          onHoverIn={() => setHovered(true)}
-          onHoverOut={() => setHovered(false)}
-          style={({ pressed }) => ({
-            width: 28,
-            height: 28,
-            borderRadius: 6,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: pressed || hovered ? theme.colors.surface2 : "transparent",
-          })}
-        >
-          <SlidersIcon color={hovered ? theme.colors.foreground : theme.colors.foregroundMuted} />
-        </Pressable>
-      </View>
-      <Modal title={t("options.preferences")} open={open} onOpenChange={setOpen}>
-        <Modal.Content contentContainerStyle={{ paddingHorizontal: 20, paddingVertical: 16, gap: 16 }}>
-          <View>
-            <SectionTitle title={t("options.show")} theme={theme} />
-            <View style={{ paddingLeft: SECTION_INDENT }}>
-              {(hasPluginBadges ? ROW_FIELDS : FIELDS_WITHOUT_BADGES).map((field) => (
-                <OptionRow key={field} label={t(FIELD_LABELS[field])} theme={theme}>
-                  <Segmented
-                    label={t(FIELD_LABELS[field])}
-                    options={PLACEMENT_OPTIONS}
-                    value={settings.fields[field]}
-                    onChange={(value) => void setFieldPlacement(field, value)}
-                    disabled={disabled}
-                    theme={theme}
-                  />
-                </OptionRow>
-              ))}
-            </View>
+    <Modal title={t("options.preferences")} open={open} onOpenChange={onOpenChange}>
+      <Modal.Content contentContainerStyle={{ paddingHorizontal: 20, paddingVertical: 16, gap: 16 }}>
+        <View>
+          <SectionTitle title={t("options.show")} theme={theme} />
+          <View style={{ paddingLeft: SECTION_INDENT }}>
+            {(hasPluginBadges ? ROW_FIELDS : FIELDS_WITHOUT_BADGES).map((field) => (
+              <OptionRow key={field} label={t(FIELD_LABELS[field])} theme={theme}>
+                <Segmented
+                  label={t(FIELD_LABELS[field])}
+                  options={PLACEMENT_OPTIONS}
+                  value={settings.fields[field]}
+                  onChange={(value) => void setFieldPlacement(field, value)}
+                  disabled={disabled}
+                  theme={theme}
+                />
+              </OptionRow>
+            ))}
           </View>
-          {showHostFilter || showProjectFilter || showLabelFilter ? (
-            <View>
-              <SectionTitle title={t("options.filter")} theme={theme} />
-              <View style={{ paddingLeft: SECTION_INDENT }}>
-                {showHostFilter ? (
-                  <>
-                    <FilterDisclosure
-                      label={t("filter.host")}
-                      summary={filterSummary(filters.hosts, t("filter.allHosts"), hostName, hostCount(t))}
-                      active={filters.hosts.length > 0}
-                      expanded={expandedFilter === "hosts"}
-                      onToggle={() => toggleExpanded("hosts")}
-                      disabled={disabled}
-                      theme={theme}
-                    />
-                    {expandedFilter === "hosts" ? (
-                      <View style={{ paddingLeft: SECTION_INDENT, paddingBottom: 4 }}>
-                        <FilterChoice
-                          label={t("filter.allHosts")}
-                          selected={filters.hosts.length === 0}
-                          onPress={() => void clearFilters("hosts")}
-                          disabled={disabled}
-                          theme={theme}
-                        />
-                        {hosts.map((host) => (
-                          <FilterChoice
-                            key={host.serverId}
-                            label={hostName(host.serverId)}
-                            icon="Server"
-                            selected={filters.hosts.includes(host.serverId)}
-                            onPress={() => void toggleFilter("hosts", host.serverId)}
-                            disabled={disabled}
-                            theme={theme}
-                          />
-                        ))}
-                      </View>
-                    ) : null}
-                  </>
-                ) : null}
-                {showProjectFilter ? (
-                  <>
-                    <FilterDisclosure
-                      label={t("filter.project")}
-                      summary={filterSummary(filters.projects, t("filter.allProjects"), projectName, (count) =>
-                        t("filter.projectCount", { count }),
-                      )}
-                      active={filters.projects.length > 0}
-                      expanded={expandedFilter === "projects"}
-                      onToggle={() => toggleExpanded("projects")}
-                      disabled={disabled}
-                      theme={theme}
-                    />
-                    {expandedFilter === "projects" ? (
-                      <View style={{ paddingLeft: SECTION_INDENT, paddingBottom: 4 }}>
-                        <FilterChoice
-                          label={t("filter.allProjects")}
-                          selected={filters.projects.length === 0}
-                          onPress={() => void clearFilters("projects")}
-                          disabled={disabled}
-                          theme={theme}
-                        />
-                        {filterOptions.projects.map((project) => (
-                          <FilterChoice
-                            key={project.key}
-                            label={project.title}
-                            icon="Folder"
-                            detail={showHostFilter ? hostName(project.hostId) : undefined}
-                            selected={filters.projects.includes(project.key)}
-                            onPress={() => void toggleFilter("projects", project.key)}
-                            disabled={disabled}
-                            theme={theme}
-                          />
-                        ))}
-                      </View>
-                    ) : null}
-                  </>
-                ) : null}
-                {showLabelFilter ? (
-                  <>
-                    <FilterDisclosure
-                      label={t("filter.labels")}
-                      summary={filterSummary(filters.labels, t("filter.allLabels"), labelName, (count) =>
-                        t("filter.labelCount", { count }),
-                      )}
-                      active={filters.labels.length > 0}
-                      expanded={expandedFilter === "labels"}
-                      onToggle={() => toggleExpanded("labels")}
-                      disabled={disabled}
-                      theme={theme}
-                    />
-                    {expandedFilter === "labels" ? (
-                      <View style={{ paddingLeft: SECTION_INDENT, paddingBottom: 4 }}>
-                        {filterOptions.labels.map((label) => (
-                          <FilterChoice
-                            key={label.key}
-                            label={label.name}
-                            icon="Tag"
-                            selected={filters.labels.includes(label.key)}
-                            onPress={() => void toggleFilter("labels", label.key)}
-                            disabled={disabled}
-                            theme={theme}
-                          />
-                        ))}
-                        <FilterChoice
-                          label={t("common.unlabelled")}
-                          icon="CircleDashed"
-                          selected={filters.labels.includes(UNLABELLED_KEY)}
-                          onPress={() => void toggleFilter("labels", UNLABELLED_KEY)}
-                          disabled={disabled}
-                          theme={theme}
-                        />
-                        {storedFilters.labels.length > 0 ? (
-                          <FilterChoice
-                            label={t("filter.clear")}
-                            icon="X"
-                            selected={false}
-                            onPress={() => void clearFilters("labels")}
-                            disabled={disabled}
-                            theme={theme}
-                          />
-                        ) : null}
-                      </View>
-                    ) : null}
-                  </>
-                ) : null}
-              </View>
-            </View>
-          ) : null}
+        </View>
+        {showHostFilter || showProjectFilter || showLabelFilter ? (
           <View>
-            <SectionTitle title={t("options.projectSection")} theme={theme} />
+            <SectionTitle title={t("options.filter")} theme={theme} />
             <View style={{ paddingLeft: SECTION_INDENT }}>
-              <SwitchRow
-                label={t("options.showHosts")}
-                value={settings.showHosts}
-                onChange={(value) => void setOption("showHosts", value)}
-                disabled={disabled}
-                theme={theme}
-              />
-              {hosts.length > 0 ? (
+              {showHostFilter ? (
                 <>
                   <FilterDisclosure
-                    label={t("options.hostColors")}
-                    summary={hostCount(t)(hosts.length)}
-                    active={false}
-                    expanded={hostColorsExpanded}
-                    onToggle={() => setHostColorsExpanded((current) => !current)}
+                    label={t("filter.host")}
+                    summary={filterSummary(filters.hosts, t("filter.allHosts"), hostName, hostCount(t))}
+                    active={filters.hosts.length > 0}
+                    expanded={expandedFilter === "hosts"}
+                    onToggle={() => toggleExpanded("hosts")}
                     disabled={disabled}
                     theme={theme}
-                    accessibilityLabel={t("options.hostColors")}
                   />
-                  {hostColorsExpanded ? (
+                  {expandedFilter === "hosts" ? (
                     <View style={{ paddingLeft: SECTION_INDENT, paddingBottom: 4 }}>
-                      {hosts.map((host) => {
-                        const value = settings.hostColors[host.serverId] ?? "accent";
-                        const customOpen = customHost === host.serverId && settings.showHosts;
-                        return (
-                          <View key={host.serverId}>
-                            <OptionRow label={host.label} theme={theme}>
-                              <HostColorPicker
-                                value={value}
-                                onChange={(next) => void setHostColor(host.serverId, next)}
-                                customOpen={customOpen}
-                                onToggleCustom={() =>
-                                  setCustomHost((current) => (current === host.serverId ? null : host.serverId))
-                                }
-                                disabled={disabled || !settings.showHosts}
-                                theme={theme}
-                              />
-                            </OptionRow>
-                            {customOpen ? (
-                              <View style={{ marginVertical: 4 }}>
-                                <CustomColorPanel
-                                  value={isHexColor(value) ? value : null}
-                                  onChange={(next) => void setHostColor(host.serverId, next)}
-                                  theme={theme}
-                                />
-                              </View>
-                            ) : null}
-                          </View>
-                        );
-                      })}
+                      <FilterChoice
+                        label={t("filter.allHosts")}
+                        selected={filters.hosts.length === 0}
+                        onPress={() => void clearFilters("hosts")}
+                        disabled={disabled}
+                        theme={theme}
+                      />
+                      {hosts.map((host) => (
+                        <FilterChoice
+                          key={host.serverId}
+                          label={hostName(host.serverId)}
+                          icon="Server"
+                          selected={filters.hosts.includes(host.serverId)}
+                          onPress={() => void toggleFilter("hosts", host.serverId)}
+                          disabled={disabled}
+                          theme={theme}
+                        />
+                      ))}
+                    </View>
+                  ) : null}
+                </>
+              ) : null}
+              {showProjectFilter ? (
+                <>
+                  <FilterDisclosure
+                    label={t("filter.project")}
+                    summary={filterSummary(filters.projects, t("filter.allProjects"), projectName, (count) =>
+                      t("filter.projectCount", { count }),
+                    )}
+                    active={filters.projects.length > 0}
+                    expanded={expandedFilter === "projects"}
+                    onToggle={() => toggleExpanded("projects")}
+                    disabled={disabled}
+                    theme={theme}
+                  />
+                  {expandedFilter === "projects" ? (
+                    <View style={{ paddingLeft: SECTION_INDENT, paddingBottom: 4 }}>
+                      <FilterChoice
+                        label={t("filter.allProjects")}
+                        selected={filters.projects.length === 0}
+                        onPress={() => void clearFilters("projects")}
+                        disabled={disabled}
+                        theme={theme}
+                      />
+                      {filterOptions.projects.map((project) => (
+                        <FilterChoice
+                          key={project.key}
+                          label={project.title}
+                          icon="Folder"
+                          detail={showHostFilter ? hostName(project.hostId) : undefined}
+                          selected={filters.projects.includes(project.key)}
+                          onPress={() => void toggleFilter("projects", project.key)}
+                          disabled={disabled}
+                          theme={theme}
+                        />
+                      ))}
+                    </View>
+                  ) : null}
+                </>
+              ) : null}
+              {showLabelFilter ? (
+                <>
+                  <FilterDisclosure
+                    label={t("filter.labels")}
+                    summary={filterSummary(filters.labels, t("filter.allLabels"), labelName, (count) =>
+                      t("filter.labelCount", { count }),
+                    )}
+                    active={filters.labels.length > 0}
+                    expanded={expandedFilter === "labels"}
+                    onToggle={() => toggleExpanded("labels")}
+                    disabled={disabled}
+                    theme={theme}
+                  />
+                  {expandedFilter === "labels" ? (
+                    <View style={{ paddingLeft: SECTION_INDENT, paddingBottom: 4 }}>
+                      {filterOptions.labels.map((label) => (
+                        <FilterChoice
+                          key={label.key}
+                          label={label.name}
+                          icon="Tag"
+                          selected={filters.labels.includes(label.key)}
+                          onPress={() => void toggleFilter("labels", label.key)}
+                          disabled={disabled}
+                          theme={theme}
+                        />
+                      ))}
+                      <FilterChoice
+                        label={t("common.unlabelled")}
+                        icon="CircleDashed"
+                        selected={filters.labels.includes(UNLABELLED_KEY)}
+                        onPress={() => void toggleFilter("labels", UNLABELLED_KEY)}
+                        disabled={disabled}
+                        theme={theme}
+                      />
+                      {storedFilters.labels.length > 0 ? (
+                        <FilterChoice
+                          label={t("filter.clear")}
+                          icon="X"
+                          selected={false}
+                          onPress={() => void clearFilters("labels")}
+                          disabled={disabled}
+                          theme={theme}
+                        />
+                      ) : null}
                     </View>
                   ) : null}
                 </>
               ) : null}
             </View>
           </View>
-          <View>
-            <SectionTitle title={t("options.display")} theme={theme} />
-            <View style={{ paddingLeft: SECTION_INDENT }}>
-              <SwitchRow
-                label={t("options.showSearch")}
-                value={settings.showSearch}
-                onChange={(value) => void setOption("showSearch", value)}
-                disabled={disabled}
-                theme={theme}
-              />
-              <SwitchRow
-                label={t("options.showNeedsYou")}
-                value={settings.showNeedsYou}
-                onChange={(value) => void setOption("showNeedsYou", value)}
-                disabled={disabled}
-                theme={theme}
-              />
-              <SwitchRow
-                label={t("options.showBackground")}
-                value={settings.showBackground}
-                onChange={(value) => void setOption("showBackground", value)}
-                disabled={disabled}
-                theme={theme}
-              />
-              <SwitchRow
-                label={t("options.showLastActivity")}
-                value={settings.showLastActivity}
-                onChange={(value) => void setOption("showLastActivity", value)}
-                disabled={disabled}
-                theme={theme}
-              />
-              <SwitchRow
-                label={t("options.collapseByDefault")}
-                value={collapseByDefault}
-                onChange={onCollapseByDefaultChange}
-                disabled={disabled}
-                theme={theme}
-              />
-              <SwitchRow
-                label={t("options.nestSubAgents")}
-                value={settings.nestSubAgents}
-                onChange={(value) => void setOption("nestSubAgents", value)}
-                // Nesting happens inside projects, so it applies in project grouping only.
-                disabled={disabled || settings.grouping !== "project"}
-                theme={theme}
-              />
-              <SwitchRow
-                label={t("options.fullNestedRows")}
-                value={settings.fullNestedRows}
-                onChange={(value) => void setOption("fullNestedRows", value)}
-                disabled={disabled || settings.grouping !== "project"}
-                theme={theme}
-              />
-              <SwitchRow
-                label={t("options.showAgents")}
-                value={settings.showAgents}
-                onChange={(value) => void setOption("showAgents", value)}
-                disabled={disabled}
-                theme={theme}
-              />
-              <SwitchRow
-                label={t("options.manualOrder")}
-                value={settings.manualOrder}
-                onChange={(value) => void setOption("manualOrder", value)}
-                // Saved orders are per project, so they apply in project grouping only.
-                disabled={disabled || settings.grouping !== "project"}
-                theme={theme}
-              />
-              {/* Manual order replaces the sort; it still places workspaces not yet dragged. Status sections sort by time in status, as in Paseo. */}
-              <OptionRow label={t("options.sort")} theme={theme}>
-                <Segmented
-                  label={t("options.sort")}
-                  options={SORT_OPTIONS}
-                  value={settings.sort}
-                  onChange={(value) => void setOption("sort", value)}
-                  disabled={
-                    disabled || settings.grouping === "status" || (settings.grouping === "project" && settings.manualOrder)
-                  }
-                  theme={theme}
-                />
-              </OptionRow>
-              <OptionRow label={t("options.checks")} theme={theme}>
-                <Segmented
-                  label={t("options.checks")}
-                  options={CHECKS_DISPLAY_OPTIONS}
-                  value={settings.checksDisplay}
-                  onChange={(value) => void setOption("checksDisplay", value)}
-                  disabled={disabled || settings.fields.checks === "hidden"}
-                  theme={theme}
-                />
-              </OptionRow>
-              <OptionRow label={t("options.rowTitle")} theme={theme}>
-                <Segmented
-                  label={t("options.rowTitle")}
-                  options={TITLE_OPTIONS}
-                  value={settings.title}
-                  onChange={(value) => void setOption("title", value)}
+        ) : null}
+        <View>
+          <SectionTitle title={t("options.projectSection")} theme={theme} />
+          <View style={{ paddingLeft: SECTION_INDENT }}>
+            <SwitchRow
+              label={t("options.showHosts")}
+              value={settings.showHosts}
+              onChange={(value) => void setOption("showHosts", value)}
+              disabled={disabled}
+              theme={theme}
+            />
+            {hosts.length > 0 ? (
+              <>
+                <FilterDisclosure
+                  label={t("options.hostColors")}
+                  summary={hostCount(t)(hosts.length)}
+                  active={false}
+                  expanded={hostColorsExpanded}
+                  onToggle={() => setHostColorsExpanded((current) => !current)}
                   disabled={disabled}
                   theme={theme}
+                  accessibilityLabel={t("options.hostColors")}
                 />
-              </OptionRow>
-              <OptionRow label={t("options.groupBy")} theme={theme}>
-                <Segmented
-                  label={t("options.groupBy")}
-                  options={GROUPING_OPTIONS}
-                  value={settings.grouping}
-                  onChange={(value) => void setOption("grouping", value)}
-                  disabled={disabled}
-                  theme={theme}
-                />
-              </OptionRow>
-            </View>
+                {hostColorsExpanded ? (
+                  <View style={{ paddingLeft: SECTION_INDENT, paddingBottom: 4 }}>
+                    {hosts.map((host) => {
+                      const value = settings.hostColors[host.serverId] ?? "accent";
+                      const customOpen = customHost === host.serverId && settings.showHosts;
+                      return (
+                        <View key={host.serverId}>
+                          <OptionRow label={host.label} theme={theme}>
+                            <HostColorPicker
+                              value={value}
+                              onChange={(next) => void setHostColor(host.serverId, next)}
+                              customOpen={customOpen}
+                              onToggleCustom={() =>
+                                setCustomHost((current) => (current === host.serverId ? null : host.serverId))
+                              }
+                              disabled={disabled || !settings.showHosts}
+                              theme={theme}
+                            />
+                          </OptionRow>
+                          {customOpen ? (
+                            <View style={{ marginVertical: 4 }}>
+                              <CustomColorPanel
+                                value={isHexColor(value) ? value : null}
+                                onChange={(next) => void setHostColor(host.serverId, next)}
+                                theme={theme}
+                              />
+                            </View>
+                          ) : null}
+                        </View>
+                      );
+                    })}
+                  </View>
+                ) : null}
+              </>
+            ) : null}
           </View>
-          <View>
-            <SectionTitle title={t("options.density")} theme={theme} />
-            <View style={{ paddingLeft: SECTION_INDENT }}>
-              <OptionRow label={t("options.textSize")} theme={theme}>
-                <Segmented
-                  label={t("options.textSize")}
-                  options={TEXT_SIZE_OPTIONS}
-                  value={settings.textSize}
-                  onChange={(value) => void setOption("textSize", value)}
-                  disabled={disabled}
-                  theme={theme}
-                />
-              </OptionRow>
-              <OptionRow label={t("options.rowHeight")} theme={theme}>
-                <Segmented
-                  label={t("options.rowHeight")}
-                  options={ROW_HEIGHT_OPTIONS}
-                  value={settings.rowHeight}
-                  onChange={(value) => void setOption("rowHeight", value)}
-                  disabled={disabled}
-                  theme={theme}
-                />
-              </OptionRow>
-              <OptionRow label={t("options.indentation")} theme={theme}>
-                <Segmented
-                  label={t("options.indentation")}
-                  options={INDENT_OPTIONS}
-                  value={settings.indentation}
-                  onChange={(value) => void setOption("indentation", value)}
-                  disabled={disabled}
-                  theme={theme}
-                />
-              </OptionRow>
-            </View>
+        </View>
+        <View>
+          <SectionTitle title={t("options.display")} theme={theme} />
+          <View style={{ paddingLeft: SECTION_INDENT }}>
+            <SwitchRow
+              label={t("options.showSearch")}
+              value={settings.showSearch}
+              onChange={(value) => void setOption("showSearch", value)}
+              disabled={disabled}
+              theme={theme}
+            />
+            <SwitchRow
+              label={t("options.showNeedsYou")}
+              value={settings.showNeedsYou}
+              onChange={(value) => void setOption("showNeedsYou", value)}
+              disabled={disabled}
+              theme={theme}
+            />
+            <SwitchRow
+              label={t("options.showBackground")}
+              value={settings.showBackground}
+              onChange={(value) => void setOption("showBackground", value)}
+              disabled={disabled}
+              theme={theme}
+            />
+            <SwitchRow
+              label={t("options.showLastActivity")}
+              value={settings.showLastActivity}
+              onChange={(value) => void setOption("showLastActivity", value)}
+              disabled={disabled}
+              theme={theme}
+            />
+            <SwitchRow
+              label={t("options.collapseByDefault")}
+              value={collapseByDefault}
+              onChange={onCollapseByDefaultChange}
+              disabled={disabled}
+              theme={theme}
+            />
+            <SwitchRow
+              label={t("options.nestSubAgents")}
+              value={settings.nestSubAgents}
+              onChange={(value) => void setOption("nestSubAgents", value)}
+              // Nesting happens inside projects, so it applies in project grouping only.
+              disabled={disabled || settings.grouping !== "project"}
+              theme={theme}
+            />
+            <SwitchRow
+              label={t("options.fullNestedRows")}
+              value={settings.fullNestedRows}
+              onChange={(value) => void setOption("fullNestedRows", value)}
+              disabled={disabled || settings.grouping !== "project"}
+              theme={theme}
+            />
+            <SwitchRow
+              label={t("options.showAgents")}
+              value={settings.showAgents}
+              onChange={(value) => void setOption("showAgents", value)}
+              disabled={disabled}
+              theme={theme}
+            />
+            <SwitchRow
+              label={t("options.manualOrder")}
+              value={settings.manualOrder}
+              onChange={(value) => void setOption("manualOrder", value)}
+              // Saved orders are per project, so they apply in project grouping only.
+              disabled={disabled || settings.grouping !== "project"}
+              theme={theme}
+            />
+            {/* Manual order replaces the sort; it still places workspaces not yet dragged. Status sections sort by time in status, as in Paseo. */}
+            <OptionRow label={t("options.sort")} theme={theme}>
+              <Segmented
+                label={t("options.sort")}
+                options={SORT_OPTIONS}
+                value={settings.sort}
+                onChange={(value) => void setOption("sort", value)}
+                disabled={
+                  disabled || settings.grouping === "status" || (settings.grouping === "project" && settings.manualOrder)
+                }
+                theme={theme}
+              />
+            </OptionRow>
+            <OptionRow label={t("options.checks")} theme={theme}>
+              <Segmented
+                label={t("options.checks")}
+                options={CHECKS_DISPLAY_OPTIONS}
+                value={settings.checksDisplay}
+                onChange={(value) => void setOption("checksDisplay", value)}
+                disabled={disabled || settings.fields.checks === "hidden"}
+                theme={theme}
+              />
+            </OptionRow>
+            <OptionRow label={t("options.rowTitle")} theme={theme}>
+              <Segmented
+                label={t("options.rowTitle")}
+                options={TITLE_OPTIONS}
+                value={settings.title}
+                onChange={(value) => void setOption("title", value)}
+                disabled={disabled}
+                theme={theme}
+              />
+            </OptionRow>
+            <OptionRow label={t("options.groupBy")} theme={theme}>
+              <Segmented
+                label={t("options.groupBy")}
+                options={GROUPING_OPTIONS}
+                value={settings.grouping}
+                onChange={(value) => void setOption("grouping", value)}
+                disabled={disabled}
+                theme={theme}
+              />
+            </OptionRow>
           </View>
-        </Modal.Content>
-      </Modal>
-    </View>
+        </View>
+        <View>
+          <SectionTitle title={t("options.density")} theme={theme} />
+          <View style={{ paddingLeft: SECTION_INDENT }}>
+            <OptionRow label={t("options.textSize")} theme={theme}>
+              <Segmented
+                label={t("options.textSize")}
+                options={TEXT_SIZE_OPTIONS}
+                value={settings.textSize}
+                onChange={(value) => void setOption("textSize", value)}
+                disabled={disabled}
+                theme={theme}
+              />
+            </OptionRow>
+            <OptionRow label={t("options.rowHeight")} theme={theme}>
+              <Segmented
+                label={t("options.rowHeight")}
+                options={ROW_HEIGHT_OPTIONS}
+                value={settings.rowHeight}
+                onChange={(value) => void setOption("rowHeight", value)}
+                disabled={disabled}
+                theme={theme}
+              />
+            </OptionRow>
+            <OptionRow label={t("options.indentation")} theme={theme}>
+              <Segmented
+                label={t("options.indentation")}
+                options={INDENT_OPTIONS}
+                value={settings.indentation}
+                onChange={(value) => void setOption("indentation", value)}
+                disabled={disabled}
+                theme={theme}
+              />
+            </OptionRow>
+          </View>
+        </View>
+      </Modal.Content>
+    </Modal>
   );
 }

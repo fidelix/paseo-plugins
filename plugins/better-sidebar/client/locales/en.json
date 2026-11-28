@@ -23,10 +23,14 @@
     "clear": "Clear search"
   },
   "jump": {
-    "label": "Jump to current",
     "a11y": "Jump to current workspace",
-    "latestLabel": "Jump to latest",
     "latestA11y": "Jump to latest workspace"
+  },
+  "toolbar": {
+    "collapseAll": "Collapse all",
+    "expandAll": "Expand all",
+    "search": "Show search",
+    "hideSearch": "Hide search"
   },
   "time": {
     "now": "now",
@@ -45,8 +49,8 @@
   "card": {
     "status": "Status",
     "name": "Name",
-    "path": "Path",
-    "base": "Base",
+    "copyBranch": "Copy branch",
+    "copyPath": "Copy path",
     "review": "Review",
     "reviewDecision": {
       "approved": "Approved",
@@ -62,9 +66,7 @@
     "checksPassed_one": "{{count}} passed",
     "checksPassed_other": "{{count}} passed",
     "lastActivity": "Last activity",
-    "created": "Created",
-    "copy": "Copy",
-    "copied": "Copied"
+    "created": "Created"
   },
   "tree": {
     "untitled": "Untitled agent",
@@ -236,6 +238,7 @@
     "openProjectSettings": "Open project settings"
   },
   "fields": {
+    "host": "Host",
     "branch": "Branch",
     "project": "Project",
     "pullRequest": "Pull request",

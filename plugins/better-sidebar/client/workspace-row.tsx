@@ -152,13 +152,17 @@ export function workspaceRowPadding(
   return (options.indent ?? (options.pinned ? LIST_INSET + 4 : metrics.rowIndent)) + (options.depth ?? 0) * TREE_STEP;
 }
 
-/** A chevron in the gutter just left of the status slot (`left` is the row's left padding). */
+/**
+ * A chevron in the gutter just left of the status slot (`left` is the row's left padding). As in Paseo's
+ * sidebar, it shows only while the row (`rowHovered`) or the chevron itself is hovered; touch always shows it.
+ */
 export function DisclosureButton({
   disclosure,
   name,
   left,
   top,
   height,
+  rowHovered,
   theme,
 }: {
   disclosure: Disclosure;
@@ -166,15 +170,21 @@ export function DisclosureButton({
   left: number;
   top: number;
   height: number;
+  rowHovered: boolean;
   theme: PluginTheme;
 }) {
   const t = useT();
+  // On web, hovering this nested button fires the row's hover-out, so it tracks its own hover too.
+  const [hovered, setHovered] = useState(false);
+  const visible = !HAS_HOVER || rowHovered || hovered;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={t(disclosure.expanded ? disclosure.labels.collapse : disclosure.labels.expand, { name })}
       accessibilityState={{ expanded: disclosure.expanded }}
       onPress={disclosure.onToggle}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
       hitSlop={4}
       style={({ pressed }) => ({
         position: "absolute",
@@ -184,7 +194,7 @@ export function DisclosureButton({
         height,
         alignItems: "center",
         justifyContent: "center",
-        opacity: pressed ? 0.6 : 1,
+        opacity: !visible ? 0 : pressed ? 0.6 : 1,
       })}
     >
       <Icon name={disclosure.expanded ? "ChevronDown" : "ChevronRight"} color={theme.colors.foregroundMuted} size={12} />
@@ -430,14 +440,24 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       additions > 0 || deletions > 0 ? (
         <DiffStats additions={additions} deletions={deletions} theme={theme} metrics={metrics} />
       ) : null;
-    return { ...text, diffStats, ...labels, ...pullRequest, ...services, ...fieldValues };
-  }, [snapshot, now, additions, deletions, theme, metrics, labels, pullRequest, services, fieldValues]);
+    const host = hostTag ? (
+      <HostTag
+        name={hostTag}
+        color={hostColor ?? theme.colors.foregroundMuted}
+        fill={hostFill}
+        fontSize={metrics.secondaryFontSize + 1}
+        lineHeight={metrics.secondaryLineHeight}
+        maxWidth={120}
+      />
+    ) : null;
+    return { ...text, host, diffStats, ...labels, ...pullRequest, ...services, ...fieldValues };
+  }, [snapshot, now, additions, deletions, hostTag, hostColor, hostFill, theme, metrics, labels, pullRequest, services, fieldValues]);
   const lastActivity = settings.showLastActivity && snapshot ? lastActivityText(snapshot, now, t) : null;
   const line2 = simple ? [] : pinned ? pinnedLine2(settings) : fieldsOnLine(settings, "line2");
   const line3 = simple ? [] : fieldsOnLine(settings, "line3");
   const shows = useMemo<RowShows>(() => {
     const fields = new Set<RowField>([...line2, ...line3]);
-    return { fields, host: hostTag !== null, project: projectInHeading || fields.has("project") };
+    return { fields, host: hostTag !== null && fields.has("host"), project: projectInHeading || fields.has("project") };
     // The line arrays are rebuilt every render; their joined content is the identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [line2.join(), line3.join(), hostTag, projectInHeading]);
@@ -479,6 +499,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
           left={paddingLeft}
           top={metrics.rowPaddingVertical}
           height={metrics.primaryLineHeight}
+          rowHovered={hovered}
           theme={theme}
         />
       ) : null}
@@ -503,16 +524,6 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         >
           {workspace.label}
         </Text>
-        {hostTag ? (
-          <HostTag
-            name={hostTag}
-            color={hostColor ?? theme.colors.foregroundMuted}
-            fill={hostFill}
-            fontSize={metrics.primaryFontSize}
-            lineHeight={metrics.primaryLineHeight}
-            maxWidth={96}
-          />
-        ) : null}
         {archiving ? (
           <Text
             style={{

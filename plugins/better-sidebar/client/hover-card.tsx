@@ -96,26 +96,47 @@ function buildRows(
   copy: (value: string) => void,
 ): InfoCardRow[] {
   const rows: InfoCardRow[] = [];
-  const copyAction = (value: string) => ({ label: t("card.copy"), done: t("card.copied"), run: () => copy(value) });
-  rows.push({ label: t("card.status"), value: fields.indicatorLabel ?? t(STATUS_TEXT[fields.indicator]) });
-  if (fields.label !== fields.name && settings.title !== "name") rows.push({ label: t("card.name"), value: fields.name });
-  if (fields.branch && !shows.fields.has("branch") && settings.title !== "branch") {
-    rows.push({ label: t("fields.branch"), value: fields.branch, action: copyAction(fields.branch) });
+  rows.push({ icon: "status", label: t("card.status"), value: fields.indicatorLabel ?? t(STATUS_TEXT[fields.indicator]) });
+  if (fields.label !== fields.name && settings.title !== "name") rows.push({ icon: "name", label: t("card.name"), value: fields.name });
+  if (!shows.fields.has("diffStats") && (fields.additions > 0 || fields.deletions > 0)) {
+    rows.push({ icon: "diff", label: t("fields.diffStats"), value: `+${fields.additions} −${fields.deletions}` });
   }
-  if (!shows.project && fields.project) rows.push({ label: t("fields.project"), value: fields.project });
-  if (!shows.host) rows.push({ label: t("filter.host"), value: hostLabel });
-  rows.push({ label: t("card.path"), value: fields.directory, action: copyAction(fields.directory) });
+  if (!shows.host) rows.push({ icon: "server", label: t("filter.host"), value: hostLabel });
+  if (!shows.project && fields.project) rows.push({ icon: "project", label: t("fields.project"), value: fields.project });
+  const branch = fields.branch;
+  if (branch && !shows.fields.has("branch") && settings.title !== "branch") {
+    rows.push({ icon: "branch", label: t("card.copyBranch"), value: branch, copy: () => copy(branch) });
+  }
+  rows.push({ icon: "folder", label: t("card.copyPath"), value: fields.directory, copy: () => copy(fields.directory) });
+  if (!shows.fields.has("services")) {
+    const services = (descriptor?.scripts ?? [])
+      .filter((script) => script.type === "service" && script.lifecycle === "running")
+      .map((script) => (script.port !== null ? `${script.scriptName}:${script.port}` : script.scriptName));
+    if (services.length > 0) rows.push({ icon: "services", label: t("fields.services"), value: services.join(", ") });
+  }
+  if (!shows.fields.has("labels") && fields.labels) rows.push({ icon: "labels", label: t("fields.labels"), value: fields.labels });
+  if (!settings.showLastActivity && fields.lastPromptAt) {
+    const text = formatRelativeTime(fields.lastPromptAt, now, t);
+    if (text) rows.push({ icon: "activity", label: t("card.lastActivity"), value: text });
+  }
+  if (fields.createdAt) {
+    const text = formatRelativeTime(fields.createdAt, now, t);
+    if (text) rows.push({ icon: "created", label: t("card.created"), value: text });
+  }
   const pr = descriptor?.githubRuntime?.pullRequest;
   if (pr) {
     const number = pr.number !== undefined ? `#${pr.number} ` : "";
+    const base = pr.baseRefName ? ` → ${pr.baseRefName}` : "";
     rows.push({
+      icon: "pullRequest",
       label: t("fields.pullRequest"),
-      value: shows.fields.has("pullRequest") ? pr.title : `${number}${pr.title}`,
+      value: `${shows.fields.has("pullRequest") ? pr.title : `${number}${pr.title}`}${base}`,
       onPress: pr.url ? () => void openExternalUrl(pr.url) : undefined,
+      divided: true,
     });
-    if (pr.baseRefName) rows.push({ label: t("card.base"), value: pr.baseRefName });
     if (pr.reviewDecision) {
       rows.push({
+        icon: "review",
         label: t("card.review"),
         value: t(`card.reviewDecision.${pr.reviewDecision}`),
         color:
@@ -127,12 +148,13 @@ function buildRows(
       });
     }
     if (pr.mergeable === "CONFLICTING") {
-      rows.push({ label: t("card.merge"), value: t("card.conflicts"), color: theme.colors.statusDanger });
+      rows.push({ icon: "alert", label: t("card.merge"), value: t("card.conflicts"), color: theme.colors.statusDanger });
     }
     const checks = checksSummary(pr, t);
     if (checks) {
       const failing = (pr.checks ?? []).filter((check) => check.status === "failure");
       rows.push({
+        icon: "checks",
         label: t("fields.checks"),
         value: checks,
         color: failing.length > 0 ? theme.colors.statusDanger : undefined,
@@ -140,31 +162,14 @@ function buildRows(
       for (const check of failing.slice(0, 3)) {
         const url = check.url;
         rows.push({
-          label: "",
+          icon: "failed",
+          label: check.name,
           value: check.name,
           color: theme.colors.statusDanger,
           onPress: url ? () => void openExternalUrl(url) : undefined,
         });
       }
     }
-  }
-  if (!shows.fields.has("diffStats") && (fields.additions > 0 || fields.deletions > 0)) {
-    rows.push({ label: t("fields.diffStats"), value: `+${fields.additions} −${fields.deletions}` });
-  }
-  if (!shows.fields.has("services")) {
-    const services = (descriptor?.scripts ?? [])
-      .filter((script) => script.type === "service" && script.lifecycle === "running")
-      .map((script) => (script.port !== null ? `${script.scriptName}:${script.port}` : script.scriptName));
-    if (services.length > 0) rows.push({ label: t("fields.services"), value: services.join(", ") });
-  }
-  if (!shows.fields.has("labels") && fields.labels) rows.push({ label: t("fields.labels"), value: fields.labels });
-  if (!settings.showLastActivity && fields.lastPromptAt) {
-    const text = formatRelativeTime(fields.lastPromptAt, now, t);
-    if (text) rows.push({ label: t("card.lastActivity"), value: text });
-  }
-  if (fields.createdAt) {
-    const text = formatRelativeTime(fields.createdAt, now, t);
-    if (text) rows.push({ label: t("card.created"), value: text });
   }
   return rows;
 }
@@ -210,7 +215,6 @@ export function WorkspaceHoverCard({
         border: theme.colors.border,
         foreground: theme.colors.foreground,
         muted: theme.colors.foregroundMuted,
-        accent: theme.colors.accent,
       },
     );
   }, [owner, anchor, fields, descriptor, shows, settings, hostLabel, now, theme, t, toast]);

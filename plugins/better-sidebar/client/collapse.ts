@@ -3,6 +3,13 @@ import { useCallback, useMemo, useState } from "react";
 import { type CollapseKind, EMPTY_COLLAPSE, collapseSettings } from "../shared/collapse";
 import { translateRecord } from "../shared/groups";
 
+export interface CollapseTargets {
+  groups?: readonly string[];
+  projects?: readonly string[];
+  sections?: readonly string[];
+  pinned?: boolean;
+}
+
 /** Collapse lookups and toggles; the view and the group menu need nothing else. */
 export interface CollapseControls {
   isCollapsed(kind: CollapseKind, id: string): boolean;
@@ -10,12 +17,9 @@ export interface CollapseControls {
   /** Collapses or expands every id in `ids` in one save. */
   setCollapsed(kind: CollapseKind, ids: readonly string[], value: boolean): Promise<boolean>;
   /** Expands the given groups, projects, sections, and (when `pinned`) the Pinned section in one save. */
-  expand(targets: {
-    groups?: readonly string[];
-    projects?: readonly string[];
-    sections?: readonly string[];
-    pinned?: boolean;
-  }): Promise<boolean>;
+  expand(targets: CollapseTargets): Promise<boolean>;
+  /** Collapses or expands the given groups, projects, sections, and (when `pinned`) the Pinned section in one save. */
+  setMany(targets: CollapseTargets, value: boolean): Promise<boolean>;
   readonly pinnedCollapsed: boolean;
   togglePinned(): Promise<boolean>;
 }
@@ -57,33 +61,28 @@ export function useCollapse(resolveProjectKey: (key: string) => string = (key) =
     if (state.status !== "ready") return Promise.resolve(false);
     return state.save({ ...state.values, pinned: !pinnedCollapsed }, state.revision);
   }, [state, pinnedCollapsed]);
-  /** Expands the given groups, projects, sections, and (when `pinned`) the Pinned section in one save. */
-  const expand = useCallback(
-    (targets: {
-      groups?: readonly string[];
-      projects?: readonly string[];
-      sections?: readonly string[];
-      pinned?: boolean;
-    }): Promise<boolean> => {
+  const setMany = useCallback(
+    (targets: CollapseTargets, value: boolean): Promise<boolean> => {
       if (state.status !== "ready") return Promise.resolve(false);
-      const opened = (kind: CollapseKind) => {
+      const changed = (kind: CollapseKind) => {
         const next = { ...state.values[kind] };
-        for (const id of targets[kind] ?? []) next[id] = false;
+        for (const id of targets[kind] ?? []) next[id] = value;
         return next;
       };
       return state.save(
         {
           ...state.values,
-          groups: opened("groups"),
-          projects: opened("projects"),
-          sections: opened("sections"),
-          pinned: targets.pinned ? false : state.values.pinned,
+          groups: changed("groups"),
+          projects: changed("projects"),
+          sections: changed("sections"),
+          pinned: targets.pinned ? value : state.values.pinned,
         },
         state.revision,
       );
     },
     [state],
   );
+  const expand = useCallback((targets: CollapseTargets) => setMany(targets, false), [setMany]);
   /** Changes the default for headings never toggled; explicit choices stay. */
   const setDefaultCollapsed = useCallback(
     (value: boolean): Promise<boolean> => {
@@ -97,6 +96,7 @@ export function useCollapse(resolveProjectKey: (key: string) => string = (key) =
     toggle,
     setCollapsed,
     expand,
+    setMany,
     pinnedCollapsed,
     togglePinned,
     collapsedByDefault,
@@ -143,19 +143,21 @@ export function useViewCollapse(collapse: CollapseControls, narrowed: boolean): 
       }
       return next;
     };
+    const setMany = (targets: CollapseTargets, value: boolean) =>
+      apply((state) => ({
+        ...state,
+        groups: withIds(state.groups, targets.groups ?? [], value),
+        projects: withIds(state.projects, targets.projects ?? [], value),
+        sections: withIds(state.sections, targets.sections ?? [], value),
+        pinned: targets.pinned ? value : state.pinned,
+      }));
     return {
       isCollapsed: (kind, id) => current[kind].has(id),
       toggle: (kind, id) =>
         apply((state) => ({ ...state, [kind]: withIds(state[kind], [id], !state[kind].has(id)) })),
       setCollapsed: (kind, ids, value) => apply((state) => ({ ...state, [kind]: withIds(state[kind], ids, value) })),
-      expand: (targets) =>
-        apply((state) => ({
-          ...state,
-          groups: withIds(state.groups, targets.groups ?? [], false),
-          projects: withIds(state.projects, targets.projects ?? [], false),
-          sections: withIds(state.sections, targets.sections ?? [], false),
-          pinned: targets.pinned ? false : state.pinned,
-        })),
+      expand: (targets) => setMany(targets, false),
+      setMany,
       pinnedCollapsed: current.pinned,
       togglePinned: () => apply((state) => ({ ...state, pinned: !state.pinned })),
     };

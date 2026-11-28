@@ -31,14 +31,24 @@ interface DomNode extends DomElement {
   isConnected: boolean;
   addEventListener(type: string, listener: (event: DomEvent) => void): void;
   appendChild(node: DomNode): void;
+  replaceChild(next: DomNode, current: DomNode): void;
   replaceChildren(): void;
+  setAttribute(name: string, value: string): void;
   click(): void;
   remove(): void;
   getBoundingClientRect(): { top: number; right: number; bottom: number; left: number };
 }
+interface DomPointerEvent {
+  clientX: number;
+  clientY: number;
+}
 declare const document: {
   createElement(tag: string): DomNode;
+  createElementNS(namespace: string, tag: string): DomNode;
   body: { appendChild(node: DomNode): void };
+  addEventListener(type: "pointermove", listener: (event: DomPointerEvent) => void, options: { passive: boolean }): void;
+  removeEventListener(type: "pointermove", listener: (event: DomPointerEvent) => void): void;
+  documentElement: { addEventListener(type: "pointerleave", listener: () => void): void; removeEventListener(type: "pointerleave", listener: () => void): void };
 };
 
 const IS_WEB = Platform.OS === "web";
@@ -131,6 +141,42 @@ export function stickyStyle(top: number, background: string, zIndex: number): Vi
   return { position: "sticky", top, zIndex, backgroundColor: background } as unknown as ViewStyle;
 }
 
+/**
+ * Web: whether the pointer is within `radius` px of the element behind `ref`. Touch and native have no
+ * pointer to follow, so the answer there is always true.
+ */
+export function usePointerNear(ref: RefObject<View | null>, radius: number): boolean {
+  const [near, setNear] = useState(!IS_WEB);
+  useEffect(() => {
+    if (!IS_WEB) return;
+    const onMove = (event: DomPointerEvent) => {
+      const node = ref.current as unknown;
+      if (!isElement(node)) return;
+      const rect = node.getBoundingClientRect();
+      const dx = Math.max(rect.left - event.clientX, 0, event.clientX - rect.right);
+      const dy = Math.max(rect.top - event.clientY, 0, event.clientY - rect.bottom);
+      setNear(dx * dx + dy * dy <= radius * radius);
+    };
+    const onLeave = () => setNear(false);
+    document.addEventListener("pointermove", onMove, { passive: true });
+    document.documentElement.addEventListener("pointerleave", onLeave);
+    return () => {
+      document.removeEventListener("pointermove", onMove);
+      document.documentElement.removeEventListener("pointerleave", onLeave);
+    };
+  }, [ref, radius]);
+  return near;
+}
+
+/** Web: the browser's own tooltip on the element behind `ref`, for icon-only buttons. */
+export function useNativeTooltip(ref: RefObject<View | null>, text: string): void {
+  useEffect(() => {
+    if (!IS_WEB) return;
+    const node = ref.current as unknown;
+    if (isElement(node)) node.title = text;
+  }, [ref, text]);
+}
+
 /** Whether `openAppPath` can move Paseo to one of its own screens. */
 export const CAN_OPEN_APP_PATH = IS_WEB;
 
@@ -145,14 +191,76 @@ export function openAppPath(path: string): boolean {
   return true;
 }
 
+// Lucide icon nodes, the icon set Paseo draws its own hover card with.
+type SvgNode = readonly [tag: string, attributes: Readonly<Record<string, string>>];
+const ICONS = {
+  status: [["circle", { cx: "12", cy: "12", r: "10" }], ["circle", { cx: "12", cy: "12", r: "1" }]],
+  name: [["path", { d: "M12 4v16" }], ["path", { d: "M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2" }], ["path", { d: "M9 20h6" }]],
+  branch: [["path", { d: "M15 6a9 9 0 0 0-9 9V3" }], ["circle", { cx: "18", cy: "6", r: "3" }], ["circle", { cx: "6", cy: "18", r: "3" }]],
+  folder: [["path", { d: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" }]],
+  project: [
+    ["path", { d: "M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" }],
+    ["path", { d: "M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" }],
+    ["path", { d: "M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" }],
+  ],
+  server: [
+    ["rect", { width: "20", height: "8", x: "2", y: "2", rx: "2", ry: "2" }],
+    ["rect", { width: "20", height: "8", x: "2", y: "14", rx: "2", ry: "2" }],
+    ["line", { x1: "6", x2: "6.01", y1: "6", y2: "6" }],
+    ["line", { x1: "6", x2: "6.01", y1: "18", y2: "18" }],
+  ],
+  diff: [
+    ["path", { d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" }],
+    ["path", { d: "M9 10h6" }],
+    ["path", { d: "M12 13V7" }],
+    ["path", { d: "M9 17h6" }],
+  ],
+  pullRequest: [
+    ["circle", { cx: "18", cy: "18", r: "3" }],
+    ["circle", { cx: "6", cy: "6", r: "3" }],
+    ["path", { d: "M13 6h3a2 2 0 0 1 2 2v7" }],
+    ["line", { x1: "6", x2: "6", y1: "9", y2: "21" }],
+  ],
+  base: [["circle", { cx: "18", cy: "18", r: "3" }], ["circle", { cx: "6", cy: "6", r: "3" }], ["path", { d: "M6 21V9a9 9 0 0 0 9 9" }]],
+  review: [
+    ["path", { d: "M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" }],
+    ["circle", { cx: "12", cy: "12", r: "3" }],
+  ],
+  alert: [
+    ["path", { d: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" }],
+    ["path", { d: "M12 9v4" }],
+    ["path", { d: "M12 17h.01" }],
+  ],
+  checks: [["circle", { cx: "12", cy: "12", r: "10" }], ["path", { d: "m9 12 2 2 4-4" }]],
+  failed: [["circle", { cx: "12", cy: "12", r: "10" }], ["path", { d: "m15 9-6 6" }], ["path", { d: "m9 9 6 6" }]],
+  services: [["path", { d: "M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" }]],
+  labels: [
+    ["path", { d: "M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" }],
+    ["circle", { cx: "7.5", cy: "7.5", r: ".5", fill: "currentColor" }],
+  ],
+  activity: [["path", { d: "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" }]],
+  created: [["circle", { cx: "12", cy: "12", r: "10" }], ["path", { d: "M12 6v6l4 2" }]],
+  copy: [
+    ["rect", { width: "14", height: "14", x: "8", y: "8", rx: "2", ry: "2" }],
+    ["path", { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" }],
+  ],
+  copied: [["path", { d: "M20 6 9 17l-5-5" }]],
+} satisfies Record<string, readonly SvgNode[]>;
+
+export type InfoCardIcon = Exclude<keyof typeof ICONS, "copy" | "copied">;
+
 export interface InfoCardRow {
+  readonly icon: InfoCardIcon;
+  /** What the value is, as a tooltip: the card itself shows only the icon and the value. */
   readonly label: string;
   readonly value: string;
   readonly color?: string;
-  /** Makes the value a link. */
+  /** Opens the value, like a link. */
   readonly onPress?: () => void;
-  /** A text button after the value; its label reads `done` for a moment after a press. */
-  readonly action?: { readonly label: string; readonly done: string; run(): void };
+  /** Copies the value on click; the icon turns into a copy icon on hover and a check once copied. */
+  readonly copy?: () => void;
+  /** Draws a divider above the row, as Paseo's card does above its checks. */
+  readonly divided?: boolean;
 }
 
 export interface InfoCard {
@@ -165,13 +273,12 @@ export interface InfoCardColors {
   readonly border: string;
   readonly foreground: string;
   readonly muted: string;
-  readonly accent: string;
 }
 
 /** Whether `showInfoCard` can show a card beside the sidebar. */
 export const CAN_SHOW_INFO_CARD = IS_WEB;
 
-const CARD_WIDTH = 280;
+const CARD_WIDTH = 260;
 const CARD_GAP = 6;
 const CARD_MARGIN = 8;
 const SHOW_DELAY_MS = 450;
@@ -228,61 +335,79 @@ function element(tag: string, style: Record<string, string>, text?: string): Dom
   return node;
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+const ICON_SIZE = 12;
+
+function icon(nodes: readonly SvgNode[], color: string): DomNode {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  const attributes: Record<string, string> = {
+    width: String(ICON_SIZE),
+    height: String(ICON_SIZE),
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: color,
+    "stroke-width": "2",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+  };
+  for (const [name, value] of Object.entries(attributes)) svg.setAttribute(name, value);
+  Object.assign(svg.style, { flexShrink: "0", color });
+  for (const [tag, shape] of nodes) {
+    const child = document.createElementNS(SVG_NS, tag);
+    for (const [name, value] of Object.entries(shape)) child.setAttribute(name, value);
+    svg.appendChild(child);
+  }
+  return svg;
+}
+
 function cardRow(row: InfoCardRow, colors: InfoCardColors): DomNode {
-  const line = element("div", { display: "flex", alignItems: "baseline", gap: "8px", minWidth: "0" });
-  line.appendChild(element("div", { width: "72px", flexShrink: "0", color: colors.muted }, row.label));
+  const interactive = Boolean(row.onPress || row.copy);
+  const restColor = row.color ?? colors.muted;
+  const line = element("div", {
+    display: "flex",
+    alignItems: "center",
+    gap: "6px",
+    minWidth: "0",
+    padding: "0 12px 8px",
+    cursor: interactive ? "pointer" : "default",
+  });
+  line.title = row.label;
   const value = element(
     "div",
-    {
-      flex: "1",
-      minWidth: "0",
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap",
-      color: row.color ?? colors.foreground,
-      cursor: row.onPress ? "pointer" : "default",
-      textDecoration: row.onPress ? "underline" : "none",
-      textDecorationColor: "transparent",
-    },
+    { flex: "1", minWidth: "0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: restColor },
     row.value,
   );
-  value.title = row.value;
-  const press = row.onPress;
-  if (press) {
-    value.addEventListener("click", () => press());
-    value.addEventListener("mouseenter", () => {
-      value.style.textDecorationColor = "currentColor";
-    });
-    value.addEventListener("mouseleave", () => {
-      value.style.textDecorationColor = "transparent";
-    });
-  }
+  let glyph = icon(ICONS[row.icon], restColor);
+  const setGlyph = (nodes: readonly SvgNode[], color: string) => {
+    const next = icon(nodes, color);
+    line.replaceChild(next, glyph);
+    glyph = next;
+  };
+  line.appendChild(glyph);
   line.appendChild(value);
-  const action = row.action;
-  if (action) {
-    const button = element(
-      "button",
-      {
-        flexShrink: "0",
-        padding: "0",
-        border: "0",
-        background: "transparent",
-        color: colors.accent,
-        font: "inherit",
-        cursor: "pointer",
-      },
-      action.label,
-    );
-    button.type = "button";
-    button.addEventListener("click", () => {
-      action.run();
-      button.textContent = action.done;
-      setTimeout(() => {
-        button.textContent = action.label;
-      }, 1200);
-    });
-    line.appendChild(button);
-  }
+  if (!interactive) return line;
+  let copied = false;
+  line.addEventListener("mouseenter", () => {
+    value.style.color = row.color ?? colors.foreground;
+    if (row.copy && !copied) setGlyph(ICONS.copy, colors.foreground);
+  });
+  line.addEventListener("mouseleave", () => {
+    value.style.color = restColor;
+    if (row.copy && !copied) setGlyph(ICONS[row.icon], restColor);
+  });
+  line.addEventListener("click", () => {
+    if (row.onPress) {
+      row.onPress();
+      return;
+    }
+    row.copy?.();
+    copied = true;
+    setGlyph(ICONS.copied, colors.foreground);
+    setTimeout(() => {
+      copied = false;
+      if (line.isConnected) setGlyph(ICONS[row.icon], restColor);
+    }, 2000);
+  });
   return line;
 }
 
@@ -294,16 +419,15 @@ function renderCard({ owner, anchor, content, colors }: CardRequest): void {
       zIndex: "2147483000",
       boxSizing: "border-box",
       width: `${CARD_WIDTH}px`,
-      padding: "10px 12px",
+      paddingTop: "8px",
       display: "flex",
       flexDirection: "column",
-      gap: "5px",
       borderRadius: "8px",
       borderStyle: "solid",
       borderWidth: "1px",
-      boxShadow: "0 8px 24px rgba(0, 0, 0, 0.24)",
+      boxShadow: "0 4px 8px rgba(0, 0, 0, 0.2)",
       fontSize: "12px",
-      lineHeight: "17px",
+      lineHeight: "16px",
     });
     node.addEventListener("mouseenter", () => {
       pointerOnCard = true;
@@ -326,9 +450,16 @@ function renderCard({ owner, anchor, content, colors }: CardRequest): void {
   });
   node.replaceChildren();
   node.appendChild(
-    element("div", { fontSize: "13px", lineHeight: "18px", fontWeight: "600", overflowWrap: "anywhere", marginBottom: "2px" }, content.title),
+    element(
+      "div",
+      { padding: "0 12px 8px", fontSize: "14px", lineHeight: "20px", overflowWrap: "anywhere", color: colors.foreground },
+      content.title,
+    ),
   );
-  for (const row of content.rows) node.appendChild(cardRow(row, colors));
+  for (const row of content.rows) {
+    if (row.divided) node.appendChild(element("div", { height: "1px", margin: "0 0 8px", background: colors.border }));
+    node.appendChild(cardRow(row, colors));
+  }
   const rect = anchor.getBoundingClientRect();
   const fitsRight = rect.right + CARD_GAP + CARD_WIDTH <= window.innerWidth - CARD_MARGIN;
   const left = fitsRight ? rect.right + CARD_GAP : Math.max(CARD_MARGIN, rect.left - CARD_GAP - CARD_WIDTH);
