@@ -284,5 +284,12 @@
     "close": "닫기",
     "empty": "이 프로젝트에 보관할 워크스페이스가 없습니다.",
     "noMatches": "필터와 일치하는 워크스페이스가 없습니다."
+  },
+  "selection": {
+    "archive": "보관",
+    "confirm": "보관할까요?",
+    "exit": "선택 종료 (Esc)",
+    "confirmA11y": "한 번 더 누르면 보관",
+    "failed": "{{count}}개를 보관하지 못했습니다. {{title}}: {{error}}"
   }
 }

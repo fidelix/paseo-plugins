@@ -284,5 +284,12 @@
     "close": "Fechar",
     "empty": "Nenhum workspace para arquivar neste projeto.",
     "noMatches": "Nenhum workspace corresponde ao filtro."
+  },
+  "selection": {
+    "archive": "Arquivar",
+    "confirm": "Arquivar?",
+    "exit": "Sair da seleção (Esc)",
+    "confirmA11y": "Pressione de novo para arquivar",
+    "failed": "{{count}} não arquivado(s). {{title}}: {{error}}"
   }
 }

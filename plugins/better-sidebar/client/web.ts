@@ -10,16 +10,24 @@ declare const window: {
   open(url: string, target: string, features: string): unknown;
   getComputedStyle(element: DomElement): { backgroundColor: string; fontFamily: string };
   addEventListener(type: "click" | "popstate", listener: (event: DomEvent) => void, capture: boolean): void;
+  addEventListener(type: "keydown" | "keyup", listener: (event: DomKeyEvent) => void, capture: boolean): void;
+  addEventListener(type: "blur", listener: () => void, capture: boolean): void;
   removeEventListener(type: "click", listener: (event: DomEvent) => void, capture: boolean): void;
+  removeEventListener(type: "keydown", listener: (event: DomKeyEvent) => void, capture: boolean): void;
   dispatchEvent(event: unknown): boolean;
   innerHeight: number;
   innerWidth: number;
   history: { pushState(state: unknown, title: string, url: string): void };
 };
 declare const PopStateEvent: new (type: string, init: { state: unknown }) => unknown;
+declare const navigator: { platform?: string; userAgent: string };
 interface DomEvent {
   stopPropagation(): void;
   preventDefault(): void;
+}
+interface DomKeyEvent extends DomEvent {
+  key: string;
+  defaultPrevented: boolean;
 }
 interface DomNode extends DomElement {
   type: string;
@@ -166,6 +174,55 @@ export function usePointerNear(ref: RefObject<View | null>, radius: number): boo
     };
   }, [ref, radius]);
   return near;
+}
+
+const IS_MAC = IS_WEB && /Mac|iPhone|iPad/.test(navigator.platform ?? navigator.userAgent);
+/** Modifier keys held down, for presses whose event does not carry the flags. */
+const held = new Set<string>();
+let watchingKeys = false;
+
+function watchHeldKeys(): void {
+  if (watchingKeys || !IS_WEB) return;
+  watchingKeys = true;
+  window.addEventListener("keydown", (event) => held.add(event.key), true);
+  window.addEventListener("keyup", (event) => held.delete(event.key), true);
+  window.addEventListener("blur", () => held.clear(), true);
+}
+watchHeldKeys();
+
+function pressFlag(event: unknown, flag: "shiftKey" | "metaKey" | "ctrlKey"): boolean {
+  if (typeof event !== "object" || event === null) return false;
+  if ((event as Record<string, unknown>)[flag] === true) return true;
+  const native = (event as { nativeEvent?: Record<string, unknown> }).nativeEvent;
+  return typeof native === "object" && native !== null && native[flag] === true;
+}
+
+/** Shift, and Cmd on macOS or Ctrl elsewhere, held during a press. Touch and native: neither. */
+export function pressModifiers(event: unknown): { shift: boolean; mod: boolean } {
+  if (!IS_WEB) return { shift: false, mod: false };
+  const modKey = IS_MAC ? "Meta" : "Control";
+  return {
+    shift: pressFlag(event, "shiftKey") || held.has("Shift"),
+    mod: pressFlag(event, IS_MAC ? "metaKey" : "ctrlKey") || held.has(modKey),
+  };
+}
+
+/**
+ * Web: Escape calls `onEscape` while `enabled`, and goes no further, so it never also interrupts the
+ * agent in the open workspace.
+ */
+export function useEscapeKey(enabled: boolean, onEscape: () => void): void {
+  useEffect(() => {
+    if (!IS_WEB || !enabled) return;
+    const onKey = (event: DomKeyEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onEscape();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [enabled, onEscape]);
 }
 
 /** Web: the browser's own tooltip on the element behind `ref`, for icon-only buttons. */

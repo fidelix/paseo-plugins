@@ -284,5 +284,12 @@
     "close": "Cerrar",
     "empty": "No hay espacios de trabajo para archivar en este proyecto.",
     "noMatches": "Ningún espacio de trabajo coincide con el filtro."
+  },
+  "selection": {
+    "archive": "Archivar",
+    "confirm": "¿Archivar?",
+    "exit": "Salir de la selección (Esc)",
+    "confirmA11y": "Pulsa otra vez para archivar",
+    "failed": "{{count}} sin archivar. {{title}}: {{error}}"
   }
 }

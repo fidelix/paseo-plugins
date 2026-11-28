@@ -164,7 +164,7 @@ export const displaySettings = defineSyncedSettings({
     showAgents: z.boolean().default(true),
     /** The search field in the view header. Hidden, it leaves only the header buttons and matches nothing. */
     showSearch: z.boolean().default(true),
-    /** The Needs you section above Pinned: agents waiting on a reply, an approval, or after a failure. */
+    /** The Needs you section above Pinned: agents blocked on a question, plan, or permission prompt, or after a failure. */
     showNeedsYou: z.boolean().default(true),
     updatedAt: syncStamp,
   }),

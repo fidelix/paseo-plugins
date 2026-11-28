@@ -36,7 +36,7 @@ The same project on several hosts shares one heading, one group, and one order, 
 - Drag a workspace onto the middle of another to nest it there, or onto the edge between two rows to move it. Between rows, drag sideways to pick the nesting level; the line shows where it lands. Moving a workspace turns on **Manual order**. Nesting you set by hand overrides the automatic nesting.
 - Nested rows show line 1 only. Turn on **Full details on nested rows** to give them the same lines as top-level rows.
 - The list is a tree: the arrow left of a workspace shows its agents, and the arrow left of an agent shows the sub-agents it started. A sub-agent running in another workspace is listed in both places, under its parent agent (with the workspace it runs in) and in its own workspace. Press an agent to open it. Turn it off with **Show agents under workspaces**.
-- A Needs you section above Pinned lists agents on any connected host that wait on you: a permission prompt, a failed turn, or a last message that asks a question, hands you a step, or offers to do more. Press an entry to open the agent, or dismiss it until the agent says something new. Agents idle for more than 14 days and sub-agents (unless blocked on a permission) are left out. Turn it off with **Show Needs you** in Display preferences.
+- A Needs you section above Pinned lists agents on any connected host that are blocked on you, as Paseo reports it: a question asked through the provider's ask tool, a plan waiting for approval, another permission prompt, or a failed turn. Nothing is guessed from what agents write. Press an entry to open the agent, or dismiss it until the agent asks something new or fails again. Failures older than 14 days and sub-agent failures are left out. Turn it off with **Show Needs you** in Display preferences.
 - Group by project, status, or label, with a Pinned section in every mode.
 - Rows show status, branch, project, pull request number and state, checks, diff stats, running services with ports, labels, and last activity. Each field can go on line 2 or 3, or be hidden.
 - Other plugins' workspace row badges show at the end of line 2, as in Paseo's own sidebar. This needs a Paseo app that lets sidebar views draw them; on older apps the **Plugin badges** option is not shown.
@@ -55,7 +55,7 @@ The same project on several hosts shares one heading, one group, and one order, 
 
 ## What is stored where
 
-Groups, project order, heading colors and icons, display preferences, manual workspace and Pinned order, workspace nesting set by dragging, and Needs you dismissals are saved on each device and mirrored to the host that owns the view, so your devices share them. Filters and collapsed state stay on the device. To fill Needs you, the plugin reads the last part of each candidate agent's timeline from its host. It contacts no service outside Paseo.
+Groups, project order, heading colors and icons, display preferences, manual workspace and Pinned order, workspace nesting set by dragging, and Needs you dismissals are saved on each device and mirrored to the host that owns the view, so your devices share them. Filters and collapsed state stay on the device. To fill Needs you, the plugin fetches each blocked agent's pending request or last error from its host. It contacts no service outside Paseo.
 
 ## Development
 

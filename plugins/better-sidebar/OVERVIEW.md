@@ -22,10 +22,10 @@ It is built for setups with more than one host: your layout stays the same when 
 
 ## Needs you
 
-- A section above Pinned lists agents on any connected host that wait on you: a permission prompt, a failed turn, or a last message that asks a question, hands you a step, or offers to do more.
-- Each entry shows what kind of input is needed, the agent title, and the part of the message that asks. Press it to open the agent.
-- Dismiss an entry to hide it until the agent says something new. Dismissals are shared across your devices.
-- Agents idle for more than 14 days are left out. Turn the section off in Display preferences.
+- A section above Pinned lists agents on any connected host that are blocked on you, as Paseo reports it: a question asked through the provider's ask tool, a plan waiting for approval, another permission prompt, or a failed turn. Nothing is guessed from what agents write.
+- Each entry shows the kind, the agent title, and the question, the plan's first line, the command or file a tool wants, or the error. Press it to open the agent.
+- Dismiss an entry to hide it until the agent asks something new or fails again. Dismissals are shared across your devices.
+- Failures older than 14 days, and sub-agent failures, are left out. Turn the section off in Display preferences.
 
 ## Workspace rows
 
@@ -53,4 +53,4 @@ It is built for setups with more than one host: your layout stays the same when 
 - Filters and collapsed state are saved on each device.
 - Contacts no service outside Paseo. Pull request links open in your browser.
 
-Based on Sidebar+ by finly (MIT). Needs you text rules adapted from Needs you by Chris Jayden (MIT).
+Based on Sidebar+ by finly (MIT). Needs you section inspired by Needs you by Chris Jayden (MIT).

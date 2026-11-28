@@ -15,7 +15,8 @@ import { usePullRequestFieldValues } from "./pull-request-fields";
 import { useServiceFieldValues } from "./service-fields";
 import { STATUS_SLOT_SIZE, StatusIndicator } from "./status-indicator";
 import { lastActivityText, selectSnapshotFields, snapshotFieldText, useMinuteNow } from "./snapshot-fields";
-import { CAN_SHOW_INFO_CARD } from "./web";
+import { Checkbox } from "./selection";
+import { CAN_SHOW_INFO_CARD, pressModifiers } from "./web";
 
 type Navigation = PluginSidebarViewProps["navigation"];
 
@@ -372,6 +373,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   disclosure,
   simple = false,
   projectInHeading = false,
+  selected,
+  onSelectPress,
 }: {
   reference: WorkspaceRef;
   active: boolean;
@@ -401,6 +404,10 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   simple?: boolean;
   /** A project heading above the row names its project. */
   projectInHeading?: boolean;
+  /** In select mode: whether the row is selected. Undefined outside select mode. */
+  selected?: boolean;
+  /** Gets each press first; returns true when it selected the row instead of opening it. */
+  onSelectPress?(reference: WorkspaceRef, event: unknown): boolean;
 }) {
   const t = useT();
   const hover = useHoverState();
@@ -465,15 +472,24 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   // While the host archives the workspace: spinner for the dot, "Archiving…" for the last activity, dimmed and inert.
   const archiving = workspace.archiving;
   const paddingLeft = workspaceRowPadding({ indent, pinned, depth }, metrics);
-  const showHoverActions = HAS_HOVER && hovered && !archiving;
+  const selecting = selected !== undefined;
+  const showHoverActions = HAS_HOVER && hovered && !archiving && !selecting;
   return (
     <Pressable
       ref={rowRef}
-      accessibilityRole="button"
-      accessibilityLabel={t(archiving ? "a11y.archivingWorkspace" : "a11y.openWorkspace", { name: workspace.label })}
-      accessibilityState={{ disabled: archiving, busy: archiving }}
+      accessibilityRole={selecting ? "checkbox" : "button"}
+      accessibilityLabel={selecting ? workspace.label : t(archiving ? "a11y.archivingWorkspace" : "a11y.openWorkspace", { name: workspace.label })}
+      accessibilityState={{ disabled: archiving, busy: archiving, checked: selecting ? selected : undefined }}
       disabled={archiving}
-      onPress={() => navigation.openWorkspace(reference)}
+      onPressIn={(event) => {
+        const { shift, mod } = pressModifiers(event);
+        // Keeps Shift+click from selecting text across the list.
+        if (shift || mod) (event as { preventDefault?(): void }).preventDefault?.();
+      }}
+      onPress={(event) => {
+        if (onSelectPress?.(reference, event)) return;
+        navigation.openWorkspace(reference);
+      }}
       onHoverIn={hover.enter}
       onHoverOut={hover.leave}
       {...pressProps}
@@ -485,11 +501,11 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         justifyContent: "center",
         gap: metrics.lineGap,
         overflow: "hidden",
-        backgroundColor: active ? theme.colors.surface2 : hovered ? rowHoverColor(theme) : "transparent",
+        backgroundColor: (selecting ? selected : active) ? theme.colors.surface2 : hovered ? rowHoverColor(theme) : "transparent",
         opacity: archiving ? 0.6 : 1,
       }}
     >
-      {CAN_SHOW_INFO_CARD && hovered && !archiving ? (
+      {CAN_SHOW_INFO_CARD && hovered && !archiving && !selecting ? (
         <WorkspaceHoverCard reference={reference} anchor={rowRef} shows={shows} settings={settings} theme={theme} />
       ) : null}
       {disclosure ? (
@@ -508,6 +524,10 @@ export const WorkspaceRow = memo(function WorkspaceRow({
           <View style={{ width: STATUS_SLOT_SIZE, height: metrics.primaryLineHeight, alignItems: "center", justifyContent: "center" }}>
             {/* The smallest native spinner is 20pt; scale it to the status slot. */}
             <ActivityIndicator size="small" color={theme.colors.foregroundMuted} style={{ transform: [{ scale: 0.6 }] }} />
+          </View>
+        ) : selecting ? (
+          <View style={{ width: STATUS_SLOT_SIZE, height: metrics.primaryLineHeight, alignItems: "center", justifyContent: "center" }}>
+            <Checkbox checked={selected} theme={theme} />
           </View>
         ) : (
           <StatusIndicator indicator={workspace.indicator} kind={workspace.kind} theme={theme} height={metrics.primaryLineHeight} />

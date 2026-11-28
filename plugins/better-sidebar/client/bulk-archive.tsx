@@ -3,10 +3,12 @@ import { type WorkspaceRef, usePaseo, useWorkspace, useWorkspaces } from "@getpa
 import { FlatList, Icon, Modal, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import { archiveMany } from "./archive-many";
 import { Button } from "./group-editor";
 import { type MessageKey, useT } from "./i18n";
 import type { ProjectTarget } from "./move-project";
 import { selectPullRequestFields } from "./pull-request-fields";
+import { Checkbox } from "./selection";
 import { useMinuteNow } from "./snapshot-fields";
 import { StatusIndicator } from "./status-indicator";
 import { BackButton } from "./workspace-actions";
@@ -14,8 +16,6 @@ import { descriptorKey, useDescriptorLookup } from "./workspace-descriptors";
 
 type Snapshot = PluginWorkspaceSnapshot;
 
-/** Workspaces archived at the same time. */
-const CONCURRENCY = 3;
 const IDLE_MS = 7 * 24 * 60 * 60 * 1000;
 const ROW_LINE_HEIGHT = 18;
 /** Height of the list body; the header and footer stay fixed around it. */
@@ -52,10 +52,6 @@ function isIdle(workspace: Snapshot, now: number): boolean {
   return !Number.isNaN(time) && now - time > IDLE_MS;
 }
 
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 type ListItem =
   | { type: "header"; id: string; title: string; keys: readonly string[] }
   | { type: "row"; id: string; ref: WorkspaceRef; reasons: readonly Reason[] };
@@ -80,16 +76,6 @@ const sameRow = (left: RowData | null, right: RowData | null) =>
     left.branch === right.branch &&
     left.indicator === right.indicator &&
     left.kind === right.kind);
-
-function Checkbox({ checked, mixed = false, theme }: { checked: boolean; mixed?: boolean; theme: PluginTheme }) {
-  return (
-    <Icon
-      name={checked ? "SquareCheck" : mixed ? "SquareMinus" : "Square"}
-      color={checked || mixed ? theme.colors.foreground : theme.colors.foregroundMuted}
-      size={14}
-    />
-  );
-}
 
 const WorkspaceChoice = memo(function WorkspaceChoice({
   reference,
@@ -354,27 +340,13 @@ function BulkArchiveBody({
     if (targets.length === 0) return;
     cancelRef.current = false;
     const total = targets.length;
-    let next = 0;
-    let finished = 0;
-    let archived = 0;
-    const failures: { title: string; error: string }[] = [];
     setRun({ phase: "running", total, finished: 0, cancelling: false });
-    const worker = async () => {
-      while (!cancelRef.current && next < targets.length) {
-        const target = targets[next++]!;
-        try {
-          const result = await paseo.workspaces.ref(target.ref).archive();
-          if (result.error) failures.push({ title: target.title, error: result.error });
-          else archived += 1;
-        } catch (failure) {
-          failures.push({ title: target.title, error: errorText(failure) });
-        }
-        finished += 1;
-        setRun((current) => (current?.phase === "running" ? { ...current, finished } : current));
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, total) }, worker));
-    const cancelled = total - finished;
+    const { archived, cancelled, failures } = await archiveMany(
+      paseo,
+      targets,
+      (finished) => setRun((current) => (current?.phase === "running" ? { ...current, finished } : current)),
+      () => cancelRef.current,
+    );
     if (failures.length === 0 && cancelled === 0) {
       toast.show(t("bulkArchive.archivedToast", { count: archived }), { variant: "success" });
       onClose();

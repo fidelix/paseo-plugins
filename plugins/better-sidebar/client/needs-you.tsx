@@ -16,9 +16,10 @@ import {
   type NeedKind,
   addDismissal,
   dismissalSettings,
-  excerpt,
   fingerprint,
-  ruleVerdict,
+  firstLine,
+  needKindOf,
+  requestDetail,
 } from "../shared/needs-you";
 import { CountColumn } from "./count-chip";
 import { HeadingChevron } from "./heading-chevron";
@@ -32,44 +33,25 @@ interface Need {
   readonly print: string;
 }
 
-/** Enough timeline to reach back past a long run of tool calls to the last thing said. */
-const TAIL_ITEMS = 60;
 const READS_AT_ONCE = 4;
 const MAX_CACHED = 500;
-/** Older agents are left out, which bounds the timeline reads on hosts with long histories. */
-const WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+/** A failure older than this no longer waits on anyone. */
+const FAILURE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+
+function failed(agent: Pick<PluginAgentSnapshot, "status" | "attentionReason">): boolean {
+  return agent.status === "error" || agent.attentionReason === "error";
+}
 
 /**
- * Agents that may be waiting on the person. A permission prompt blocks an agent whoever started it;
- * otherwise only top-level agents count, since a sub-agent's questions go to the agent that started it.
- * Agents come back closed after a daemon restart, and a question asked before it is still open.
+ * Agents blocked on the person, from what Paseo reports and nothing read into their messages: a pending
+ * permission prompt (questions from the provider's ask tool and plans arrive as one) blocks an agent whoever
+ * started it; a failed turn counts on top-level agents, since a sub-agent's failure goes to its parent.
  */
 function isCandidate(agent: PluginAgentSnapshot): boolean {
   if (agent.background) return false;
   if (agent.attentionReason === "permission") return true;
-  if (agent.parentAgent !== null) return false;
-  if (agent.status !== "idle" && agent.status !== "closed" && agent.status !== "error") return false;
-  return Date.now() - Date.parse(agent.updatedAt) < WINDOW_MS;
-}
-
-type TimelineEntries = Awaited<ReturnType<ReturnType<PluginPaseoApi["agents"]["ref"]>["timeline"]["refetch"]>>["entries"];
-
-/** The agent's last message, unless the person has spoken since. */
-function lastAgentMessage(entries: TimelineEntries): string | null {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const { item } = entries[i];
-    if (item.type === "user_message") return null;
-    if (item.type === "assistant_message" && item.text.trim()) return item.text;
-  }
-  return null;
-}
-
-function lastError(entries: TimelineEntries): string | null {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const { item } = entries[i];
-    if (item.type === "error" && item.message.trim()) return item.message;
-  }
-  return null;
+  if (agent.parentAgent !== null || !failed(agent)) return false;
+  return Date.now() - Date.parse(agent.updatedAt) < FAILURE_WINDOW_MS;
 }
 
 interface AgentState {
@@ -81,24 +63,18 @@ interface AgentState {
 
 async function probe(paseo: PluginPaseoApi, reference: AgentRef, state: AgentState): Promise<Need | null> {
   const handle = paseo.agents.ref(reference);
-  const page = await handle.timeline.refetch({ direction: "tail", limit: TAIL_ITEMS, projection: "projected" });
+  await handle.refresh();
   const request = handle.pendingPermissions?.[0];
   if (request || state.attentionReason === "permission") {
-    // A tool's name says little: "Bash" only means something with the command it wants to run.
-    const target = request?.input?.command ?? request?.input?.file_path;
-    const detail = typeof target === "string" && target ? target : (request?.title ?? request?.description ?? request?.name ?? null);
-    return { kind: "permission", detail, print: `permission:${request?.id ?? state.updatedAt}` };
+    return {
+      kind: needKindOf(request?.kind),
+      detail: request ? requestDetail(request) : null,
+      print: `permission:${request?.id ?? state.updatedAt}`,
+    };
   }
-  if (state.subAgent) return null;
-  if (state.status === "error" || state.attentionReason === "error") {
-    const error = handle.lastError ?? lastError(page.entries);
-    return { kind: "failed", detail: error, print: `failed:${error ? fingerprint(error) : state.updatedAt}` };
-  }
-  const message = lastAgentMessage(page.entries);
-  if (!message) return null;
-  const verdict = ruleVerdict(message);
-  if (verdict === "none") return null;
-  return { kind: verdict, detail: excerpt(message), print: fingerprint(message) };
+  if (state.subAgent || !failed(state)) return null;
+  const error = handle.lastError?.trim() || null;
+  return { kind: "failed", detail: error ? firstLine(error) : null, print: `failed:${error ? fingerprint(error) : state.updatedAt}` };
 }
 
 /** One probe per agent state, shared by every mounted view; a failed read is retried on the next change. */
@@ -135,17 +111,15 @@ function probeOnce(paseo: PluginPaseoApi, reference: AgentRef, state: AgentState
 }
 
 const KIND_LABELS: Record<NeedKind, MessageKey> = {
-  permission: "needsYou.kind.permission",
   question: "needsYou.kind.question",
-  action: "needsYou.kind.action",
-  offer: "needsYou.kind.offer",
+  plan: "needsYou.kind.plan",
+  permission: "needsYou.kind.permission",
   failed: "needsYou.kind.failed",
 };
 
 function kindColor(kind: NeedKind, theme: PluginTheme): string {
-  if (kind === "permission") return theme.colors.statusWarning;
   if (kind === "failed") return theme.colors.statusDanger;
-  if (kind === "offer") return theme.colors.foregroundMuted;
+  if (kind === "permission") return theme.colors.statusWarning;
   return theme.colors.accent;
 }
 
@@ -282,8 +256,8 @@ function useDismissals() {
 }
 
 /**
- * Agents on every connected host that wait on the person: a permission prompt, a failed turn, or a last
- * message that asks something. The heading shows only while something is listed.
+ * Agents on every connected host that wait on the person: a question, a plan or a permission prompt
+ * pending, or a failed turn. The heading shows only while something is listed.
  */
 export function NeedsYouSection({
   activeAgentKey,

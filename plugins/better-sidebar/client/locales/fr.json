@@ -284,5 +284,12 @@
     "close": "Fermer",
     "empty": "Aucun espace de travail à archiver dans ce projet.",
     "noMatches": "Aucun espace de travail ne correspond au filtre."
+  },
+  "selection": {
+    "archive": "Archiver",
+    "confirm": "Archiver ?",
+    "exit": "Quitter la sélection (Échap)",
+    "confirmA11y": "Appuyez à nouveau pour archiver",
+    "failed": "{{count}} non archivé(s). {{title}} : {{error}}"
   }
 }

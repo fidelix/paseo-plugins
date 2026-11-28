@@ -159,10 +159,9 @@
     "open": "Open {{name}}",
     "dismiss": "Dismiss {{name}}",
     "kind": {
-      "permission": "Approval",
       "question": "Question",
-      "action": "Your turn",
-      "offer": "Offer",
+      "plan": "Plan",
+      "permission": "Approval",
       "failed": "Failed"
     }
   },
@@ -346,5 +345,12 @@
     "close": "Close",
     "empty": "No workspaces to archive in this project.",
     "noMatches": "No workspaces match the filter."
+  },
+  "selection": {
+    "archive": "Archive",
+    "confirm": "Archive?",
+    "exit": "Exit selection (Esc)",
+    "confirmA11y": "Press again to archive",
+    "failed": "{{count}} not archived. {{title}}: {{error}}"
   }
 }

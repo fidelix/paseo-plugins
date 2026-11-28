@@ -284,5 +284,12 @@
     "close": "关闭",
     "empty": "此项目中没有可归档的工作区。",
     "noMatches": "没有符合筛选条件的工作区。"
+  },
+  "selection": {
+    "archive": "归档",
+    "confirm": "归档？",
+    "exit": "退出选择 (Esc)",
+    "confirmA11y": "再按一次以归档",
+    "failed": "{{count}} 个未归档。{{title}}：{{error}}"
   }
 }

@@ -57,6 +57,7 @@ import { useWorkspaceOrder } from "./workspace-order";
 import { UrgentDot, mostUrgent, useWorkspaceIndicators } from "./urgent-status";
 import { indicatorColor } from "./status-indicator";
 import { type FilterOptions, SlidersIcon, ViewOptionsModal } from "./view-options";
+import { SelectionBar, useWorkspaceSelection } from "./selection";
 import { TOOLBAR_CLEARANCE, type ToolbarAction, ViewToolbar } from "./view-toolbar";
 import { WorkspaceActionsModal } from "./workspace-actions";
 import { useProjectIdentities, WorkspaceDescriptorFeed } from "./workspace-descriptors";
@@ -954,6 +955,27 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
     }
   }
   const activeKey = active.workspace?.key ?? null;
+  const activeKeyRef = useRef(activeKey);
+  activeKeyRef.current = activeKey;
+  const allKeys = useMemo(
+    () => new Set([...unfiltered.flatMap((group) => group.items.map((item) => item.key)), ...unfilteredPinned.map((item) => item.key)]),
+    [unfiltered, unfilteredPinned],
+  );
+  const selection = useWorkspaceSelection(allKeys);
+  /** Workspace rows in the order they show, refilled each render; pinned rows render later but show first. */
+  const rowOrder = useRef<{ pinned: string[]; rest: string[] }>({ pinned: [], rest: [] });
+  rowOrder.current = { pinned: [], rest: [] };
+  const selectPress = selection.press;
+  const onSelectPress = useCallback(
+    (reference: WorkspaceRef, event: unknown) => {
+      const { pinned: top, rest } = rowOrder.current;
+      const shown = new Set(top);
+      const order = [...top, ...rest.filter((key) => !shown.has(key))];
+      return selectPress(reference.key, event, order, activeKeyRef.current);
+    },
+    [selectPress],
+  );
+  const selectedOf = (key: string) => (selection.active ? selection.keys.has(key) : undefined);
   /**
    * Where a workspace's row renders (the first label section in label grouping); null when it is not listed.
    * Used for the open workspace and for the latest one.
@@ -1069,7 +1091,8 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
     },
   ];
   /** Wraps a tracked workspace row so its position can be measured for a jump. */
-  const trackRow = (node: ReactNode, key: string, tracked: { active: boolean; latest: boolean }) => {
+  const trackRow = (node: ReactNode, key: string, tracked: { active: boolean; latest: boolean }, pinnedRow = false) => {
+    (pinnedRow ? rowOrder.current.pinned : rowOrder.current.rest).push(key);
     if (!tracked.active && !tracked.latest) return node;
     let content: ReactNode = node;
     if (tracked.latest)
@@ -1169,6 +1192,8 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
                     projectInHeading
                     pressProps={pressProps}
                     onMenu={setMenuFor}
+                    selected={selectedOf(rowRef.key)}
+                    onSelectPress={onSelectPress}
                   />,
                   rowRef.key,
                   {
@@ -1450,12 +1475,15 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
                                   indent={HEADING_INSET + nestIndent}
                                   pressProps={pressProps}
                                   onMenu={setMenuFor}
+                                  selected={selectedOf(reference.key)}
+                                  onSelectPress={onSelectPress}
                                 />,
                                 reference.key,
                                 {
                                   active: activeSpot?.kind === "pinned" && reference.key === activeKey,
                                   latest: latestSpot?.kind === "pinned" && reference.key === latestKey,
                                 },
+                                true,
                               )}
                             </DragHandle>
                           </DragBlock>
@@ -1496,6 +1524,8 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
                             settings={settings}
                             {...hostBadge(reference)}
                             onMenu={setMenuFor}
+                            selected={selectedOf(reference.key)}
+                            onSelectPress={onSelectPress}
                           />,
                           reference.key,
                           {
@@ -1548,7 +1578,11 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
               }}
             />
           </ScrollView>
-          {drag.dragging === null ? <ViewToolbar actions={toolbarActions} theme={theme} rightInset={scrollbarGutter} /> : null}
+          {selection.active ? (
+            <SelectionBar keys={selection.keys} onExit={selection.exit} theme={theme} rightInset={scrollbarGutter} />
+          ) : drag.dragging === null ? (
+            <ViewToolbar actions={toolbarActions} theme={theme} rightInset={scrollbarGutter} />
+          ) : null}
         </View>
         <GroupEditorModal
           open={editing !== undefined}
