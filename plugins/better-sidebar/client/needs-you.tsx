@@ -314,8 +314,9 @@ export function NeedsYouSection({
             paddingBottom: 4,
           }}
         >
-          <HeadingChevron collapsed={collapsed} visible={headingHovered} theme={theme} size={metrics.primaryFontSize} />
-          <Icon name="Inbox" color={theme.colors.statusWarning} size={metrics.primaryFontSize} />
+          <HeadingChevron collapsed={collapsed} visible={headingHovered} theme={theme} size={metrics.primaryFontSize}>
+            <Icon name="Inbox" color={theme.colors.statusWarning} size={metrics.primaryFontSize} />
+          </HeadingChevron>
           <Text
             numberOfLines={1}
             style={{

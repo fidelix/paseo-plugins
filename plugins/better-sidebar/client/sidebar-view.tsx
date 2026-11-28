@@ -42,6 +42,7 @@ import {
 } from "./group-editor";
 import { type MessageKey, useT } from "./i18n";
 import { HeadingChevron } from "./heading-chevron";
+import { paseoHostColor, usePaseoHostAppearance } from "./host-appearance";
 import { HostTag } from "./host-tag";
 import { useGroups } from "./groups";
 import { GroupMenuModal } from "./group-menu";
@@ -293,8 +294,9 @@ function ProjectHeader({
         paddingBottom: 4,
       }}
     >
-      <HeadingChevron collapsed={collapsed} visible={hovered || buttonHovered} theme={theme} size={fontSize} />
-      <HeadingMark appearance={appearance} theme={theme} fontSize={fontSize} />
+      <HeadingChevron collapsed={collapsed} visible={hovered || buttonHovered} theme={theme} size={fontSize}>
+        <HeadingMark appearance={appearance} theme={theme} fontSize={fontSize} />
+      </HeadingChevron>
       <Text
         numberOfLines={1}
         style={{
@@ -491,8 +493,9 @@ function PinnedHeader({
         paddingBottom: 4,
       }}
     >
-      <HeadingChevron collapsed={collapsed} visible={hovered || buttonHovered} theme={theme} size={fontSize} />
-      <HeadingMark appearance={appearance} theme={theme} fontSize={fontSize} />
+      <HeadingChevron collapsed={collapsed} visible={hovered || buttonHovered} theme={theme} size={fontSize}>
+        <HeadingMark appearance={appearance} theme={theme} fontSize={fontSize} />
+      </HeadingChevron>
       <Text
         numberOfLines={1}
         style={{
@@ -562,14 +565,15 @@ function SectionHeader({
         paddingBottom: 4,
       }}
     >
-      <HeadingChevron collapsed={collapsed} visible={hovered} theme={theme} size={fontSize} />
-      {indicator ? (
-        <View style={{ width: fontSize, alignItems: "center" }}>
-          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: indicatorColor(theme, indicator) }} />
-        </View>
-      ) : (
-        <Icon name="Tag" color={theme.colors.foregroundMuted} size={fontSize} />
-      )}
+      <HeadingChevron collapsed={collapsed} visible={hovered} theme={theme} size={fontSize}>
+        {indicator ? (
+          <View style={{ width: fontSize, alignItems: "center" }}>
+            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: indicatorColor(theme, indicator) }} />
+          </View>
+        ) : (
+          <Icon name="Tag" color={theme.colors.foregroundMuted} size={fontSize} />
+        )}
+      </HeadingChevron>
       <Text
         numberOfLines={1}
         style={{ flex: 1, minWidth: 0, color: theme.colors.foregroundMuted, fontSize, lineHeight, fontWeight: "400" }}
@@ -1228,9 +1232,21 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
     [projectAppearance, aliasesByIdentity],
   );
   const metrics = useMemo(() => densityMetrics(settings), [settings]);
+  const paseoHosts = usePaseoHostAppearance();
   const hostLabel = (hostId: string) => hostLabels.get(hostId) ?? hostId;
   const hostBadge = (reference: WorkspaceRef) => {
     if (!multiHost) return {};
+    const paseo = paseoHosts?.get(reference.hostId);
+    if (paseo) {
+      if (paseo.display === "hidden") return {};
+      return {
+        hostTag: hostLabel(reference.hostId),
+        hostColor: paseoHostColor(paseo, theme),
+        hostFill: false,
+        hostIcon: paseo.icon,
+        hostShowLabel: paseo.display === "name",
+      };
+    }
     const color = settings.hostColors[reference.hostId] ?? "accent";
     return {
       hostTag: hostLabel(reference.hostId),
@@ -1589,8 +1605,6 @@ export function BetterSidebarView({ active, navigation, theme }: PluginSidebarVi
                                   settings={settings}
                                   pinned
                                   {...hostBadge(reference)}
-                                  // Lines up with the chevrons of projects nested under a group.
-                                  indent={HEADING_INSET + nestIndent}
                                   pressProps={pressProps}
                                   onMenu={setMenuFor}
                                   selected={selectedOf(reference.key)}

@@ -620,12 +620,13 @@ export function GroupHeader({
         paddingBottom: 4,
       }}
     >
-      <HeadingChevron collapsed={collapsed} visible={hovered || buttonHovered} theme={theme} size={fontSize} />
-      {group.icon ? (
-        <GroupIconView icon={group.icon} color={color} size={fontSize + 1} />
-      ) : group.color ? (
-        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />
-      ) : null}
+      <HeadingChevron collapsed={collapsed} visible={hovered || buttonHovered} theme={theme} size={fontSize}>
+        {group.icon ? (
+          <GroupIconView icon={group.icon} color={color} size={fontSize + 1} />
+        ) : group.color ? (
+          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />
+        ) : null}
+      </HeadingChevron>
       <Text
         numberOfLines={1}
         style={{

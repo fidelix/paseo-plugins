@@ -2,7 +2,8 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, Pressable, View } from "react-native";
-import { useNativeTooltip, usePointerNear } from "./web";
+import { HoverTooltip } from "./tooltip";
+import { usePointerNear } from "./web";
 
 export interface ToolbarAction {
   readonly id: string;
@@ -21,13 +22,10 @@ const NEAR_RADIUS = 72;
 const RESTING_OPACITY = 0.06;
 
 function ToolbarButton({ action, theme }: { action: ToolbarAction; theme: PluginTheme }) {
-  const ref = useRef<View>(null);
   const [hovered, setHovered] = useState(false);
-  useNativeTooltip(ref, action.label);
   const color = hovered || action.active ? theme.colors.foreground : theme.colors.foregroundMuted;
   return (
     <Pressable
-      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={action.label}
       accessibilityState={action.active === undefined ? undefined : { selected: action.active }}
@@ -44,6 +42,7 @@ function ToolbarButton({ action, theme }: { action: ToolbarAction; theme: Plugin
       })}
     >
       {typeof action.icon === "string" ? <Icon name={action.icon} color={color} size={14} /> : action.icon(color)}
+      {hovered ? <HoverTooltip label={action.label} offset={BUTTON_SIZE + 10} theme={theme} /> : null}
     </Pressable>
   );
 }

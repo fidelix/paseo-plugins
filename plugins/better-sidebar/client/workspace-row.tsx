@@ -4,7 +4,7 @@ import { usePaseo, useWorkspace } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { Fragment, memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Platform, Pressable, Text, View } from "react-native";
-import { type DensityMetrics, type DisplaySettings, LIST_INSET, ROW_FIELDS, type RowField, densityMetrics, fieldsOnLine } from "../shared/display-settings";
+import { type DensityMetrics, type DisplaySettings, ROW_FIELDS, type RowField, densityMetrics, fieldsOnLine } from "../shared/display-settings";
 import { HostTag } from "./host-tag";
 import { type RowShows, WorkspaceHoverCard } from "./hover-card";
 import { rowHoverColor, useHoverState } from "./hover";
@@ -150,12 +150,13 @@ export function workspaceRowPadding(
   options: { indent?: number; pinned?: boolean; depth?: number },
   metrics: DensityMetrics,
 ): number {
-  return (options.indent ?? (options.pinned ? LIST_INSET + 4 : metrics.rowIndent)) + (options.depth ?? 0) * TREE_STEP;
+  return (options.indent ?? metrics.rowIndent) + (options.depth ?? 0) * TREE_STEP;
 }
 
 /**
- * A chevron in the gutter just left of the status slot (`left` is the row's left padding). As in Paseo's
- * sidebar, it shows only while the row (`rowHovered`) or the chevron itself is hovered; touch always shows it.
+ * A row's expand chevron (`left` is the row's left padding). With a pointer it takes the status slot while
+ * the row is hovered, as Paseo's project chevron takes the project icon, and the row hides its status dot
+ * meanwhile; touch keeps it in the gutter left of the slot, always shown.
  */
 export function DisclosureButton({
   disclosure,
@@ -164,6 +165,7 @@ export function DisclosureButton({
   top,
   height,
   rowHovered,
+  hover,
   theme,
 }: {
   disclosure: Disclosure;
@@ -172,6 +174,8 @@ export function DisclosureButton({
   top: number;
   height: number;
   rowHovered: boolean;
+  /** The row's shared hover, kept on while the pointer is over the chevron. */
+  hover?: HoverReport;
   theme: PluginTheme;
 }) {
   const t = useT();
@@ -184,14 +188,20 @@ export function DisclosureButton({
       accessibilityLabel={t(disclosure.expanded ? disclosure.labels.collapse : disclosure.labels.expand, { name })}
       accessibilityState={{ expanded: disclosure.expanded }}
       onPress={disclosure.onToggle}
-      onHoverIn={() => setHovered(true)}
-      onHoverOut={() => setHovered(false)}
+      onHoverIn={() => {
+        setHovered(true);
+        hover?.enter();
+      }}
+      onHoverOut={() => {
+        setHovered(false);
+        hover?.leave();
+      }}
       hitSlop={4}
       style={({ pressed }) => ({
         position: "absolute",
-        left: left - DISCLOSURE_WIDTH - 2,
+        left: HAS_HOVER ? left : Math.max(0, left - DISCLOSURE_WIDTH - 2),
         top,
-        width: DISCLOSURE_WIDTH,
+        width: HAS_HOVER ? STATUS_SLOT_SIZE : DISCLOSURE_WIDTH,
         height,
         alignItems: "center",
         justifyContent: "center",
@@ -366,6 +376,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   hostTag = null,
   hostColor,
   hostFill = false,
+  hostIcon,
+  hostShowLabel,
   indent,
   depth = 0,
   pressProps,
@@ -390,6 +402,9 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   /** Host badge text and faded fill color. */
   hostColor?: string;
   hostFill?: boolean;
+  /** Paseo's host icon (Lucide name) and whether its badge shows the name. */
+  hostIcon?: string;
+  hostShowLabel?: boolean;
   /** Left padding; defaults to the indentation setting, or the row padding when pinned. */
   indent?: number;
   /** Levels below the workspace whose agent started it; each level lines the status dot up under the parent's title. */
@@ -452,13 +467,15 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         name={hostTag}
         color={hostColor ?? theme.colors.foregroundMuted}
         fill={hostFill}
+        icon={hostIcon}
+        showLabel={hostShowLabel}
         fontSize={metrics.secondaryFontSize + 1}
         lineHeight={metrics.secondaryLineHeight}
         maxWidth={120}
       />
     ) : null;
     return { ...text, host, diffStats, ...labels, ...pullRequest, ...services, ...fieldValues };
-  }, [snapshot, now, additions, deletions, hostTag, hostColor, hostFill, theme, metrics, labels, pullRequest, services, fieldValues]);
+  }, [snapshot, now, additions, deletions, hostTag, hostColor, hostFill, hostIcon, hostShowLabel, theme, metrics, labels, pullRequest, services, fieldValues]);
   const lastActivity = settings.showLastActivity && snapshot ? lastActivityText(snapshot, now, t) : null;
   const line2 = simple ? [] : pinned ? pinnedLine2(settings) : fieldsOnLine(settings, "line2");
   const line3 = simple ? [] : fieldsOnLine(settings, "line3");
@@ -508,7 +525,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       {CAN_SHOW_INFO_CARD && hovered && !archiving && !selecting ? (
         <WorkspaceHoverCard reference={reference} anchor={rowRef} shows={shows} settings={settings} theme={theme} />
       ) : null}
-      {disclosure ? (
+      {disclosure && !selecting ? (
         <DisclosureButton
           disclosure={disclosure}
           name={workspace.label}
@@ -516,6 +533,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
           top={metrics.rowPaddingVertical}
           height={metrics.primaryLineHeight}
           rowHovered={hovered}
+          hover={hover}
           theme={theme}
         />
       ) : null}
@@ -530,7 +548,9 @@ export const WorkspaceRow = memo(function WorkspaceRow({
             <Checkbox checked={selected} theme={theme} />
           </View>
         ) : (
-          <StatusIndicator indicator={workspace.indicator} kind={workspace.kind} theme={theme} height={metrics.primaryLineHeight} />
+          <View style={{ opacity: disclosure && HAS_HOVER && hovered ? 0 : 1 }}>
+            <StatusIndicator indicator={workspace.indicator} kind={workspace.kind} theme={theme} height={metrics.primaryLineHeight} />
+          </View>
         )}
         <Text
           numberOfLines={1}

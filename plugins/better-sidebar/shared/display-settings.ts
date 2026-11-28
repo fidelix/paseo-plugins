@@ -100,21 +100,22 @@ const ROW_METRICS: Record<RowHeight, Pick<DensityMetrics, "rowMinHeight" | "rowP
   comfortable: { rowMinHeight: 36, rowPaddingVertical: 10, lineGap: 4 },
 };
 
-/**
- * Left edge of the list: heading chevrons start here, under the view header's search icon
- * (header padding 8 + search border 1 + search padding 8).
- */
-export const LIST_INSET = 17;
+/** Left edge of the list: heading icons start here. */
+export const LIST_INSET = 12;
 
-/** Row indentation past a top-level heading's left padding. */
-const INDENT_METRICS: Record<Indentation, number> = { small: 4, medium: 10, large: 16 };
+/** Row indentation past a top-level heading's icon; at small, a row's status dot sits under the heading icon. */
+const INDENT_METRICS: Record<Indentation, number> = { small: 0, medium: 8, large: 16 };
+/** Width of a row's status slot, which centers under the heading icon. */
+const STATUS_SLOT = 16;
 
 export function densityMetrics(settings: DisplaySettings): DensityMetrics {
+  const text = TEXT_METRICS[settings.textSize];
+  const indent = INDENT_METRICS[settings.indentation];
   return {
-    ...TEXT_METRICS[settings.textSize],
+    ...text,
     ...ROW_METRICS[settings.rowHeight],
-    rowIndent: LIST_INSET + INDENT_METRICS[settings.indentation],
-    indentScale: INDENT_METRICS[settings.indentation] / INDENT_METRICS.large,
+    rowIndent: LIST_INSET + Math.round((text.primaryFontSize - STATUS_SLOT) / 2) + indent,
+    indentScale: (indent + 8) / (INDENT_METRICS.large + 8),
   };
 }
 

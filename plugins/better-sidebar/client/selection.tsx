@@ -5,7 +5,8 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { archiveMany } from "./archive-many";
 import { useT } from "./i18n";
-import { pressModifiers, useEscapeKey, useNativeTooltip } from "./web";
+import { HoverTooltip } from "./tooltip";
+import { pressModifiers, useEscapeKey } from "./web";
 
 interface SelectionState {
   readonly keys: ReadonlySet<string>;
@@ -92,12 +93,9 @@ function BarButton({
   theme: PluginTheme;
   children: ReactNode;
 }) {
-  const ref = useRef<View>(null);
   const [hovered, setHovered] = useState(false);
-  useNativeTooltip(ref, label);
   return (
     <Pressable
-      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled }}
@@ -119,6 +117,7 @@ function BarButton({
       })}
     >
       {children}
+      {hovered ? <HoverTooltip label={label} offset={36} theme={theme} /> : null}
     </Pressable>
   );
 }

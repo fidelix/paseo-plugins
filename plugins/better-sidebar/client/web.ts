@@ -176,6 +176,18 @@ export function usePointerNear(ref: RefObject<View | null>, radius: number): boo
   return near;
 }
 
+declare const localStorage: { getItem(key: string): string | null } | undefined;
+
+/** Web: a value the app keeps in local storage (where its AsyncStorage writes), or null. */
+export function readLocalStorage(key: string): string | null {
+  if (!IS_WEB) return null;
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
 /** Web: the React fiber react-dom keeps on a rendered DOM node, or null. */
 export function reactFiberOf(node: unknown): unknown {
   if (!IS_WEB || typeof node !== "object" || node === null) return null;

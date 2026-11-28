@@ -10,11 +10,11 @@ import {
 } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { type ComponentProps, createContext, memo, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import { type DensityMetrics, densityMetrics } from "../shared/display-settings";
 import { EMPTY_TREE, type TreeKind, setExpanded, treeSettings } from "../shared/tree";
 import { useDisplaySettings } from "./display-settings";
-import { rowHoverColor } from "./hover";
+import { rowHoverColor, useHoverState } from "./hover";
 import { useT } from "./i18n";
 import { formatRelativeTime, useMinuteNow } from "./snapshot-fields";
 import { StatusIndicator } from "./status-indicator";
@@ -214,7 +214,8 @@ const AgentRow = memo(function AgentRow({
   const t = useT();
   const tree = useContext(TreeContext);
   const now = useMinuteNow();
-  const [hovered, setHovered] = useState(false);
+  const hover = useHoverState();
+  const hovered = hover.hovered;
   const agent = useAgent(reference, (item) => ({
     title: item.title,
     status: item.status,
@@ -236,8 +237,8 @@ const AgentRow = memo(function AgentRow({
         accessibilityRole="button"
         accessibilityLabel={t("tree.openAgent", { name: title })}
         onPress={() => tree.openAgent(reference)}
-        onHoverIn={() => setHovered(true)}
-        onHoverOut={() => setHovered(false)}
+        onHoverIn={hover.enter}
+        onHoverOut={hover.leave}
         style={{
           minHeight: metrics.rowMinHeight,
           paddingVertical: metrics.rowPaddingVertical,
@@ -259,11 +260,14 @@ const AgentRow = memo(function AgentRow({
             top={metrics.rowPaddingVertical}
             height={metrics.primaryLineHeight}
             rowHovered={hovered}
+            hover={hover}
             theme={theme}
           />
         ) : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <StatusIndicator indicator={agentIndicator(agent)} kind="directory" theme={theme} height={metrics.primaryLineHeight} />
+          <View style={{ opacity: subAgents.length > 0 && Platform.OS === "web" && hovered ? 0 : 1 }}>
+            <StatusIndicator indicator={agentIndicator(agent)} kind="directory" theme={theme} height={metrics.primaryLineHeight} />
+          </View>
           <Icon name="Bot" color={theme.colors.foregroundMuted} size={metrics.secondaryFontSize + 1} />
           <Text
             numberOfLines={1}

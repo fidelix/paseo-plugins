@@ -24,6 +24,7 @@ import { CustomColorPanel, CustomColorSwatch } from "./color-picker";
 import { useDisplaySettings } from "./display-settings";
 import { hostColorValue } from "./group-editor";
 import { type MessageKey, type Translate, useT } from "./i18n";
+import { usePaseoHostAppearance } from "./host-appearance";
 import { useHasPluginRowBadges } from "./paseo-compat";
 
 const FIELD_LABELS: Record<RowField, MessageKey> = {
@@ -676,6 +677,8 @@ export function ViewOptionsModal({
   const [expandedFilter, setExpandedFilter] = useState<FilterKind | null>(null);
   const toggleExpanded = (kind: FilterKind) => setExpandedFilter((current) => (current === kind ? null : kind));
   const [hostColorsExpanded, setHostColorsExpanded] = useState(false);
+  /** Paseo's own host colors and badges apply where the app exposes them; the view's colors are the fallback. */
+  const paseoHosts = usePaseoHostAppearance();
   /** The host whose custom color panel is open. */
   const [customHost, setCustomHost] = useState<string | null>(null);
   const hasPluginBadges = useHasPluginRowBadges();
@@ -848,7 +851,7 @@ export function ViewOptionsModal({
               disabled={disabled}
               theme={theme}
             />
-            {hosts.length > 0 ? (
+            {hosts.length > 0 && !paseoHosts ? (
               <>
                 <FilterDisclosure
                   label={t("options.hostColors")}

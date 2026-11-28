@@ -9,6 +9,8 @@ export function HostTag({
   fontSize,
   lineHeight,
   maxWidth = "45%",
+  icon = "Server",
+  showLabel = true,
 }: {
   name: string;
   color: string;
@@ -16,16 +18,21 @@ export function HostTag({
   fontSize: number;
   lineHeight: number;
   maxWidth?: ViewStyle["maxWidth"];
+  /** Lucide icon name. */
+  icon?: string;
+  /** Off: the icon alone, as Paseo's "Icon" host badge. */
+  showLabel?: boolean;
 }) {
   return (
     <View
+      accessibilityLabel={name}
       style={{
         flexShrink: 1,
         maxWidth,
         flexDirection: "row",
         alignItems: "center",
         gap: 3,
-        paddingHorizontal: 5,
+        paddingHorizontal: fill ? 5 : 0,
         borderRadius: 4,
         overflow: "hidden",
       }}
@@ -44,10 +51,12 @@ export function HostTag({
           }}
         />
       ) : null}
-      <Icon name="Server" color={color} size={fontSize - 3} />
-      <Text numberOfLines={1} style={{ flexShrink: 1, color, fontSize: fontSize - 2, lineHeight }}>
-        {name}
-      </Text>
+      <Icon name={icon} color={color} size={fontSize - 3} />
+      {showLabel ? (
+        <Text numberOfLines={1} style={{ flexShrink: 1, color, fontSize: fontSize - 2, lineHeight }}>
+          {name}
+        </Text>
+      ) : null}
     </View>
   );
 }
