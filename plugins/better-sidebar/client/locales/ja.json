@@ -223,6 +223,7 @@
     "hostColors": "ホストの色",
     "showBackground": "バックグラウンドのワークスペースを表示",
     "showLastActivity": "最終アクティビティを表示",
+    "showProjectCounts": "プロジェクト見出しに件数を表示",
     "manualOrder": "手動で並べ替え",
     "sort": "並べ替え",
     "checks": "チェック",

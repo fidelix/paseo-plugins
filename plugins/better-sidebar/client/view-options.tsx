@@ -932,6 +932,13 @@ export function ViewOptionsModal({
               theme={theme}
             />
             <SwitchRow
+              label={t("options.showProjectCounts")}
+              value={settings.showProjectCounts}
+              onChange={(value) => void setOption("showProjectCounts", value)}
+              disabled={disabled}
+              theme={theme}
+            />
+            <SwitchRow
               label={t("options.collapseByDefault")}
               value={collapseByDefault}
               onChange={onCollapseByDefaultChange}

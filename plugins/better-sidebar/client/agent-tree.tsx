@@ -2,13 +2,10 @@ import type { PluginAgentSnapshot, PluginTheme, WorkspaceIndicator } from "@getp
 import {
   type AgentRef,
   type PluginSidebarViewProps,
-  type WorkspaceRef,
   useAgent,
   useAgents,
   useSettings,
-  useWorkspace,
 } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/ui";
 import { type ComponentProps, createContext, memo, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { type DensityMetrics, densityMetrics } from "../shared/display-settings";
@@ -18,7 +15,7 @@ import { rowHoverColor, useHoverState } from "./hover";
 import { useT } from "./i18n";
 import { formatRelativeTime, useMinuteNow } from "./snapshot-fields";
 import { StatusIndicator } from "./status-indicator";
-import { DisclosureButton, TREE_STEP, WorkspaceRow, workspaceRowPadding } from "./workspace-row";
+import { DisclosureButton, TITLE_DIM, TREE_STEP, WorkspaceRow, workspaceRowPadding } from "./workspace-row";
 
 interface Tree {
   /** Agents listed under a workspace: its top-level agents, and agents whose parent runs in another workspace. */
@@ -147,7 +144,6 @@ export function TreeWorkspaceRow(props: ComponentProps<typeof WorkspaceRow>) {
             <AgentRow
               key={agent.key}
               reference={agent}
-              home={key}
               paddingLeft={padding + TREE_STEP}
               ancestors={ancestors}
               theme={props.theme}
@@ -173,44 +169,18 @@ function agentIndicator(agent: {
   return "done";
 }
 
-/** Names the workspace a sub-agent runs in, when that is not the workspace it is listed under. */
-function Elsewhere({ workspace, theme, metrics }: { workspace: WorkspaceRef; theme: PluginTheme; metrics: DensityMetrics }) {
-  const t = useT();
-  const name = useWorkspace(workspace, (item) => item.title ?? item.name);
-  if (!name) return null;
-  return (
-    <View
-      accessibilityLabel={t("tree.elsewhere", { name })}
-      style={{ flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 1, minWidth: 0, maxWidth: "45%" }}
-    >
-      <Icon name="CornerDownRight" color={theme.colors.foregroundMuted} size={metrics.secondaryFontSize} />
-      <Text
-        numberOfLines={1}
-        style={{
-          flexShrink: 1,
-          color: theme.colors.foregroundMuted,
-          fontSize: metrics.secondaryFontSize,
-          lineHeight: metrics.primaryLineHeight,
-        }}
-      >
-        {name}
-      </Text>
-    </View>
-  );
-}
+/** Vertical padding of an agent row: tighter than a workspace row, which it hangs under. */
+const AGENT_ROW_PADDING = 3;
 
 /** One agent: status, title, last activity, and its sub-agents when expanded. Pressing it opens the agent. */
 const AgentRow = memo(function AgentRow({
   reference,
-  home,
   paddingLeft,
   ancestors,
   theme,
   metrics,
 }: {
   reference: AgentRef;
-  /** Key of the workspace this branch hangs from. */
-  home: string;
   paddingLeft: number;
   /** Agent keys above this row, so a parent loop cannot recurse forever. */
   ancestors: ReadonlySet<string>;
@@ -228,7 +198,6 @@ const AgentRow = memo(function AgentRow({
     attentionReason: item.attentionReason,
     requiresAttention: item.requiresAttention,
     lastActivityAt: item.lastActivityAt,
-    workspace: item.workspace,
   }));
   const path = useMemo(() => new Set([...ancestors, reference.key]), [ancestors, reference.key]);
   if (!tree || !agent) return null;
@@ -246,8 +215,7 @@ const AgentRow = memo(function AgentRow({
         onHoverIn={hover.enter}
         onHoverOut={hover.leave}
         style={{
-          minHeight: metrics.rowMinHeight,
-          paddingVertical: metrics.rowPaddingVertical,
+          paddingVertical: AGENT_ROW_PADDING,
           paddingLeft,
           paddingRight: 12,
           justifyContent: "center",
@@ -263,7 +231,7 @@ const AgentRow = memo(function AgentRow({
             }}
             name={title}
             left={paddingLeft}
-            top={metrics.rowPaddingVertical}
+            top={AGENT_ROW_PADDING}
             height={metrics.primaryLineHeight}
             rowHovered={hovered}
             hover={hover}
@@ -274,21 +242,19 @@ const AgentRow = memo(function AgentRow({
           <View style={{ opacity: subAgents.length > 0 && Platform.OS === "web" && hovered ? 0 : 1 }}>
             <StatusIndicator indicator={agentIndicator(agent)} kind="directory" theme={theme} height={metrics.primaryLineHeight} />
           </View>
-          <Icon name="Bot" color={theme.colors.foregroundMuted} size={metrics.secondaryFontSize + 1} />
           <Text
             numberOfLines={1}
             style={{
-              flexShrink: 1,
+              flex: 1,
               minWidth: 0,
               color: theme.colors.foreground,
-              fontSize: metrics.primaryFontSize,
+              fontSize: metrics.secondaryFontSize + 1,
               lineHeight: metrics.primaryLineHeight,
+              opacity: hovered || active ? 1 : TITLE_DIM,
             }}
           >
             {title}
           </Text>
-          {agent.workspace.key !== home ? <Elsewhere workspace={agent.workspace} theme={theme} metrics={metrics} /> : null}
-          <View style={{ flex: 1 }} />
           {lastActivity ? (
             <Text
               style={{
@@ -308,7 +274,6 @@ const AgentRow = memo(function AgentRow({
             <AgentRow
               key={child.key}
               reference={child}
-              home={home}
               paddingLeft={paddingLeft + TREE_STEP}
               ancestors={path}
               theme={theme}

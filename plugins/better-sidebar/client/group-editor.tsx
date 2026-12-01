@@ -615,7 +615,7 @@ export function GroupHeader({
         alignItems: "center",
         gap: 6,
         paddingLeft: LIST_INSET,
-        paddingRight: 8,
+        paddingRight: 4,
         paddingTop: tight ? 4 : 16,
         paddingBottom: 4,
       }}

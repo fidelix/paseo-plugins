@@ -16,8 +16,8 @@ It is built for setups with more than one host: your layout stays the same when 
 - Workspaces started by a sub-agent sit under the workspace whose agent started them.
 - Drag a workspace onto another to nest it there, or between rows to move it. Between rows, drag sideways to pick the nesting level.
 - Nested rows show line 1 only, unless **Full details on nested rows** is on.
-- Expand a workspace to see its agents, and an agent to see the sub-agents it started. A sub-agent that runs in another workspace is listed under its parent agent and in its own workspace.
-- Collapsed groups and projects show a count, plus a status dot when work needs attention or is running. Sections can start collapsed by default.
+- Expand a workspace to see its agents, and an agent to see the sub-agents it started. A workspace with a single agent expands straight to that agent's sub-agents. A sub-agent that runs in another workspace is listed under its parent agent and in its own workspace.
+- Collapsed groups show a count, and collapsed projects a status dot when work needs attention or is running. Workspace counts on project headings are an option. Sections can start collapsed by default.
 - Group by project, status, or label. The same project on several hosts shares one heading. Sort by name, last activity, or creation date, or drag workspaces into a manual order.
 - Project and label sections show their first 6 workspaces, and hide ones idle for over 30 days, behind a Show more row. Both limits are in Display preferences. The open workspace always shows, and searching or filtering lifts the limits.
 - Shift+click selects a range of workspaces and Cmd+click (Ctrl off macOS) adds one, as in Paseo's sidebar. Archive them or mark them read or unread from the bar that appears; Escape leaves selection.

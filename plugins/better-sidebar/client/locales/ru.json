@@ -231,6 +231,7 @@
     "hostColors": "Цвета хостов",
     "showBackground": "Показывать фоновые области",
     "showLastActivity": "Показывать активность",
+    "showProjectCounts": "Показывать число в заголовках проектов",
     "manualOrder": "Ручной порядок",
     "sort": "Сортировка",
     "checks": "Проверки",

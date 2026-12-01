@@ -223,6 +223,7 @@
     "hostColors": "主机颜色",
     "showBackground": "显示后台工作区",
     "showLastActivity": "显示最近活动",
+    "showProjectCounts": "在项目标题上显示数量",
     "manualOrder": "手动排序",
     "sort": "排序",
     "checks": "检查",

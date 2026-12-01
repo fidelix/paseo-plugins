@@ -223,6 +223,7 @@
     "hostColors": "호스트 색상",
     "showBackground": "백그라운드 워크스페이스 표시",
     "showLastActivity": "최근 활동 표시",
+    "showProjectCounts": "프로젝트 제목에 개수 표시",
     "manualOrder": "수동 정렬",
     "sort": "정렬",
     "checks": "검사",

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { withAlpha } from "../shared/colors";
 
 /** Grace period before a hover ends, so moving between a row and its buttons does not flicker. */
-const LEAVE_DELAY_MS = 60;
+const LEAVE_DELAY_MS = 150;
 
 /**
  * Hover shared by a row and the buttons inside it. On web, entering a nested pressable fires the row's

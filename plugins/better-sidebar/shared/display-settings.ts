@@ -154,6 +154,8 @@ export const displaySettings = defineSyncedSettings({
     showBackground: z.boolean().default(false),
     /** Show the last activity time on the right of line 1. */
     showLastActivity: z.boolean().default(true),
+    /** The workspace count chip on project headings. */
+    showProjectCounts: z.boolean().default(false),
     textSize: z.enum(TEXT_SIZES).default("default"),
     rowHeight: z.enum(ROW_HEIGHTS).default("default"),
     indentation: z.enum(INDENTATIONS).default("small"),

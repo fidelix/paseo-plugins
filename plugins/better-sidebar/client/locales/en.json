@@ -77,8 +77,7 @@
     "expandAgents": "Show agents in {{name}}",
     "collapseAgents": "Hide agents in {{name}}",
     "expandSubAgents": "Show sub-agents of {{name}}",
-    "collapseSubAgents": "Hide sub-agents of {{name}}",
-    "elsewhere": "Runs in {{name}}"
+    "collapseSubAgents": "Hide sub-agents of {{name}}"
   },
   "status": {
     "needs_input": "needs input",
@@ -278,6 +277,7 @@
     "hostColors": "Host colors",
     "showBackground": "Show background workspaces",
     "showLastActivity": "Show last activity",
+    "showProjectCounts": "Show counts on project headings",
     "showSearch": "Show search bar",
     "showNeedsYou": "Show Needs you",
     "manualOrder": "Manual order",

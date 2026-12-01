@@ -325,7 +325,7 @@ export function NeedsYouSection({
             gap: 6,
             paddingLeft: LIST_INSET,
             // Leaves the ⋯ column of other headings empty, so the count lines up with theirs.
-            paddingRight: 8 + 28 + 2,
+            paddingRight: 4 + 28 + 2,
             paddingTop: 8,
             paddingBottom: 4,
           }}

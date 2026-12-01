@@ -223,6 +223,7 @@
     "hostColors": "Cores dos hosts",
     "showBackground": "Mostrar espaços em segundo plano",
     "showLastActivity": "Mostrar última atividade",
+    "showProjectCounts": "Mostrar contagem nos projetos",
     "manualOrder": "Ordem manual",
     "sort": "Ordenar",
     "checks": "Verificações",

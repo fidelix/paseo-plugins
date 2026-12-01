@@ -259,7 +259,8 @@ function ProjectHeader({
   /** Directly under a group heading: less space above. */
   tight: boolean;
   collapsed: boolean;
-  count: number;
+  /** Workspaces in the project; null hides the count. */
+  count: number | null;
   /** Shown while collapsed: the most urgent workspace status in the project. */
   status: WorkspaceIndicator | null;
   onToggle(): void;
@@ -290,7 +291,7 @@ function ProjectHeader({
         alignItems: "center",
         gap: HEADING_GAP,
         paddingLeft: HEADING_INSET,
-        paddingRight: 8,
+        paddingRight: 4,
         paddingTop: tight ? 4 : 16,
         paddingBottom: 4,
       }}
@@ -345,7 +346,7 @@ function ProjectHeader({
         </View>
       ) : null}
       {collapsed ? <UrgentDot indicator={status} theme={theme} /> : null}
-      <CountChip count={count} theme={theme} />
+      {count === null ? null : <CountChip count={count} theme={theme} />}
       {onNewWorkspace ? (
         <HeadingButton
           icon="Plus"
@@ -372,7 +373,7 @@ function ProjectHeader({
   );
 }
 
-/** A muted row under a capped section that reveals the workspaces the cap hides. */
+/** A small muted line under a capped section, in the title column, that reveals the workspaces the cap hides. */
 function ShowMoreRow({
   count,
   onPress,
@@ -396,16 +397,12 @@ function ShowMoreRow({
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}
       style={{
-        minHeight: metrics.rowMinHeight,
-        paddingVertical: metrics.rowPaddingVertical,
+        paddingTop: 2,
+        paddingBottom: 6,
         paddingRight: 12,
-        paddingLeft: metrics.rowIndent,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 8,
+        paddingLeft: metrics.rowIndent + TREE_STEP,
       }}
     >
-      <Icon name="ChevronDown" color={color} size={metrics.secondaryFontSize} />
       <Text style={{ color, fontSize: metrics.secondaryFontSize, lineHeight: metrics.secondaryLineHeight }}>{label}</Text>
     </Pressable>
   );
@@ -489,7 +486,7 @@ function PinnedHeader({
         alignItems: "center",
         gap: HEADING_GAP,
         paddingLeft: HEADING_INSET,
-        paddingRight: 8,
+        paddingRight: 4,
         paddingTop: 8,
         paddingBottom: 4,
       }}
@@ -561,7 +558,7 @@ function SectionHeader({
         gap: HEADING_GAP,
         paddingLeft: HEADING_INSET,
         // Leaves the ⋯ column of other headings empty, so counts line up with group and Pinned counts.
-        paddingRight: 8 + HEADING_BUTTON + 2,
+        paddingRight: 4 + HEADING_BUTTON + 2,
         paddingTop: 8,
         paddingBottom: 4,
       }}
@@ -1296,7 +1293,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         hostColor={hostColorValue("accent", theme)}
         hostFill={false}
         collapsed={collapsed}
-        count={project.items.length}
+        count={settings.showProjectCounts ? project.items.length : null}
         status={collapsed ? mostUrgent(project.items, indicators) : null}
         tight={groupId !== null && index === 0}
         onToggle={() => void toggle("projects", key)}
@@ -1518,7 +1515,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
             zIndex: 1,
             flexDirection: "row",
             paddingLeft: 8,
-            paddingRight: 8 + scrollbarGutter,
+            paddingRight: 4 + scrollbarGutter,
             paddingVertical: 6,
             borderBottomWidth: 1,
             borderBottomColor: theme.colors.border,

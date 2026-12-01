@@ -29,6 +29,8 @@ export type RowFieldValues = Partial<Record<RowField, ReactNode | null>>;
 
 const EMPTY_VALUES: RowFieldValues = {};
 const DOT_GAP = 8;
+/** Opacity of a quiet row title, as in Paseo's sidebar. */
+export const TITLE_DIM = 0.76;
 const PADDING = 12;
 /** Touch has no hover: the ⋯ button always shows there, and archiving stays in its menu. */
 const HAS_HOVER = Platform.OS === "web";
@@ -337,8 +339,7 @@ function HoverActions({
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 2,
-        marginRight: -4,
+        marginRight: -8,
         opacity: slide,
         transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [ACTION_SIZE * 2, 0] }) }],
       }}
@@ -565,7 +566,9 @@ export const WorkspaceRow = memo(function WorkspaceRow({
             color: theme.colors.foreground,
             fontSize: metrics.primaryFontSize,
             lineHeight: metrics.primaryLineHeight,
-            fontWeight: canMarkRead(workspace.indicator) ? "500" : "400",
+            fontWeight: "400",
+            // Paseo dims titles to 76% until hovered; unread and waiting rows stay bright.
+            opacity: hovered || active || canMarkRead(workspace.indicator) || workspace.indicator === "needs_input" ? 1 : TITLE_DIM,
           }}
         >
           {workspace.label}
