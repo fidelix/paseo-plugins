@@ -341,6 +341,7 @@ export function NeedsYouSection({
               color: theme.colors.foregroundMuted,
               fontSize: metrics.primaryFontSize,
               lineHeight: metrics.primaryLineHeight,
+              fontWeight: "500",
             }}
           >
             {title}

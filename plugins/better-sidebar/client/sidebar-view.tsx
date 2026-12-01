@@ -307,7 +307,7 @@ function ProjectHeader({
           color: headingNameColor(appearance, theme, theme.colors.foregroundMuted),
           fontSize,
           lineHeight,
-          fontWeight: "400",
+          fontWeight: "500",
         }}
       >
         {title}
@@ -502,7 +502,7 @@ function PinnedHeader({
           color: headingNameColor(appearance, theme, theme.colors.foregroundMuted),
           fontSize,
           lineHeight,
-          fontWeight: "400",
+          fontWeight: "500",
         }}
       >
         {t("pinned.title")}
@@ -574,7 +574,7 @@ function SectionHeader({
       </HeadingChevron>
       <Text
         numberOfLines={1}
-        style={{ flex: 1, minWidth: 0, color: theme.colors.foregroundMuted, fontSize, lineHeight, fontWeight: "400" }}
+        style={{ flex: 1, minWidth: 0, color: theme.colors.foregroundMuted, fontSize, lineHeight, fontWeight: "500" }}
       >
         {title}
       </Text>
