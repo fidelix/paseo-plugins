@@ -31,7 +31,7 @@ const EMPTY_VALUES: RowFieldValues = {};
 const DOT_GAP = 8;
 /** Opacity of a quiet row title, as in Paseo's sidebar. */
 export const TITLE_DIM = 0.76;
-const PADDING = 12;
+const PADDING = 8;
 /** Touch has no hover: the ⋯ button always shows there, and archiving stays in its menu. */
 const HAS_HOVER = Platform.OS === "web";
 const ACTION_SIZE = 28;
@@ -339,7 +339,7 @@ function HoverActions({
       style={{
         flexDirection: "row",
         alignItems: "center",
-        marginRight: -8,
+        marginRight: -4,
         opacity: slide,
         transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [ACTION_SIZE * 2, 0] }) }],
       }}

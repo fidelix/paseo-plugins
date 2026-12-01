@@ -32,6 +32,7 @@ import { DragBlock, DragHandle, type DragItem, DropIndicator, dragPressProps, us
 import type { DropTarget, TreeRow } from "./drop-target";
 import { useDisplaySettings } from "./display-settings";
 import { type Appearance, isEmptyAppearance } from "../shared/appearance";
+import { withAlpha } from "../shared/colors";
 import { useAppearance } from "./appearance";
 import {
   AppearanceEditorModal,
@@ -69,6 +70,7 @@ import { TOOLBAR_CLEARANCE, type ToolbarAction, ViewToolbar } from "./view-toolb
 import { WorkspaceActionsMenu } from "./workspace-actions";
 import { useProjectIdentities, WorkspaceDescriptorFeed } from "./workspace-descriptors";
 import { TreeWorkspaceRow } from "./agent-tree";
+import { ProjectIcon } from "./project-icon";
 import { TREE_STEP } from "./workspace-row";
 import { SearchBox } from "./search-box";
 import { type JumpTracker, useJumpToRow } from "./jump-to-active";
@@ -225,6 +227,11 @@ function HeadingButton({
   );
 }
 
+/** A faint line filling a heading from its title to its trailing items, so sections read apart. */
+function HeadingRule({ theme }: { theme: PluginSidebarViewProps["theme"] }) {
+  return <View style={{ flex: 1, minWidth: 12, height: 1, marginHorizontal: 4, backgroundColor: withAlpha(theme.colors.foreground, 0.08) }} />;
+}
+
 /**
  * A project heading: collapse chevron, plugin icon, name (tinted by its color), optional host tag, workspace count, then + (new workspace)
  * and ⋯ (menu) buttons, always shown.
@@ -243,6 +250,7 @@ function ProjectHeader({
   onNewWorkspace,
   onMenu,
   pressProps,
+  icon,
   theme,
   fontSize,
   lineHeight,
@@ -269,6 +277,8 @@ function ProjectHeader({
   onMenu(event: unknown): void;
   /** Long-press handling for the heading (drag arming on touch). */
   pressProps?: { onLongPress?(): void; onPressOut?(): void; delayLongPress?: number };
+  /** The project's own icon, shown when no plugin icon or color is set. */
+  icon: ReactNode;
   theme: PluginSidebarViewProps["theme"];
   fontSize: number;
   lineHeight: number;
@@ -292,17 +302,17 @@ function ProjectHeader({
         gap: HEADING_GAP,
         paddingLeft: HEADING_INSET,
         paddingRight: 4,
-        paddingTop: tight ? 4 : 16,
+        paddingTop: tight ? 2 : 4,
         paddingBottom: 4,
       }}
     >
       <HeadingChevron collapsed={collapsed} visible={hovered || buttonHovered} theme={theme} size={fontSize}>
-        <HeadingMark appearance={appearance} theme={theme} fontSize={fontSize} />
+        {appearance.icon || appearance.color ? <HeadingMark appearance={appearance} theme={theme} fontSize={fontSize} /> : icon}
       </HeadingChevron>
       <Text
         numberOfLines={1}
         style={{
-          flex: 1,
+          flexShrink: 1,
           minWidth: 0,
           color: headingNameColor(appearance, theme, theme.colors.foregroundMuted),
           fontSize,
@@ -345,6 +355,7 @@ function ProjectHeader({
           </Text>
         </View>
       ) : null}
+      <HeadingRule theme={theme} />
       {collapsed ? <UrgentDot indicator={status} theme={theme} /> : null}
       {count === null ? null : <CountChip count={count} theme={theme} />}
       {onNewWorkspace ? (
@@ -497,7 +508,7 @@ function PinnedHeader({
       <Text
         numberOfLines={1}
         style={{
-          flex: 1,
+          flexShrink: 1,
           minWidth: 0,
           color: headingNameColor(appearance, theme, theme.colors.foregroundMuted),
           fontSize,
@@ -507,6 +518,7 @@ function PinnedHeader({
       >
         {t("pinned.title")}
       </Text>
+      <HeadingRule theme={theme} />
       {/* Same column as group counts: centered under the new group button. */}
       <CountColumn count={count} theme={theme} marginRight={2 - HEADING_GAP} />
       <HeadingButton
@@ -574,10 +586,11 @@ function SectionHeader({
       </HeadingChevron>
       <Text
         numberOfLines={1}
-        style={{ flex: 1, minWidth: 0, color: theme.colors.foregroundMuted, fontSize, lineHeight, fontWeight: "500" }}
+        style={{ flexShrink: 1, minWidth: 0, color: theme.colors.foregroundMuted, fontSize, lineHeight, fontWeight: "500" }}
       >
         {title}
       </Text>
+      <HeadingRule theme={theme} />
       <CountColumn count={count} theme={theme} />
     </Pressable>
   );
@@ -1300,6 +1313,11 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         onNewWorkspace={projectRef ? () => navigation.openProject(projectRef) : null}
         onMenu={(event) => openMenuAt(event, () => setProjectMenu({ key, title, ref: projectRef }))}
         pressProps={pressProps}
+        icon={
+          projectRef ? (
+            <ProjectIcon reference={projectRef} identity={key} title={title} size={metrics.primaryFontSize + 2} />
+          ) : null
+        }
         theme={theme}
         fontSize={metrics.primaryFontSize}
         lineHeight={metrics.primaryLineHeight}
@@ -1379,7 +1397,8 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         <DragHandle drag={drag} item={item} style={drag.isDragging(item) ? undefined : sticky}>
           {header}
         </DragHandle>
-        {body}
+        {/* Space after an open project's rows, so its end reads before the next heading; closed ones sit tight. */}
+        {body ? <View style={{ paddingBottom: 8 }}>{body}</View> : null}
       </DragBlock>
     );
   };
@@ -1542,6 +1561,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
           ref={drag.scrollRef}
           style={{ flex: 1 }}
           contentContainerStyle={{ paddingBottom: TOOLBAR_CLEARANCE }}
+          showsVerticalScrollIndicator={false}
           scrollEnabled={!drag.locked}
           scrollEventThrottle={16}
           onScroll={(event) => {

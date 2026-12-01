@@ -37,11 +37,15 @@ function activityTime(activity: WorkspaceActivity | undefined): number | null {
   return Number.isNaN(time) ? null : time;
 }
 
+/** Hiding this few workspaces would save less room than the Show more line takes, so they show instead. */
+const MIN_HIDDEN = 3;
+
 /**
  * The rows of one section the view renders, given the count and age limits. A row is a workspace with
  * the workspaces nested under it (`keysOf` lists them all), and counts as active as its most recent one.
  * A row shows when it holds an always-visible workspace or passes the age limit, and within the count;
- * always-visible rows past the count are appended in order. A row with no readable stamp stays visible.
+ * always-visible rows past the count are appended in order. A row with no readable stamp stays visible. Nothing
+ * hides unless more than MIN_HIDDEN workspaces would.
  */
 export function capSectionItems<T>(
   items: readonly T[],
@@ -65,5 +69,5 @@ export function capSectionItems<T>(
   if (visible.length === items.length) return { visible: items, hidden: 0 };
   const shown = new Set(visible);
   const hidden = items.reduce((sum, item) => (shown.has(item) ? sum : sum + keysOf(item).length), 0);
-  return { visible, hidden };
+  return hidden > MIN_HIDDEN ? { visible, hidden } : { visible: items, hidden: 0 };
 }

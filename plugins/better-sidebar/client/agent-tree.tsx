@@ -217,7 +217,7 @@ const AgentRow = memo(function AgentRow({
         style={{
           paddingVertical: AGENT_ROW_PADDING,
           paddingLeft,
-          paddingRight: 12,
+          paddingRight: 8,
           justifyContent: "center",
           backgroundColor: active ? theme.colors.surface2 : hovered ? rowHoverColor(theme) : "transparent",
         }}

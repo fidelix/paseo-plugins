@@ -200,7 +200,7 @@ const NeedsYouRow = memo(function NeedsYouRow({
         minHeight: metrics.rowMinHeight,
         paddingVertical: metrics.rowPaddingVertical,
         paddingLeft: metrics.rowIndent,
-        paddingRight: 12,
+        paddingRight: 8,
         gap: metrics.lineGap,
         backgroundColor: active || hovered ? theme.colors.surface2 : "transparent",
       }}
