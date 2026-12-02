@@ -8,47 +8,34 @@ export const WRAP_UP_VERSION = 1;
 export const WRAP_UP_METADATA_KEY = FDX_AGENT_METADATA_KEYS.wrapUp;
 
 const followUpSchema = z.object({
-  title: z.string().min(1).max(120).describe("Short imperative title, e.g. 'Add retries to the sync job'"),
-  detail: z.string().max(400).optional().describe("One or two sentences of why or what it involves"),
-  prompt: z
-    .string()
-    .max(1200)
-    .optional()
-    .describe("Instructions you would follow if the user picks this item; sent back to you verbatim"),
+  title: z.string().min(1).max(70),
+  detail: z.string().max(140).optional().describe("Why, in one sentence."),
+  prompt: z.string().max(1200).optional().describe("What you would do if picked; sent back to you."),
 });
 
 const linkSchema = z.object({
-  label: z.string().min(1).max(80).describe("e.g. 'PR #123' or 'Datadog dashboard'"),
+  label: z.string().min(1).max(40),
   url: z.string().url(),
 });
 
+/** What the agent may send. The limits keep the card short; the tool rejects longer input. */
 export const wrapUpInputSchema = z.object({
-  headline: z
-    .string()
-    .min(1)
-    .max(160)
-    .describe("One sentence on what is now true that was not before. No 'I'."),
-  done: z
-    .array(z.string().min(1).max(240))
-    .min(1)
-    .max(8)
-    .describe("What got delivered, one outcome per item. Outcomes, not file lists."),
-  followUps: z
-    .array(followUpSchema)
-    .max(8)
+  headline: z.string().min(1).max(90).describe("What is now true."),
+  done: z.array(z.string().min(1).max(110)).min(1).max(5).describe("Delivered outcomes, not steps or files."),
+  followUps: z.array(followUpSchema).max(4).default([]).describe("Optional new work beyond the task."),
+  links: z.array(linkSchema).max(3).default([]).describe("PRs, dashboards."),
+  notes: z.string().max(160).optional().describe("A known limitation of what you delivered."),
+  repos: z
+    .array(z.string().min(1))
+    .max(6)
     .default([])
-    .describe("Worthwhile next steps you did not do. Leave empty when there are none; do not pad."),
-  links: z.array(linkSchema).max(4).default([]).describe("PRs, MRs, dashboards, docs the user may open"),
-  notes: z
+    .describe("Other repos or worktrees you changed, as absolute paths."),
+  keepUncommitted: z
     .string()
-    .max(500)
+    .min(1)
+    .max(200)
     .optional()
-    .describe("Caveats the user must know: what you could not verify, risks. Omit when there are none."),
-  leftoverReason: z
-    .string()
-    .max(300)
-    .optional()
-    .describe("Only when uncommitted or unpushed work is left behind on purpose: why."),
+    .describe("Quote the user's words telling you to leave changes uncommitted."),
 });
 export type WrapUpInput = z.output<typeof wrapUpInputSchema>;
 
@@ -67,7 +54,20 @@ export const wrapUpReceiptSchema = z.object({
 });
 export type WrapUpReceipt = z.output<typeof wrapUpReceiptSchema>;
 
-export const wrapUpCardSchema = wrapUpInputSchema.extend(wrapUpReceiptSchema.shape);
+/** What the card renders. Lenient on lengths so cards recorded under older limits still show. */
+export const wrapUpCardSchema = z.object({
+  headline: z.string().min(1),
+  done: z.array(z.string()).min(1),
+  followUps: z
+    .array(z.object({ title: z.string(), detail: z.string().optional(), prompt: z.string().optional() }))
+    .default([]),
+  links: z.array(z.object({ label: z.string(), url: z.string() })).default([]),
+  notes: z.string().optional(),
+  keepUncommitted: z.string().optional(),
+  /** Older cards; kept so they still render. */
+  leftoverReason: z.string().optional(),
+  ...wrapUpReceiptSchema.shape,
+});
 export type WrapUpCard = z.output<typeof wrapUpCardSchema>;
 
 export const wrapUpStatusSchema = z.enum(["ready", "continued", "superseded"]);
@@ -113,8 +113,8 @@ export function findReceipt(output: unknown, depth = 0): WrapUpReceipt | null {
   return null;
 }
 
-/** Reads the tool input, which providers hand over as an object or a JSON string. */
-export function parseWrapUpInput(input: unknown): WrapUpInput | null {
+/** Reads a recorded tool input, which providers hand over as an object or a JSON string. */
+export function parseWrapUpInput(input: unknown): Omit<WrapUpCard, "id" | "git"> | null {
   let value = input;
   if (typeof value === "string") {
     try {
@@ -123,7 +123,7 @@ export function parseWrapUpInput(input: unknown): WrapUpInput | null {
       return null;
     }
   }
-  const parsed = wrapUpInputSchema.safeParse(value);
+  const parsed = wrapUpCardSchema.omit({ id: true, git: true }).safeParse(value);
   return parsed.success ? parsed.data : null;
 }
 
@@ -137,7 +137,7 @@ export function readWrapUpState(metadata: Readonly<Record<string, unknown>> | nu
   return parsed.success ? parsed.data : null;
 }
 
-export function followUpPrompt(items: WrapUpInput["followUps"]): string {
+export function followUpPrompt(items: WrapUpCard["followUps"]): string {
   const lines = items.map((item, index) => {
     const parts = [`${index + 1}. ${item.title}`];
     if (item.detail) parts.push(`   ${item.detail}`);
@@ -154,7 +154,7 @@ export function followUpPrompt(items: WrapUpInput["followUps"]): string {
   ].join("\n");
 }
 
-export function summaryMarkdown(card: WrapUpInput): string {
+export function summaryMarkdown(card: WrapUpCard): string {
   const out = [`**${card.headline}**`, "", ...card.done.map((item) => `- ${item}`)];
   if (card.followUps.length > 0) {
     out.push("", "Follow-ups:", ...card.followUps.map((item) => `- [ ] ${item.title}`));

@@ -1,27 +1,28 @@
-import type { PluginHookContext } from "@getpaseo/plugin/server";
-type PaseoApi = PluginHookContext["paseo"];
-import type { PluginServerContext } from "@getpaseo/plugin/server";
+import type { PluginHookContext, PluginServerContext } from "@getpaseo/plugin/server";
 import { WRAP_UP_METADATA_KEY, readWrapUpState, type WrapUpState } from "./shared/wrap-up.js";
-import { contextInstructions, contextTool } from "./server/context-tool.js";
+import { CONTEXT_POINTER, contextToolFor } from "./server/context-tool.js";
 import { findWorkspace, loadProjectContext, type ProjectContext } from "./server/context.js";
-import { WRAP_UP_INSTRUCTIONS, wrapUpTool } from "./server/wrap-up-tool.js";
+import { captureBaseline } from "./server/git.js";
+import { GIT_BASELINE_KEY, WRAP_UP_POINTER, wrapUpTool } from "./server/wrap-up-tool.js";
+
+type PaseoApi = PluginHookContext["paseo"];
 
 /**
- * Cursor's SDK only takes a system prompt that replaces its whole harness prompt, so appended
- * instructions are withheld there; the tool descriptions carry the same guidance.
+ * Claude Code defers MCP tools behind tool search and lists them by name only, so Claude agents
+ * get a one-line pointer to each tool. Other providers load the descriptions, which hold the rules.
+ * Drop this once Paseo ships per-tool alwaysLoad (getpaseo/paseo#11802).
  */
-function acceptsAppendedInstructions(provider: string): boolean {
-  return !provider.startsWith("cursor");
+function defersTools(provider: string): boolean {
+  return provider === "claude" || provider.startsWith("claude/");
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
   return Promise.race([promise.catch(() => null), new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))]);
 }
 
-/** Known domains for the instructions; best effort, so a slow daemon never delays the session. */
-async function domainsFor(paseo: PaseoApi, workspaceId: string | null) {
+/** Known domains for the tool description; best effort, so a slow daemon never delays the session. */
+async function domainsFor(paseo: PaseoApi, workspaceId: string) {
   const empty: Pick<ProjectContext, "declaredDomains" | "usedDomains"> = { declaredDomains: [], usedDomains: [] };
-  if (!workspaceId) return empty;
   const loaded = await withTimeout(
     (async () => {
       const own = await findWorkspace(paseo, workspaceId);
@@ -36,11 +37,20 @@ export default function contribute(server: PluginServerContext) {
   const offOpen = server.addHook("agent.open.before", async ({ request }, { paseo }) => {
     if (request.background || request.purpose === "history") return;
     const tools = [...request.tools, wrapUpTool];
-    if (request.workspaceId) tools.push(contextTool);
-    if (!acceptsAppendedInstructions(request.provider)) return { ...request, tools };
-    const instructions = [WRAP_UP_INSTRUCTIONS];
-    if (request.workspaceId) instructions.push(contextInstructions(await domainsFor(paseo, request.workspaceId)));
-    return { ...request, tools, appendSystemPrompt: [...(request.appendSystemPrompt ?? []), ...instructions] };
+    const pointers = [WRAP_UP_POINTER];
+    if (request.workspaceId) {
+      tools.push(contextToolFor(await domainsFor(paseo, request.workspaceId)));
+      pointers.push(CONTEXT_POINTER);
+    }
+    if (!defersTools(request.provider)) return { ...request, tools };
+    return { ...request, tools, appendSystemPrompt: [...(request.appendSystemPrompt ?? []), pointers.join("\n")] };
+  });
+
+  // What was already uncommitted or unpushed when the agent started is not the agent's to clean up.
+  const offCreate = server.addHook("agent.create.after", async ({ agent }, { paseo }) => {
+    if (agent.background) return;
+    const baseline = await captureBaseline(agent.cwd);
+    if (baseline) await paseo.agents.ref(agent.id).setMetadata({ [GIT_BASELINE_KEY]: { ...baseline } });
   });
 
   // A new turn the card did not start means the user moved on: retire the card's buttons.
@@ -54,6 +64,7 @@ export default function contribute(server: PluginServerContext) {
 
   return () => {
     offOpen();
+    offCreate();
     offTurn();
   };
 }

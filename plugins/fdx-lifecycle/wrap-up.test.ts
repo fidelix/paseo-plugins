@@ -6,7 +6,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { withAlpha } from "./client/color";
 import { transformWrapUpCall } from "./client/transform";
-import { leftoverProblem, readGitState } from "./server/git";
+import { captureBaseline, excludeBaseline, leftoverProblem, readGitState } from "./server/git";
+import { WRAP_UP_DESCRIPTION, WRAP_UP_POINTER, wrapUpTool } from "./server/wrap-up-tool";
 import {
   encodeReceipt,
   findReceipt,
@@ -121,7 +122,7 @@ function git(cwd: string, ...args: string[]) {
   execFileSync("git", args, { cwd, stdio: "ignore" });
 }
 
-test("git guard refuses dirty and unpushed trees, passes clean ones", async () => {
+function repoWithRemote() {
   const root = mkdtempSync(path.join(tmpdir(), "fdx-lifecycle-"));
   const remote = path.join(root, "remote.git");
   const work = path.join(root, "work");
@@ -133,21 +134,58 @@ test("git guard refuses dirty and unpushed trees, passes clean ones", async () =
   git(work, "add", ".");
   git(work, "commit", "-qm", "a");
   git(work, "push", "-q", "origin", "HEAD");
-  git(work, "branch", "--set-upstream-to", `origin/${execFileSync("git", ["branch", "--show-current"], { cwd: work }).toString().trim()}`);
+  const branch = execFileSync("git", ["branch", "--show-current"], { cwd: work }).toString().trim();
+  git(work, "branch", "--set-upstream-to", `origin/${branch}`);
+  return { root, work: execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: work }).toString().trim() };
+}
 
+test("git guard refuses dirty and unpushed trees, passes clean ones", async () => {
+  const { root, work } = repoWithRemote();
   const clean = await readGitState(work);
   assert.equal(clean?.state.dirty, 0);
   assert.equal(clean?.state.ahead, 0);
-  assert.equal(leftoverProblem(clean, work), null);
+  assert.equal(leftoverProblem([{ dir: work, report: clean }]), null);
 
   writeFileSync(path.join(work, "b.txt"), "b");
   const dirty = await readGitState(work);
-  assert.match(leftoverProblem(dirty, work) ?? "", /1 uncommitted change\(s\)[\s\S]*\?\? b\.txt/);
+  const problem = leftoverProblem([{ dir: work, report: dirty }]) ?? "";
+  assert.match(problem, /^Not done: 1 uncommitted change\(s\)[\s\S]*\?\? b\.txt/);
+  assert.match(problem, /end with a normal message asking the user/);
 
   git(work, "add", ".");
   git(work, "commit", "-qm", "b");
   const ahead = await readGitState(work);
-  assert.match(leftoverProblem(ahead, work) ?? "", /1 commit\(s\) not pushed to origin\//);
+  assert.match(leftoverProblem([{ dir: work, report: ahead }]) ?? "", /1 commit\(s\) in .* not pushed to origin\//);
 
   assert.equal(await readGitState(root), null);
+});
+
+test("changes that predate the agent are not its own", async () => {
+  const { work } = repoWithRemote();
+  writeFileSync(path.join(work, "users-wip.txt"), "wip");
+  writeFileSync(path.join(work, "a.txt"), "edited before the agent");
+  git(work, "commit", "-qam", "user's unpushed commit");
+  const baseline = await captureBaseline(work);
+  assert.equal(baseline?.dirty.length, 1);
+
+  const untouched = await excludeBaseline(work, (await readGitState(work))!, baseline);
+  assert.equal(leftoverProblem([{ dir: work, report: untouched }]), null);
+
+  writeFileSync(path.join(work, "agents.txt"), "new");
+  const agentDirty = await excludeBaseline(work, (await readGitState(work))!, baseline);
+  assert.deepEqual(agentDirty.dirtyFiles, ["?? agents.txt"]);
+
+  git(work, "add", "agents.txt");
+  git(work, "commit", "-qm", "agent's commit");
+  const agentAhead = await excludeBaseline(work, (await readGitState(work))!, baseline);
+  assert.equal(agentAhead.state.ahead, 1);
+  assert.match(leftoverProblem([{ dir: work, report: agentAhead }]) ?? "", /1 commit\(s\)/);
+});
+
+test("the definition of done is in the description; the pointer only points", () => {
+  assert.match(WRAP_UP_DESCRIPTION, /definition of done/);
+  assert.match(WRAP_UP_DESCRIPTION, /no open PR, MR or ticket/);
+  assert.match(WRAP_UP_POINTER, /check its definition of done/);
+  assert.doesNotMatch(WRAP_UP_POINTER, /commit|push|PR|MR/);
+  assert.equal((wrapUpTool as unknown as { alwaysLoad?: boolean }).alwaysLoad, true);
 });

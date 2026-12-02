@@ -20,25 +20,23 @@ import {
 
 export const CONTEXT_TOOL = "set_workspace_context";
 
-export const CONTEXT_DESCRIPTION = [
-  "Tag a workspace with its domain and stage so the user's sidebar groups and tracks it.",
-  "Call it once you understand what the task is about, and again when the stage changes.",
-  "domain: the product or system area the work belongs to, as a short kebab-case id (e.g. billing, e2e-ci, sandbox). Reuse an existing domain whenever one fits; the result lists them.",
-  "stage: where the work is: ideation (exploring, planning), implementation, review (PR open, addressing feedback), ci (waiting on CI or QA), post (merged or delivered; wrap_up sets it for you).",
-  `stageDetail: optional note of up to ${FDX_STAGE_DETAIL_MAX_LENGTH} characters shown beside the stage, e.g. "CI 3/4" or "Awaiting QA".`,
-  "workspaceId: set it to classify a workspace you created below yours, e.g. put a sub-task in a different domain. Omit it for your own workspace.",
-  "Call with no fields to read the current values and the known domains and stages.",
-  "Values the user or a workflow set win over yours; the result says when that happens. Do not fight it.",
-].join(" ");
+/** The description, with the project's known domains so agents reuse them. */
+export function contextDescription(known: string): string {
+  return `Tags your workspace with a domain and stage for the user's sidebar. Call it once you know what the task is about, and again when the stage changes.
+- domain: the product or system area, as a kebab-case id. Reuse a known one when it fits. Known: ${known}.
+- stage: ideation, implementation, review (PR open), ci (waiting on CI or QA). wrap_up sets post.
+- stageDetail: a note shown beside the stage, e.g. "CI 3/4".
+- workspaceId: a workspace below yours, to classify a sub-task.
+Values the user or a workflow set stay; the result says so. Call with no fields to read the current values.`;
+}
+
+/** Claude Code shows deferred tools by name only, so its agents need a pointer to the description. */
+export const CONTEXT_POINTER = `Once you know what the task is about, call ${CONTEXT_TOOL} to tag your workspace's domain and stage.`;
 
 export const contextInputSchema = z.object({
-  workspaceId: z.string().min(1).optional().describe("A workspace below yours; omit for your own"),
-  domain: z
-    .string()
-    .nullable()
-    .optional()
-    .describe("kebab-case domain id; null clears it"),
-  stage: z.string().min(1).optional().describe("Stage id: ideation, implementation, review, ci, post, or the project's own"),
+  workspaceId: z.string().min(1).optional(),
+  domain: z.string().nullable().optional().describe("null clears it"),
+  stage: z.string().min(1).optional(),
   stageDetail: z
     .string()
     .max(80)
@@ -117,10 +115,11 @@ function describe(target: WorkspaceEntry, context: ProjectContext): string[] {
   ];
 }
 
-export const contextTool = defineAgentTool({
+export const contextToolFor = (context: Pick<ProjectContext, "declaredDomains" | "usedDomains">) =>
+  defineAgentTool({
   name: CONTEXT_TOOL,
   title: "Set workspace context",
-  description: CONTEXT_DESCRIPTION,
+  description: contextDescription(domainList(context)),
   input: contextInputSchema,
   async execute(input, { agent, paseo }) {
     if (!agent.workspaceId) return { isError: true, text: "This agent is not in a workspace." };
@@ -144,12 +143,4 @@ export const contextTool = defineAgentTool({
     }
     return { text: [...plan.lines, ...describe(target, context)].join("\n") };
   },
-});
-
-export function contextInstructions(context: Pick<ProjectContext, "declaredDomains" | "usedDomains">): string {
-  return [
-    `Tag your workspace with ${CONTEXT_TOOL} once you know what the task is about: its domain (the product or system area; reuse a known one when it fits) and its stage (ideation, implementation, review, ci). Update the stage when it changes.`,
-    `When you create a workspace for a sub-task, you may set its domain with workspaceId.`,
-    `Known domains in this project: ${domainList(context)}.`,
-  ].join(" ");
-}
+  });
