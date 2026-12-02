@@ -19,12 +19,14 @@ export const collapseSettings = defineSettings({
     groups: choices,
     projects: choices,
     sections: choices,
+    /** Explicit child-workspace subtree collapse state per parent workspace ref key. */
+    children: choices,
     pinned: z.boolean().nullable().default(null),
     collapsedByDefault: z.boolean().default(false),
   }),
 });
 
 export type CollapseState = z.output<typeof collapseSettings.schema>;
-export type CollapseKind = "groups" | "projects" | "sections";
+export type CollapseKind = "groups" | "projects" | "sections" | "children";
 
 export const EMPTY_COLLAPSE: CollapseState = collapseSettings.schema.parse({});

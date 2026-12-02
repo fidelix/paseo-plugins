@@ -1,36 +1,61 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 
-/** Expanded rows by ref key, with when they were expanded so the oldest can be dropped. */
-const expanded = z.record(z.string(), z.number()).default({});
+/** Timestamped row keys, so the oldest entries can be pruned at `MAX_EXPANDED`. */
+const timestampMap = z.record(z.string(), z.number()).default({});
 
 /**
- * Device-scoped tree state: which workspace rows show their agents, and which agent rows show their
- * sub-agents. Rows start collapsed; only expanded ones are stored.
+ * Device-scoped local agent drawer state: which workspace rows show their local agents,
+ * which local agent rows show their same-workspace sub-agents, and explicit collapses
+ * (used to remember when a user manually collapsed a multi-agent workspace under
+ * `autoExpandMultiAgent`).
  */
 export const treeSettings = defineSettings({
   id: "tree",
   scope: "device",
   version: 1,
   schema: z.object({
-    workspaces: expanded,
-    agents: expanded,
+    workspaces: timestampMap,
+    agents: timestampMap,
+    collapsedWorkspaces: timestampMap,
   }),
 });
 
 export type TreeState = z.output<typeof treeSettings.schema>;
-export type TreeKind = keyof TreeState;
+export type TreeKind = "workspaces" | "agents";
 
 export const EMPTY_TREE: TreeState = treeSettings.schema.parse({});
 
 const MAX_EXPANDED = 500;
 
-export function setExpanded(state: TreeState, kind: TreeKind, key: string, value: boolean, at: number): TreeState {
+function prune(record: Record<string, number>): Record<string, number> {
+  const entries = Object.entries(record);
+  return entries.length > MAX_EXPANDED
+    ? Object.fromEntries(entries.sort(([, a], [, b]) => b - a).slice(0, MAX_EXPANDED))
+    : record;
+}
+
+export function setExpanded(
+  state: TreeState,
+  kind: TreeKind,
+  key: string,
+  value: boolean,
+  at: number,
+): TreeState {
   const next = { ...state[kind] };
   if (value) next[key] = at;
   else delete next[key];
-  const entries = Object.entries(next);
-  const kept =
-    entries.length > MAX_EXPANDED ? Object.fromEntries(entries.sort(([, a], [, b]) => b - a).slice(0, MAX_EXPANDED)) : next;
-  return { ...state, [kind]: kept };
+
+  if (kind === "workspaces") {
+    const collapsed = { ...state.collapsedWorkspaces };
+    if (value) delete collapsed[key];
+    else collapsed[key] = at;
+    return {
+      ...state,
+      workspaces: prune(next),
+      collapsedWorkspaces: prune(collapsed),
+    };
+  }
+
+  return { ...state, [kind]: prune(next) };
 }

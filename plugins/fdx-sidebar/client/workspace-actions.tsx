@@ -3,13 +3,29 @@ import type { WorkspaceRef } from "@getpaseo/plugin/client";
 import { usePaseo, useWorkspace, useWorkspaces } from "@getpaseo/plugin/client";
 import { Icon, TextInput, copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
+import type { MaxHierarchyDepth } from "../shared/forest";
+import { canReparentWorkspace } from "../shared/forest-engine";
+import { EMPTY_FDX_METADATA } from "../shared/metadata-keys";
+import { useLocalAgentSummaries } from "./agent-tree";
 import { type Anchor, Dropdown } from "./dropdown";
+import { useWorkspaceActions } from "./extension-api";
 import { Button } from "./group-editor";
+import {
+  archiveWorkspacePromoteChildren,
+  archiveWorkspaceWithDescendants,
+  detachLocalSubAgents,
+  setWorkspaceParentMetadata,
+} from "./hierarchy-actions";
 import { useT } from "./i18n";
 import { canMarkRead, canMarkUnread, markRead, markUnread, readStateAvailable } from "./read-state";
+import {
+  type SidebarForestNode,
+  type SidebarProjectForest,
+  buildExtensionContext,
+} from "./use-project-forest";
 
-type Page = "menu" | "rename" | "labels" | "archive";
+export type WorkspaceMenuPage = "menu" | "rename" | "labels" | "set-parent" | "archive";
 
 interface MenuTarget {
   title: string;
@@ -55,6 +71,23 @@ function errorText(error: unknown): string {
 }
 
 const byLabel = (workspace: PluginWorkspaceSnapshot) => workspace.labels;
+
+const EMPTY_EXTENSION_CTX = {
+  workspaceKey: "",
+  workspaceId: "",
+  hostId: "",
+  projectKey: "",
+  projectName: "",
+  title: "",
+  branch: null,
+  pinned: false,
+  metadata: {},
+  fdx: EMPTY_FDX_METADATA,
+  depth: 0,
+  parentWorkspaceKey: null,
+  descendantCount: 0,
+  localAgentCount: 0,
+};
 
 export function MenuItem({
   label,
@@ -149,16 +182,25 @@ const inputStyle = (theme: PluginTheme) => ({
 });
 
 /**
- * A workspace's ⋯ actions: copy path, copy branch name, rename, mark read or unread, pin, labels, archive.
- * Drops from the ⋯ button; rename, labels, and the archive confirmation open as pages inside it.
+ * A workspace's ⋯ actions menu:
+ * - Core actions: copy path, copy branch, rename, mark read/unread, pin, labels
+ * - Extension API v1 registered actions (including dogfooded Orca hierarchy actions:
+ *   `Set parent…`, `Detach to root`, `Reset parent to automatic`, `Detach local subagents`)
+ * - Safe archiving (`Archive only this (promote N children)` vs `Archive with descendants (N)`)
  */
 export function WorkspaceActionsMenu({
   reference,
+  initialPage = "menu",
+  forest,
+  maxDepth,
   anchor,
   onClose,
   theme,
 }: {
   reference: WorkspaceRef | null;
+  initialPage?: WorkspaceMenuPage;
+  forest: SidebarProjectForest;
+  maxDepth: MaxHierarchyDepth;
   /** The ⋯ button the menu drops from. */
   anchor: Anchor | null;
   onClose(): void;
@@ -167,20 +209,33 @@ export function WorkspaceActionsMenu({
   const t = useT();
   const paseo = usePaseo();
   const toast = useToast();
+  const localAgentSummaries = useLocalAgentSummaries();
+
   // A hook needs a ref every render; the snapshot of an unknown ref is null.
   const target = useWorkspace(reference ?? "", selectTarget, sameTarget);
-  const [page, setPage] = useState<Page>("menu");
+  const forestNode: SidebarForestNode | null = reference
+    ? (forest.nodeByKey.get(reference.key) ?? null)
+    : null;
+  const extensionCtx = useMemo(
+    () => (forestNode ? buildExtensionContext(forestNode) : EMPTY_EXTENSION_CTX),
+    [forestNode],
+  );
+  const registeredActions = useWorkspaceActions(extensionCtx);
+
+  const [page, setPage] = useState<WorkspaceMenuPage>(initialPage);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
+  const [parentQuery, setParentQuery] = useState("");
 
   useEffect(() => {
-    setPage("menu");
+    setPage(initialPage);
     setBusy(false);
     setError(null);
     setQuery("");
-  }, [reference]);
+    setParentQuery("");
+  }, [reference, initialPage]);
 
   // Labels already in use on this workspace's host; the SDK has no label catalog.
   const labelGroups = useWorkspaces({
@@ -193,10 +248,43 @@ export function WorkspaceActionsMenu({
     return [...names].sort((a, b) => a.localeCompare(b));
   }, [labelGroups, target?.labels]);
 
+  // Eligible same-host parent candidates (preventing cycles and exceeding maxDepth).
+  const eligibleParents = useMemo(() => {
+    if (!reference || !forestNode) return [];
+    const needle = parentQuery.trim().toLowerCase();
+    const candidates: SidebarForestNode[] = [];
+    for (const candidate of forest.nodeByKey.values()) {
+      if (candidate.workspace.key === reference.key) continue;
+      if (candidate.workspace.key === forestNode.parentKey) continue;
+      if (!canReparentWorkspace(forest, reference.key, candidate.workspace.key, maxDepth)) continue;
+      if (
+        needle &&
+        !candidate.workspace.title.toLowerCase().includes(needle) &&
+        !candidate.workspace.projectName.toLowerCase().includes(needle) &&
+        !(candidate.workspace.branch ?? "").toLowerCase().includes(needle)
+      ) {
+        continue;
+      }
+      candidates.push(candidate);
+    }
+    return candidates.sort((a, b) => {
+      // Same project candidates appear first.
+      const aSame = a.workspace.projectKey === forestNode.workspace.projectKey ? 0 : 1;
+      const bSame = b.workspace.projectKey === forestNode.workspace.projectKey ? 0 : 1;
+      if (aSame !== bSame) return aSame - bSame;
+      return a.workspace.title.localeCompare(b.workspace.title);
+    });
+  }, [reference, forestNode, forest, maxDepth, parentQuery]);
+
+  const attachedSubAgents = reference
+    ? (localAgentSummaries.get(reference.key)?.attachedSubAgents ?? [])
+    : [];
+  const descendantCount = forestNode?.descendantCount ?? 0;
+
   const open = reference !== null && target !== null;
   const readable = readStateAvailable();
   const handle = () => paseo.workspaces.ref(reference!);
-  const goTo = (next: Page) => {
+  const goTo = (next: WorkspaceMenuPage) => {
     setError(null);
     setPage(next);
   };
@@ -239,6 +327,14 @@ export function WorkspaceActionsMenu({
     }, false);
   };
 
+  const chooseParent = (parent: SidebarForestNode) => {
+    if (busy || !reference) return;
+    void run(async () => {
+      await setWorkspaceParentMetadata(paseo, reference, parent.workspace.id);
+      toast.show(t("hierarchy.parentUpdated", { name: parent.workspace.title }), { variant: "success" });
+    }, true);
+  };
+
   // Search filters the labels; a name with no exact (case-insensitive) match can be created.
   const search = query.trim();
   const needle = search.toLowerCase();
@@ -255,178 +351,343 @@ export function WorkspaceActionsMenu({
       ? t("workspaceMenu.renameTitle")
       : page === "labels"
         ? t("workspaceMenu.labels")
-        : page === "archive"
-          ? t("workspaceMenu.archiveTitle")
-          : undefined;
+        : page === "set-parent"
+          ? t("hierarchy.setParentTitle")
+          : page === "archive"
+            ? t("workspaceMenu.archiveTitle")
+            : undefined;
 
   return (
-    <Dropdown open={open} anchor={anchor} onClose={onClose} title={title} onBack={page === "menu" ? undefined : () => goTo("menu")} theme={theme}>
-        {target && page === "menu" ? (
-          <>
+    <Dropdown
+      open={open}
+      anchor={anchor}
+      onClose={onClose}
+      title={title}
+      onBack={page === "menu" ? undefined : () => goTo("menu")}
+      theme={theme}
+    >
+      {target && page === "menu" ? (
+        <>
+          <MenuItem
+            label={t("common.copyPath")}
+            icon="Copy"
+            disabled={busy}
+            onPress={() => copy(target.directory, t("common.copiedPath"))}
+            theme={theme}
+          />
+          {target.branch ? (
             <MenuItem
-              label={t("common.copyPath")}
+              label={t("workspaceMenu.copyBranch")}
               icon="Copy"
               disabled={busy}
-              onPress={() => copy(target.directory, t("common.copiedPath"))}
+              onPress={() => copy(target.branch!, t("workspaceMenu.copiedBranch"))}
               theme={theme}
             />
-            {target.branch ? (
-              <MenuItem
-                label={t("workspaceMenu.copyBranch")}
-                icon="Copy"
-                disabled={busy}
-                onPress={() => copy(target.branch!, t("workspaceMenu.copiedBranch"))}
-                theme={theme}
-              />
-            ) : null}
+          ) : null}
+          <MenuItem
+            label={t("workspaceMenu.rename")}
+            icon="Pencil"
+            disabled={busy}
+            onPress={() => {
+              setDraft(target.title);
+              goTo("rename");
+            }}
+            theme={theme}
+          />
+          {readable && canMarkRead(target.indicator) ? (
             <MenuItem
-              label={t("workspaceMenu.rename")}
-              icon="Pencil"
+              label={t("workspaceMenu.markRead")}
+              icon="CircleCheck"
               disabled={busy}
-              onPress={() => {
-                setDraft(target.title);
-                goTo("rename");
-              }}
+              onPress={() => void run(() => markRead([{ hostId: target.hostId, id: reference!.id }]), true)}
               theme={theme}
             />
-            {readable && canMarkRead(target.indicator) ? (
+          ) : null}
+          {readable && canMarkUnread(target.indicator) ? (
+            <MenuItem
+              label={t("workspaceMenu.markUnread")}
+              icon="Circle"
+              disabled={busy}
+              onPress={() =>
+                void run(async () => {
+                  const [failure] = await markUnread([{ hostId: target.hostId, id: reference!.id }]);
+                  if (failure) throw failure.error;
+                }, true)
+              }
+              theme={theme}
+            />
+          ) : null}
+          <MenuItem
+            label={target.pinned ? t("workspaceMenu.unpin") : t("workspaceMenu.pin")}
+            icon={target.pinned ? "PinOff" : "Pin"}
+            disabled={busy}
+            onPress={() => void run(() => handle().setPinned(!target.pinned), true)}
+            theme={theme}
+          />
+          <MenuItem
+            label={t("workspaceMenu.labels")}
+            icon="Tag"
+            disabled={busy}
+            onPress={() => goTo("labels")}
+            trailing={<Icon name="ChevronRight" color={theme.colors.foregroundMuted} size={14} />}
+            theme={theme}
+          />
+          {forestNode && registeredActions.length > 0 ? (
+            <>
+              <View style={{ height: 1, backgroundColor: theme.colors.border, marginVertical: 4 }} />
+              {registeredActions.map((action) => {
+                const actionLabel =
+                  typeof action.label === "function" ? action.label(extensionCtx) : action.label;
+                const isSetParent = action.id === "fdx.hierarchy.setParent";
+                return (
+                  <MenuItem
+                    key={action.id}
+                    label={actionLabel}
+                    icon={action.icon ?? null}
+                    danger={action.destructive}
+                    disabled={busy}
+                    trailing={
+                      isSetParent ? (
+                        <Icon name="ChevronRight" color={theme.colors.foregroundMuted} size={14} />
+                      ) : undefined
+                    }
+                    onPress={() => {
+                      if (isSetParent) {
+                        goTo("set-parent");
+                        return;
+                      }
+                      void run(async () => {
+                        await action.onSelect(extensionCtx);
+                      }, true);
+                    }}
+                    theme={theme}
+                  />
+                );
+              })}
+            </>
+          ) : null}
+          <View style={{ height: 1, backgroundColor: theme.colors.border, marginVertical: 4 }} />
+          <MenuItem
+            label={t("workspaceMenu.archiveEllipsis")}
+            icon="Archive"
+            danger
+            disabled={busy}
+            onPress={() => goTo("archive")}
+            theme={theme}
+          />
+        </>
+      ) : null}
+
+      {target && page === "rename" ? (
+        <View style={{ gap: 12, padding: 6 }}>
+          <TextInput
+            value={draft}
+            onChangeText={setDraft}
+            onSubmitEditing={saveTitle}
+            placeholder={target.name}
+            placeholderTextColor={theme.colors.foregroundMuted}
+            maxLength={200}
+            autoFocus
+            selectTextOnFocus
+            accessibilityLabel={t("workspaceMenu.titleInput")}
+            style={inputStyle(theme)}
+          />
+          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 16 }}>
+            {t("workspaceMenu.renameHint")}
+          </Text>
+          <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+            <Button label={t("common.back")} onPress={() => goTo("menu")} theme={theme} />
+            <Button label={t("common.save")} tone="primary" disabled={busy} onPress={saveTitle} theme={theme} />
+          </View>
+        </View>
+      ) : null}
+
+      {target && page === "labels" ? (
+        <>
+          <View style={{ padding: 2, paddingBottom: 6 }}>
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              onSubmitEditing={submitQuery}
+              placeholder={t("workspaceMenu.labelSearch")}
+              placeholderTextColor={theme.colors.foregroundMuted}
+              maxLength={64}
+              autoFocus
+              accessibilityLabel={t("workspaceMenu.labelSearch")}
+              style={{ ...inputStyle(theme), paddingHorizontal: 9 }}
+            />
+          </View>
+          {knownLabels.length === 0 && !canCreate ? (
+            <Text
+              style={{
+                color: theme.colors.foregroundMuted,
+                fontSize: 13,
+                lineHeight: 18,
+                paddingHorizontal: 10,
+                paddingVertical: 8,
+              }}
+            >
+              {t("workspaceMenu.noLabels")}
+            </Text>
+          ) : null}
+          {matches.map((label) => {
+            const assigned = target.labels.includes(label);
+            return (
               <MenuItem
-                label={t("workspaceMenu.markRead")}
-                icon="CircleCheck"
+                key={label}
+                label={label}
+                icon={assigned ? "SquareCheck" : "Square"}
+                iconColor={assigned ? theme.colors.foreground : theme.colors.foregroundMuted}
+                role="checkbox"
+                checked={assigned}
                 disabled={busy}
-                onPress={() => void run(() => markRead([{ hostId: target.hostId, id: reference!.id }]), true)}
+                onPress={() => toggleLabel(label)}
                 theme={theme}
               />
-            ) : null}
-            {readable && canMarkUnread(target.indicator) ? (
-              <MenuItem
-                label={t("workspaceMenu.markUnread")}
-                icon="Circle"
+            );
+          })}
+          {canCreate ? (
+            <MenuItem
+              label={t("workspaceMenu.createLabel", { name: search })}
+              icon="Plus"
+              disabled={busy}
+              onPress={() => createLabel(search)}
+              theme={theme}
+            />
+          ) : null}
+        </>
+      ) : null}
+
+      {target && page === "set-parent" ? (
+        <>
+          <View style={{ padding: 2, paddingBottom: 6 }}>
+            <TextInput
+              value={parentQuery}
+              onChangeText={setParentQuery}
+              placeholder={t("hierarchy.setParentSearch")}
+              placeholderTextColor={theme.colors.foregroundMuted}
+              maxLength={80}
+              autoFocus
+              accessibilityLabel={t("hierarchy.setParentSearch")}
+              style={{ ...inputStyle(theme), paddingHorizontal: 9 }}
+            />
+          </View>
+          {eligibleParents.length === 0 ? (
+            <Text
+              style={{
+                color: theme.colors.foregroundMuted,
+                fontSize: 13,
+                lineHeight: 18,
+                paddingHorizontal: 10,
+                paddingVertical: 8,
+              }}
+            >
+              {t("hierarchy.noEligibleParents")}
+            </Text>
+          ) : (
+            <ScrollView style={{ maxHeight: 240 }}>
+              {eligibleParents.map((candidate) => (
+                <MenuItem
+                  key={candidate.workspace.key}
+                  label={candidate.workspace.title}
+                  icon={
+                    candidate.workspace.projectKey === forestNode?.workspace.projectKey
+                      ? "CornerDownRight"
+                      : "Square"
+                  }
+                  disabled={busy}
+                  trailing={
+                    candidate.workspace.projectKey !== forestNode?.workspace.projectKey ? (
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          color: theme.colors.foregroundMuted,
+                          fontSize: 11,
+                          maxWidth: 90,
+                        }}
+                      >
+                        {candidate.workspace.projectName}
+                      </Text>
+                    ) : undefined
+                  }
+                  onPress={() => chooseParent(candidate)}
+                  theme={theme}
+                />
+              ))}
+            </ScrollView>
+          )}
+        </>
+      ) : null}
+
+      {target && page === "archive" ? (
+        <View style={{ gap: 10, padding: 6 }}>
+          <Text style={{ color: theme.colors.foreground, fontSize: 13, lineHeight: 18 }}>
+            {descendantCount > 0
+              ? t("hierarchy.archiveWithChildrenHint", { name: target.title, count: descendantCount })
+              : t("workspaceMenu.archiveConfirm", { name: target.title })}
+          </Text>
+          {attachedSubAgents.length > 0 ? (
+            <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 16 }}>
+              {t("hierarchy.archiveDetachAgentsHint", { count: attachedSubAgents.length })}
+            </Text>
+          ) : null}
+          {descendantCount > 0 && forestNode ? (
+            <View style={{ gap: 8 }}>
+              <Button
+                label={t("hierarchy.archiveOnlyPromote", { count: descendantCount })}
                 disabled={busy}
                 onPress={() =>
-                  void run(async () => {
-                    const [failure] = await markUnread([{ hostId: target.hostId, id: reference!.id }]);
-                    if (failure) throw failure.error;
-                  }, true)
+                  void run(
+                    () => archiveWorkspacePromoteChildren(paseo, forestNode, attachedSubAgents),
+                    true,
+                  )
                 }
                 theme={theme}
               />
-            ) : null}
-            <MenuItem
-              label={target.pinned ? t("workspaceMenu.unpin") : t("workspaceMenu.pin")}
-              icon={target.pinned ? "PinOff" : "Pin"}
-              disabled={busy}
-              onPress={() => void run(() => handle().setPinned(!target.pinned), true)}
-              theme={theme}
-            />
-            <MenuItem
-              label={t("workspaceMenu.labels")}
-              icon="Tag"
-              disabled={busy}
-              onPress={() => goTo("labels")}
-              trailing={<Icon name="ChevronRight" color={theme.colors.foregroundMuted} size={14} />}
-              theme={theme}
-            />
-            <MenuItem label={t("workspaceMenu.archiveEllipsis")} icon="Archive" danger disabled={busy} onPress={() => goTo("archive")} theme={theme} />
-          </>
-        ) : null}
-
-        {target && page === "rename" ? (
-          <View style={{ gap: 12, padding: 6 }}>
-            <TextInput
-              value={draft}
-              onChangeText={setDraft}
-              onSubmitEditing={saveTitle}
-              placeholder={target.name}
-              placeholderTextColor={theme.colors.foregroundMuted}
-              maxLength={200}
-              autoFocus
-              selectTextOnFocus
-              accessibilityLabel={t("workspaceMenu.titleInput")}
-              style={inputStyle(theme)}
-            />
-            <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 16 }}>
-              {t("workspaceMenu.renameHint")}
-            </Text>
-            <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
-              <Button label={t("common.back")} onPress={() => goTo("menu")} theme={theme} />
-              <Button label={t("common.save")} tone="primary" disabled={busy} onPress={saveTitle} theme={theme} />
-            </View>
-          </View>
-        ) : null}
-
-        {target && page === "labels" ? (
-          <>
-            <View style={{ padding: 2, paddingBottom: 6 }}>
-              <TextInput
-                value={query}
-                onChangeText={setQuery}
-                onSubmitEditing={submitQuery}
-                placeholder={t("workspaceMenu.labelSearch")}
-                placeholderTextColor={theme.colors.foregroundMuted}
-                maxLength={64}
-                autoFocus
-                accessibilityLabel={t("workspaceMenu.labelSearch")}
-                // 1px border + 9px padding puts the text where row content starts (10px).
-                style={{ ...inputStyle(theme), paddingHorizontal: 9 }}
-              />
-            </View>
-            {knownLabels.length === 0 && !canCreate ? (
-              <Text
-                style={{ color: theme.colors.foregroundMuted, fontSize: 13, lineHeight: 18, paddingHorizontal: 10, paddingVertical: 8 }}
-              >
-                {t("workspaceMenu.noLabels")}
-              </Text>
-            ) : null}
-            {matches.map((label) => {
-              const assigned = target.labels.includes(label);
-              return (
-                <MenuItem
-                  key={label}
-                  label={label}
-                  icon={assigned ? "SquareCheck" : "Square"}
-                  iconColor={assigned ? theme.colors.foreground : theme.colors.foregroundMuted}
-                  role="checkbox"
-                  checked={assigned}
-                  disabled={busy}
-                  onPress={() => toggleLabel(label)}
-                  theme={theme}
-                />
-              );
-            })}
-            {canCreate ? (
-              <MenuItem
-                label={t("workspaceMenu.createLabel", { name: search })}
-                icon="Plus"
+              <Button
+                label={t("hierarchy.archiveWithDescendants", { count: descendantCount })}
+                tone="danger"
                 disabled={busy}
-                onPress={() => createLabel(search)}
+                onPress={() =>
+                  void run(
+                    () => archiveWorkspaceWithDescendants(paseo, forestNode, localAgentSummaries),
+                    true,
+                  )
+                }
                 theme={theme}
               />
-            ) : null}
-          </>
-        ) : null}
-
-        {target && page === "archive" ? (
-          <View style={{ gap: 12, padding: 6 }}>
-            <Text style={{ color: theme.colors.foreground, fontSize: 13, lineHeight: 18 }}>
-              {t("workspaceMenu.archiveConfirm", { name: target.title })}
-            </Text>
+              <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+                <Button label={t("common.cancel")} onPress={() => goTo("menu")} theme={theme} />
+              </View>
+            </View>
+          ) : (
             <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
               <Button label={t("common.cancel")} onPress={() => goTo("menu")} theme={theme} />
               <Button
                 label={t("workspaceMenu.archive")}
                 tone="danger"
                 disabled={busy}
-                onPress={() => void run(() => handle().archive(), true)}
+                onPress={() =>
+                  void run(async () => {
+                    if (attachedSubAgents.length > 0) {
+                      await detachLocalSubAgents(paseo, attachedSubAgents);
+                    }
+                    const result = await handle().archive();
+                    if (result.error) throw new Error(result.error);
+                  }, true)
+                }
                 theme={theme}
               />
             </View>
-          </View>
-        ) : null}
+          )}
+        </View>
+      ) : null}
 
-        {error ? (
-          <Text style={{ color: theme.colors.statusDanger, fontSize: 12, marginTop: 6, paddingHorizontal: 10 }}>{error}</Text>
-        ) : null}
+      {error ? (
+        <Text style={{ color: theme.colors.statusDanger, fontSize: 12, marginTop: 6, paddingHorizontal: 10 }}>
+          {error}
+        </Text>
+      ) : null}
     </Dropdown>
   );
 }

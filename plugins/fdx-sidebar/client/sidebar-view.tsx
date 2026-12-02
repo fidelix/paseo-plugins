@@ -1,8 +1,8 @@
 import type { PluginWorkspaceSnapshot, WorkspaceIndicator } from "@getpaseo/plugin";
 import type { PluginSidebarViewProps } from "@getpaseo/plugin/client";
-import { type WorkspaceRef, useHosts, useProjects, useWorkspaces } from "@getpaseo/plugin/client";
-import { Fragment, type ReactNode, useCallback, useMemo, useRef, useState } from "react";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { type WorkspaceRef, useHosts, usePaseo, useProjects, useWorkspaces } from "@getpaseo/plugin/client";
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { type DisplaySettings, LIST_INSET, type SortOrder, densityMetrics, displaySettings } from "../shared/display-settings";
 import {
@@ -50,9 +50,19 @@ import { useGroups } from "./groups";
 import { GroupMenu } from "./group-menu";
 import { MoveGroupModal, MoveProjectModal, type ProjectTarget } from "./move-project";
 import { NeedsYouSection } from "./needs-you";
-import { type RowNode, nestWorkspaces, rowTree, treeRows } from "./nesting";
-import { useHierarchy } from "./hierarchy";
 import { LegacyHierarchyMigrator } from "./migrate-legacy-hierarchy";
+import {
+  canReparentWorkspace,
+  collectDescendantNodesPostOrder,
+  flattenForestNodes,
+  getAncestorKeys,
+} from "../shared/forest-engine";
+import {
+  detachWorkspaceToRoot,
+  setWorkspaceParentMetadata,
+  useRegisterHierarchyActions,
+} from "./hierarchy-actions";
+import { type SidebarForestNode, useSidebarForest } from "./use-project-forest";
 import { ProjectMenu, type ProjectMenuTarget } from "./project-menu";
 import { BulkArchiveModal } from "./bulk-archive";
 import { applyStoredOrder, moveKey } from "../shared/pinned-order";
@@ -68,9 +78,9 @@ import { capSectionItems, cutoffOf } from "../shared/section-cap";
 import { useBadgeBridge } from "./badge-bridge";
 import { SelectionBar, useWorkspaceSelection } from "./selection";
 import { TOOLBAR_CLEARANCE, type ToolbarAction, ViewToolbar } from "./view-toolbar";
-import { WorkspaceActionsMenu } from "./workspace-actions";
+import { WorkspaceActionsMenu, type WorkspaceMenuPage } from "./workspace-actions";
 import { useProjectIdentities, WorkspaceDescriptorFeed } from "./workspace-descriptors";
-import { TreeWorkspaceRow } from "./agent-tree";
+import { TreeWorkspaceRow, useLocalAgentSummaries } from "./agent-tree";
 import { ProjectIcon } from "./project-icon";
 import { TREE_STEP } from "./workspace-row";
 import { SearchBox } from "./search-box";
@@ -95,6 +105,7 @@ interface CollapsedParents {
   groups?: string[];
   projects?: string[];
   sections?: string[];
+  children?: string[];
   pinned?: boolean;
 }
 
@@ -701,7 +712,10 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
   const [archivingMany, setArchivingMany] = useState<ProjectTarget | null>(null);
   const [projectMenu, setProjectMenu] = useState<ProjectMenuTarget | null>(null);
   const [groupMenuId, setGroupMenuId] = useState<string | null>(null);
-  const [menuFor, setMenuFor] = useState<WorkspaceRef | null>(null);
+  const [menuState, setMenuState] = useState<{ ref: WorkspaceRef; page: WorkspaceMenuPage } | null>(null);
+  const paseo = usePaseo();
+  const toast = useToast();
+  const localAgentSummaries = useLocalAgentSummaries();
   /** The ⋯ button the open workspace, project, or group menu drops from. */
   const [menuAnchor, setMenuAnchor] = useState<Anchor | null>(null);
   const openMenuAt = useCallback((event: unknown, open: () => void) => {
@@ -711,7 +725,13 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
     });
   }, []);
   const openWorkspaceMenu = useCallback(
-    (reference: WorkspaceRef, event: unknown) => openMenuAt(event, () => setMenuFor(reference)),
+    (reference: WorkspaceRef, event: unknown) =>
+      openMenuAt(event, () => setMenuState({ ref: reference, page: "menu" })),
+    [openMenuAt],
+  );
+  const openWorkspaceSafeArchive = useCallback(
+    (reference: WorkspaceRef, event: unknown) =>
+      openMenuAt(event, () => setMenuState({ ref: reference, page: "archive" })),
     [openMenuAt],
   );
   /** The heading whose plugin icon and color are being edited, or null when the editor is closed. */
@@ -902,51 +922,93 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
     [flatSections, capOptions, reveal],
   );
   const nesting = settings.nestSubAgents && grouping === "project";
-  const { parents: manualParents, setWorkspaceParent } = useHierarchy();
-  /** A parent set by dragging wins; otherwise, with nesting on, the workspace whose agent started it. */
-  const byParent = useCallback(
-    (workspace: Snapshot) => {
-      const manual = manualParents[workspace.ref.key];
-      if (manual !== undefined) return manual ?? [];
-      return nesting ? (workspace.parentWorkspace?.key ?? []) : [];
-    },
-    [manualParents, nesting],
-  );
-  /** Visible workspaces with a parent workspace, grouped by that workspace's key. */
-  const childGroups = useWorkspaces({
-    where: grouping === "project" ? where : matchNone,
-    orderBy: SORTERS[settings.sort],
-    groupBy: byParent,
+  const childrenCollapsedByDefault = settings.childrenCollapsedByDefault;
+  const isChildrenCollapsed = viewCollapse.isChildrenCollapsed;
+  const toggleChildren = viewCollapse.toggleChildren;
+
+  /** Expanded parent workspace keys so `buildProjectForest` computes accurate downward stems. */
+  const expandedChildrenKeys = useMemo(() => {
+    const expanded = new Set<string>();
+    for (const ref of pinned) {
+      if (!isChildrenCollapsed(ref.key, childrenCollapsedByDefault)) expanded.add(ref.key);
+    }
+    for (const project of projects) {
+      for (const ref of project.items) {
+        if (!isChildrenCollapsed(ref.key, childrenCollapsedByDefault)) expanded.add(ref.key);
+      }
+    }
+    return expanded;
+  }, [pinned, projects, isChildrenCollapsed, childrenCollapsedByDefault]);
+
+  const { globalForest, forestByProject } = useSidebarForest({
+    allWorkspaceGroups: projects.map((project) => ({
+      key: String(project.key),
+      title: project.title,
+      items: project.items,
+    })),
+    pinnedRefs: pinned,
+    where,
+    indicators,
+    identityOfKey,
+    maxDepth: settings.maxHierarchyDepth,
+    nestEnabled: nesting,
+    expandedChildrenKeys,
+    now,
   });
-  const nestedProjects = useMemo(() => {
-    // Saved orders hold each project's nested rows too; one combined list orders every set of siblings.
-    const stored = manualSort ? Object.values(ordersByIdentity).flat() : [];
-    const childrenByParent = new Map(
-      childGroups.map((group) => [
-        String(group.key),
-        stored.length > 0 ? applyStoredOrder(group.items, stored, (reference) => reference.key) : group.items,
-      ]),
-    );
-    return new Map(projects.map((project) => [String(project.key), nestWorkspaces(project.items, childrenByParent)]));
-  }, [projects, childGroups, manualSort, ordersByIdentity]);
-  /** Each project's top-level rows within its cap; a nested row goes with its top-level row. */
+
+  // Dogfood FDX Sidebar Extension API v1 (`registerWorkspaceAction`) for Orca hierarchy & subagent actions.
+  useRegisterHierarchyActions({
+    paseo,
+    localAgentSummaries,
+    onOpenSetParentPicker: (workspaceKey) => {
+      const node = globalForest.nodeByKey.get(workspaceKey);
+      if (node) setMenuState({ ref: node.workspace.reference, page: "set-parent" });
+    },
+    onNotify: (message, variant) => toast.show(message, { variant }),
+  });
+
+  /** Each project's top-level forest roots within its cap; a nested subtree moves with its root. */
   const cappedProjects = useMemo(
     () =>
       new Map(
-        [...nestedProjects].map(([projectKey, rows]) => [
+        projects.map((project) => {
+          const projectKey = String(project.key);
+          const roots = forestByProject.get(projectKey)?.roots ?? [];
+          return [
+            projectKey,
+            capSectionItems(
+              roots,
+              (root) => [
+                root.workspace.key,
+                ...collectDescendantNodesPostOrder(root).map((child) => child.workspace.key),
+              ],
+              {
+                ...capOptions,
+                revealed: reveal.has(projectKey),
+              },
+            ),
+          ];
+        }),
+      ),
+    [projects, forestByProject, capOptions, reveal],
+  );
+
+  /** Every displayed row per project (visible under expanded subtrees), depth first, for drag-and-drop. */
+  const projectRows = useMemo(
+    () =>
+      new Map(
+        [...cappedProjects].map(([projectKey, capped]) => [
           projectKey,
-          capSectionItems(rows, (row) => [row.reference.key, ...row.descendants.map((child) => child.reference.key)], {
-            ...capOptions,
-            revealed: reveal.has(projectKey),
-          }),
+          flattenForestNodes(capped.visible, (key) => expandedChildrenKeys.has(key)).map(
+            (node): TreeRow => ({
+              key: node.workspace.key,
+              parentKey: node.parentKey,
+              depth: node.depth,
+            }),
+          ),
         ]),
       ),
-    [nestedProjects, capOptions, reveal],
-  );
-  /** Every displayed row per project, nested ones included, depth first. */
-  const projectRows = useMemo(
-    () => new Map([...cappedProjects].map(([projectKey, rows]) => [projectKey, treeRows(rows.visible)])),
-    [cappedProjects],
+    [cappedProjects, expandedChildrenKeys],
   );
   /** Full orders, before filters, so a drag made while filtered keeps the hidden items' places. */
   const fullProjectOrder = (projectKey: string): string[] => {
@@ -1040,13 +1102,38 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
       const group = groupsDoc.groups.find((entry) => entry.id === groupId);
       return group ? (parentOf(groupsDoc, group)?.id ?? null) : null;
     },
-    pinnedKeys: pinned.map((reference) => reference.key),
+    pinnedKeys: globalForest.pinned.map((node) => node.workspace.key),
     projectKeys: containerProjectKeys,
     workspaceRows: (projectKey) => projectRows.get(projectKey) ?? NO_ROWS,
+    maxDepth: settings.maxHierarchyDepth,
     onDrop: (item: DragItem, target: DropTarget) => {
-      if (item.kind === "workspace" && target.kind === "nest") void setWorkspaceParent(item.key, target.parentKey);
+      const commitParentMetadata = (workspaceKey: string, parentKey: string | null) => {
+        const childNode = globalForest.nodeByKey.get(workspaceKey);
+        if (!childNode) return;
+        if (parentKey === null) {
+          if (childNode.parentKey !== null) {
+            void detachWorkspaceToRoot(paseo, childNode.workspace.reference).catch((error: unknown) =>
+              toast.show(error instanceof Error ? error.message : String(error), { variant: "error" }),
+            );
+          }
+          return;
+        }
+        const parentNode = globalForest.nodeByKey.get(parentKey);
+        if (!parentNode) return;
+        if (!canReparentWorkspace(globalForest, workspaceKey, parentKey, settings.maxHierarchyDepth)) return;
+        void setWorkspaceParentMetadata(paseo, childNode.workspace.reference, parentNode.workspace.id).catch(
+          (error: unknown) =>
+            toast.show(error instanceof Error ? error.message : String(error), { variant: "error" }),
+        );
+        if (isChildrenCollapsed(parentKey, childrenCollapsedByDefault)) {
+          void viewCollapse.expand({ children: [parentKey] });
+        }
+      };
+      if (item.kind === "workspace" && target.kind === "nest") {
+        commitParentMetadata(item.key, target.parentKey);
+      }
       if (item.kind === "workspace" && target.kind === "place") {
-        void setWorkspaceParent(item.key, target.parentKey);
+        commitParentMetadata(item.key, target.parentKey);
         // Saves the displayed order with the row moved (pinned rows excluded), which also drops archived workspaces.
         // A spot among siblings needs a saved order, so this turns Manual order on.
         const rows = projectRows.get(item.projectKey) ?? NO_ROWS;
@@ -1062,7 +1149,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         if (!settings.manualOrder) void setOption("manualOrder", true);
       }
       if (item.kind === "pinned" && target.kind === "position") {
-        const keys = pinned.map((reference) => reference.key);
+        const keys = globalForest.pinned.map((node) => node.workspace.key);
         void setPinnedOrder(mergeVisibleOrder(fullPinnedOrder(), moveKey(keys, item.key, target.index)));
       }
       if (item.kind === "group" && target.kind === "position") {
@@ -1105,6 +1192,24 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
   const activeKey = active.workspace?.key ?? null;
   const activeKeyRef = useRef(activeKey);
   activeKeyRef.current = activeKey;
+
+  // Auto-expand collapsed ancestor workspaces whenever the active workspace is a hidden descendant.
+  const lastAutoExpandedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!activeKey || lastAutoExpandedRef.current === activeKey) return;
+    const ancestors = getAncestorKeys(globalForest, activeKey);
+    if (ancestors.length === 0) {
+      lastAutoExpandedRef.current = activeKey;
+      return;
+    }
+    const collapsedAncestors = ancestors.filter((ancestorKey) =>
+      isChildrenCollapsed(ancestorKey, childrenCollapsedByDefault),
+    );
+    lastAutoExpandedRef.current = activeKey;
+    if (collapsedAncestors.length > 0) {
+      void viewCollapse.expand({ children: collapsedAncestors });
+    }
+  }, [activeKey, globalForest, isChildrenCollapsed, childrenCollapsedByDefault, viewCollapse]);
   const allKeys = useMemo(
     () => new Set([...unfiltered.flatMap((group) => group.items.map((item) => item.key)), ...unfilteredPinned.map((item) => item.key)]),
     [unfiltered, unfilteredPinned],
@@ -1128,11 +1233,19 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
    * Where a workspace's row renders (the first label section in label grouping); null when it is not listed.
    * Used for the open workspace and for the latest one.
    */
+  const pinnedSubtreeKeys = useMemo(() => {
+    const set = new Set<string>();
+    for (const root of globalForest.pinned) {
+      set.add(root.workspace.key);
+      for (const child of collectDescendantNodesPostOrder(root)) set.add(child.workspace.key);
+    }
+    return set;
+  }, [globalForest.pinned]);
   const spotOf = useMemo(
     () =>
       (key: string | null): WorkspaceSpot | null => {
         if (!key) return null;
-        if (pinned.some((reference) => reference.key === key)) return { kind: "pinned" };
+        if (pinnedSubtreeKeys.has(key)) return { kind: "pinned" };
         if (grouping === "project") {
           const project = projects.find((entry) => entry.items.some((reference) => reference.key === key));
           if (!project) return null;
@@ -1145,7 +1258,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         const section = flatSections.find((entry) => entry.items.some((reference) => reference.key === key));
         return section ? { kind: "section", sectionKey: section.key } : null;
       },
-    [pinned, grouping, projects, groupsDoc, flatSections],
+    [pinnedSubtreeKeys, grouping, projects, groupsDoc, flatSections],
   );
   const activeSpot = spotOf(activeKey);
   /** The most recently prompted workspace on display. */
@@ -1153,17 +1266,35 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
   const latestKey = latestRef?.key ?? null;
   const latestSpot = spotOf(latestKey);
   /** Collapsed parents hiding a spot's row. */
-  const collapsedParents = (spot: WorkspaceSpot | null): CollapsedParents | null => {
+  const collapsedParents = (spot: WorkspaceSpot | null, workspaceKey: string | null): CollapsedParents | null => {
     if (!spot) return null;
-    if (spot.kind === "pinned") return pinnedCollapsed ? { pinned: true } : null;
+    const collapsedChildAncestors = workspaceKey
+      ? getAncestorKeys(globalForest, workspaceKey).filter((ancestorKey) =>
+          isChildrenCollapsed(ancestorKey, childrenCollapsedByDefault),
+        )
+      : [];
+    if (spot.kind === "pinned") {
+      return pinnedCollapsed || collapsedChildAncestors.length > 0
+        ? {
+            pinned: pinnedCollapsed || undefined,
+            children: collapsedChildAncestors.length > 0 ? collapsedChildAncestors : undefined,
+          }
+        : null;
+    }
     if (spot.kind === "section")
       return isCollapsed("sections", spot.sectionKey) ? { sections: [spot.sectionKey] } : null;
     const groups = spot.groupIds.filter((id) => isCollapsed("groups", id));
     const projectIds = isCollapsed("projects", spot.projectKey) ? [spot.projectKey] : [];
-    return groups.length > 0 || projectIds.length > 0 ? { groups, projects: projectIds } : null;
+    return groups.length > 0 || projectIds.length > 0 || collapsedChildAncestors.length > 0
+      ? {
+          groups: groups.length > 0 ? groups : undefined,
+          projects: projectIds.length > 0 ? projectIds : undefined,
+          children: collapsedChildAncestors.length > 0 ? collapsedChildAncestors : undefined,
+        }
+      : null;
   };
-  const activeCollapsed = collapsedParents(activeSpot);
-  const latestCollapsed = collapsedParents(latestSpot);
+  const activeCollapsed = collapsedParents(activeSpot, activeKey);
+  const latestCollapsed = collapsedParents(latestSpot, latestKey);
   const viewportRef = useRef<View>(null);
   useBadgeBridge(viewportRef, !OFFICIAL_ROW_BADGES);
   const jump = useJumpToRow(drag.scrollRef, viewportRef, activeKey);
@@ -1331,49 +1462,66 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
       ) : null
     ) : (
       <>
-        {(cappedProjects.get(key)?.visible ?? []).map((row) => {
-        /** A workspace block: its row (the drag handle) and, inside the same block, the rows nested under it. */
-        const renderNode = (node: RowNode, depth: number, parentKey: string | null): ReactNode => {
-          const rowRef = node.reference;
-          const rowItem: DragItem = { kind: "workspace", key: rowRef.key, projectKey: key, groupId };
-          return (
-            <DragBlock
-              key={rowRef.key}
-              drag={drag}
-              lifted={drag.isDragging(rowItem)}
-              raised={draggedAncestors.has(rowRef.key)}
-              onLayout={drag.onWorkspaceLayout(rowRef.key, parentKey)}
-              theme={theme}
-            >
-              <DragHandle drag={drag} item={rowItem}>
-                {trackRow(
-                  <TreeWorkspaceRow
-                    reference={rowRef}
-                    active={active.workspace?.key === rowRef.key}
-                    navigation={navigation}
-                    theme={theme}
-                    settings={settings}
-                    {...hostBadge(rowRef)}
-                    depth={depth}
-                    simple={depth > 0 && !settings.fullNestedRows}
-                    projectInHeading
-                    pressProps={pressProps}
-                    onMenu={openWorkspaceMenu}
-                    selected={selectedOf(rowRef.key)}
-                    onSelectPress={onSelectPress}
-                  />,
-                  rowRef.key,
-                  {
-                    active: activeSpot?.kind === "project" && activeSpot.projectKey === key && rowRef.key === activeKey,
-                    latest: latestSpot?.kind === "project" && latestSpot.projectKey === key && rowRef.key === latestKey,
-                  },
-                )}
-              </DragHandle>
-              {node.children.map((child) => renderNode(child, depth + 1, rowRef.key))}
-            </DragBlock>
-          );
-        };
-        return renderNode(rowTree(row), 0, null);
+        {(cappedProjects.get(key)?.visible ?? []).map((rootNode) => {
+          /** A workspace block: its row (the drag handle) and, inside the same block, its Orca subtree. */
+          const renderNode = (node: SidebarForestNode): ReactNode => {
+            const rowRef = node.workspace.reference;
+            const rowItem: DragItem = { kind: "workspace", key: rowRef.key, projectKey: key, groupId };
+            const hasChildren = node.children.length > 0;
+            const childrenCollapsed = hasChildren && isChildrenCollapsed(rowRef.key, childrenCollapsedByDefault);
+            return (
+              <DragBlock
+                key={rowRef.key}
+                drag={drag}
+                lifted={drag.isDragging(rowItem)}
+                raised={draggedAncestors.has(rowRef.key)}
+                onLayout={drag.onWorkspaceLayout(rowRef.key, node.parentKey)}
+                theme={theme}
+              >
+                <DragHandle drag={drag} item={rowItem}>
+                  {trackRow(
+                    <TreeWorkspaceRow
+                      reference={rowRef}
+                      active={active.workspace?.key === rowRef.key}
+                      navigation={navigation}
+                      theme={theme}
+                      settings={settings}
+                      {...hostBadge(rowRef)}
+                      depth={node.depth}
+                      forestNode={node}
+                      childrenCollapsed={childrenCollapsed}
+                      onToggleChildren={
+                        hasChildren
+                          ? () => void toggleChildren(rowRef.key, childrenCollapsedByDefault)
+                          : undefined
+                      }
+                      onOpenParentWorkspace={(parentRef) => navigation.openWorkspace(parentRef)}
+                      simple={node.depth > 0 && !settings.fullNestedRows}
+                      projectInHeading
+                      pressProps={pressProps}
+                      onMenu={openWorkspaceMenu}
+                      onRequestSafeArchive={openWorkspaceSafeArchive}
+                      selected={selectedOf(rowRef.key)}
+                      onSelectPress={onSelectPress}
+                    />,
+                    rowRef.key,
+                    {
+                      active:
+                        activeSpot?.kind === "project" &&
+                        activeSpot.projectKey === key &&
+                        rowRef.key === activeKey,
+                      latest:
+                        latestSpot?.kind === "project" &&
+                        latestSpot.projectKey === key &&
+                        rowRef.key === latestKey,
+                    },
+                  )}
+                </DragHandle>
+                {hasChildren && !childrenCollapsed ? node.children.map((child) => renderNode(child)) : null}
+              </DragBlock>
+            );
+          };
+          return renderNode(rootNode);
         })}
         {(cappedProjects.get(key)?.hidden ?? 0) > 0 ? (
           <ShowMoreRow
@@ -1611,7 +1759,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
               metrics={metrics}
             />
           ) : null}
-          {pinned.length > 0 ? (
+          {globalForest.pinned.length > 0 ? (
             <View
               onLayout={drag.onPinnedSectionLayout}
               style={drag.dragging?.kind === "pinned" ? { paddingBottom: 4, zIndex: 10 } : { paddingBottom: 4 }}
@@ -1620,7 +1768,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
                 <PinnedHeader
                   appearance={pinnedAppearance}
                   collapsed={pinnedCollapsed}
-                  count={pinned.length}
+                  count={globalForest.pinned.length}
                   onToggle={() => void togglePinned()}
                   onMenu={() => setEditingAppearance({ kind: "pinned" })}
                   theme={theme}
@@ -1631,41 +1779,73 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
               {pinnedCollapsed ? null : (
                 <>
                   <View onLayout={drag.onPinnedListLayout}>
-                    {pinned.map((reference) => {
-                      const item: DragItem = { kind: "pinned", key: reference.key };
-                      return (
-                        <DragBlock
-                          key={reference.key}
-                          drag={drag}
-                          lifted={drag.isDragging(item)}
-                          onLayout={drag.onPinnedLayout(reference.key)}
-                          theme={theme}
-                        >
-                          <DragHandle drag={drag} item={item}>
-                            {trackRow(
-                              <TreeWorkspaceRow
-                                reference={reference}
-                                active={active.workspace?.key === reference.key}
-                                navigation={navigation}
-                                theme={theme}
-                                settings={settings}
-                                pinned
-                                {...hostBadge(reference)}
-                                pressProps={pressProps}
-                                onMenu={openWorkspaceMenu}
-                                selected={selectedOf(reference.key)}
-                                onSelectPress={onSelectPress}
-                              />,
-                              reference.key,
-                              {
-                                active: activeSpot?.kind === "pinned" && reference.key === activeKey,
-                                latest: latestSpot?.kind === "pinned" && reference.key === latestKey,
-                              },
-                              true,
-                            )}
-                          </DragHandle>
-                        </DragBlock>
-                      );
+                    {globalForest.pinned.map((rootNode) => {
+                      const renderPinnedNode = (node: SidebarForestNode): ReactNode => {
+                        const reference = node.workspace.reference;
+                        const hasChildren = node.children.length > 0;
+                        const childrenCollapsed =
+                          hasChildren && isChildrenCollapsed(reference.key, childrenCollapsedByDefault);
+                        const row = trackRow(
+                          <TreeWorkspaceRow
+                            reference={reference}
+                            active={active.workspace?.key === reference.key}
+                            navigation={navigation}
+                            theme={theme}
+                            settings={settings}
+                            pinned={node.depth === 0}
+                            depth={node.depth}
+                            forestNode={node}
+                            childrenCollapsed={childrenCollapsed}
+                            onToggleChildren={
+                              hasChildren
+                                ? () => void toggleChildren(reference.key, childrenCollapsedByDefault)
+                                : undefined
+                            }
+                            onOpenParentWorkspace={(parentRef) => navigation.openWorkspace(parentRef)}
+                            simple={node.depth > 0 && !settings.fullNestedRows}
+                            {...hostBadge(reference)}
+                            pressProps={node.depth === 0 ? pressProps : undefined}
+                            onMenu={openWorkspaceMenu}
+                            onRequestSafeArchive={openWorkspaceSafeArchive}
+                            selected={selectedOf(reference.key)}
+                            onSelectPress={onSelectPress}
+                          />,
+                          reference.key,
+                          {
+                            active: activeSpot?.kind === "pinned" && reference.key === activeKey,
+                            latest: latestSpot?.kind === "pinned" && reference.key === latestKey,
+                          },
+                          true,
+                        );
+                        if (node.depth === 0) {
+                          const item: DragItem = { kind: "pinned", key: reference.key };
+                          return (
+                            <DragBlock
+                              key={reference.key}
+                              drag={drag}
+                              lifted={drag.isDragging(item)}
+                              onLayout={drag.onPinnedLayout(reference.key)}
+                              theme={theme}
+                            >
+                              <DragHandle drag={drag} item={item}>
+                                {row}
+                              </DragHandle>
+                              {hasChildren && !childrenCollapsed
+                                ? node.children.map((child) => renderPinnedNode(child))
+                                : null}
+                            </DragBlock>
+                          );
+                        }
+                        return (
+                          <View key={reference.key}>
+                            {row}
+                            {hasChildren && !childrenCollapsed
+                              ? node.children.map((child) => renderPinnedNode(child))
+                              : null}
+                          </View>
+                        );
+                      };
+                      return renderPinnedNode(rootNode);
                     })}
                   </View>
                 </>
@@ -1700,8 +1880,10 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
                           navigation={navigation}
                           theme={theme}
                           settings={settings}
+                          forestNode={globalForest.nodeByKey.get(reference.key)}
                           {...hostBadge(reference)}
                           onMenu={openWorkspaceMenu}
+                          onRequestSafeArchive={openWorkspaceSafeArchive}
                           selected={selectedOf(reference.key)}
                           onSelectPress={onSelectPress}
                         />,
@@ -1894,7 +2076,15 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         onClose={() => setEditingAppearance(null)}
         theme={theme}
       />
-      <WorkspaceActionsMenu reference={menuFor} anchor={menuAnchor} onClose={() => setMenuFor(null)} theme={theme} />
+      <WorkspaceActionsMenu
+        reference={menuState?.ref ?? null}
+        initialPage={menuState?.page ?? "menu"}
+        forest={globalForest}
+        maxDepth={settings.maxHierarchyDepth}
+        anchor={menuAnchor}
+        onClose={() => setMenuState(null)}
+        theme={theme}
+      />
     </View>
   );
 }

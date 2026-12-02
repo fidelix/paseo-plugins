@@ -4,19 +4,33 @@ import { usePaseo, useWorkspace } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { Fragment, memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Platform, Pressable, Text, View } from "react-native";
-import { type DensityMetrics, type DisplaySettings, ROW_FIELDS, type RowField, densityMetrics, fieldsOnLine } from "../shared/display-settings";
+import {
+  type DensityMetrics,
+  type DisplaySettings,
+  ROW_FIELDS,
+  type RowField,
+  densityMetrics,
+  fieldsOnLine,
+} from "../shared/display-settings";
+import type { ExtensionTone, WorkspaceMetaItem } from "../shared/extension-api";
+import type { ForestUrgency } from "../shared/forest";
+import { EMPTY_FDX_METADATA } from "../shared/metadata-keys";
+import { ChildrenSummaryChip, InlineFamilyRollup, LocalAgentsPill } from "./children-chip";
+import { useWorkspaceMetaItems } from "./extension-api";
 import { HostTag } from "./host-tag";
 import { type RowShows, WorkspaceHoverCard } from "./hover-card";
 import { rowHoverColor, useHoverState } from "./hover";
 import { useT } from "./i18n";
 import { useLabelFieldValues } from "./label-fields";
+import { LineageGuidesOverlay } from "./lineage-guides";
 import { PluginRowBadges, useHasPluginRowBadges } from "./paseo-compat";
 import { usePullRequestFieldValues } from "./pull-request-fields";
-import { useServiceFieldValues } from "./service-fields";
 import { canMarkRead } from "./read-state";
-import { STATUS_SLOT_SIZE, StatusIndicator } from "./status-indicator";
-import { lastActivityText, selectSnapshotFields, snapshotFieldText, useMinuteNow } from "./snapshot-fields";
 import { Checkbox } from "./selection";
+import { useServiceFieldValues } from "./service-fields";
+import { lastActivityText, selectSnapshotFields, snapshotFieldText, useMinuteNow } from "./snapshot-fields";
+import { STATUS_SLOT_SIZE, StatusIndicator } from "./status-indicator";
+import { type SidebarForestNode, buildExtensionContext } from "./use-project-forest";
 import { CAN_SHOW_INFO_CARD, pressModifiers } from "./web";
 
 type Navigation = PluginSidebarViewProps["navigation"];
@@ -28,6 +42,7 @@ type Navigation = PluginSidebarViewProps["navigation"];
 export type RowFieldValues = Partial<Record<RowField, ReactNode | null>>;
 
 const EMPTY_VALUES: RowFieldValues = {};
+const EMPTY_META_ITEMS: readonly WorkspaceMetaItem[] = [];
 const DOT_GAP = 8;
 /** Opacity of a quiet row title, as in Paseo's sidebar. */
 export const TITLE_DIM = 0.76;
@@ -37,6 +52,23 @@ const HAS_HOVER = Platform.OS === "web";
 const ACTION_SIZE = 28;
 /** How long the archive button waits for the confirming second press. */
 const ARCHIVE_CONFIRM_MS = 3000;
+
+function toneColor(theme: PluginTheme, tone: ExtensionTone | undefined): string {
+  switch (tone) {
+    case "accent":
+      return theme.colors.accent;
+    case "success":
+      return theme.colors.statusSuccess;
+    case "warning":
+      return theme.colors.statusWarning;
+    case "danger":
+      return theme.colors.statusDanger;
+    case "neutral":
+      return theme.colors.foreground;
+    default:
+      return theme.colors.foregroundMuted;
+  }
+}
 
 function formatCount(value: number): string {
   if (value < 1000) return String(value);
@@ -69,60 +101,170 @@ function DiffStats({
   );
 }
 
+/** Subtle pill rendered on line 2 for Orca hierarchy cues and Extension API v1 meta items. */
+function MetaPill({
+  label,
+  icon,
+  color,
+  onPress,
+  a11yLabel,
+  theme,
+  fontSize,
+}: {
+  label: string;
+  icon?: string;
+  color: string;
+  onPress?: () => void;
+  a11yLabel?: string;
+  theme: PluginTheme;
+  fontSize: number;
+}) {
+  const pillFontSize = Math.max(10, fontSize - 1);
+  const content = (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 3,
+        paddingHorizontal: 5,
+        paddingVertical: 0.5,
+        borderRadius: 4,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        backgroundColor: theme.colors.surface1,
+        maxWidth: 160,
+      }}
+    >
+      {icon ? <Icon name={icon} size={10} color={color} /> : null}
+      <Text
+        numberOfLines={1}
+        style={{
+          color,
+          fontSize: pillFontSize,
+          lineHeight: pillFontSize + 3,
+        }}
+      >
+        {label}
+      </Text>
+    </View>
+  );
+
+  if (!onPress) return content;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={a11yLabel ?? label}
+      onPress={(event) => {
+        (event as { stopPropagation?: () => void }).stopPropagation?.();
+        onPress();
+      }}
+      hitSlop={3}
+      style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}
+    >
+      {content}
+    </Pressable>
+  );
+}
+
+/** Renders declarative Extension API v1 line 2 pills (`registerWorkspaceMeta`). */
+function ExtensionMetaPills({
+  items,
+  theme,
+  fontSize,
+}: {
+  items: readonly WorkspaceMetaItem[];
+  theme: PluginTheme;
+  fontSize: number;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <>
+      {items.map((item) => (
+        <MetaPill
+          key={item.id}
+          label={item.label}
+          icon={item.icon}
+          color={toneColor(theme, item.tone)}
+          onPress={item.onPress}
+          a11yLabel={item.tooltip ?? item.label}
+          theme={theme}
+          fontSize={fontSize}
+        />
+      ))}
+    </>
+  );
+}
+
 /**
- * A secondary line. Renders nothing when none of its fields has a value, so the row collapses.
- * A flex row with centered items (not one Text), so icon fields line up with text fields on every platform.
- * Only the last field shrinks (with an ellipsis when it is text); anything still too wide is clipped,
- * so the line is cut from the end like a single truncated Text. Weighted shrinking would ellipsize
- * earlier fields by fractions of a pixel.
- * Other plugins' badges trail the fields without a separator, as on Paseo's own rows: they may render nothing,
- * so the line cannot tell whether a separator would sit next to anything.
+ * A secondary line. Renders nothing when none of its fields or trailing pills has a value,
+ * so the row collapses cleanly.
  */
 function FieldLine({
   fields,
   values,
+  leading,
   badges,
   theme,
   metrics,
 }: {
   fields: RowField[];
   values: RowFieldValues;
+  leading?: ReactNode;
   badges: ReactNode;
   theme: PluginTheme;
   metrics: DensityMetrics;
 }) {
-  const present = fields.filter((field) => values[field] != null && values[field] !== false && values[field] !== "");
-  if (present.length === 0 && !badges) return null;
+  const present = fields.filter(
+    (field) => values[field] != null && values[field] !== false && values[field] !== "",
+  );
+  if (present.length === 0 && !leading && !badges) return null;
   const text = {
     color: theme.colors.foregroundMuted,
     fontSize: metrics.secondaryFontSize,
     lineHeight: metrics.secondaryLineHeight,
   };
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", overflow: "hidden", paddingLeft: STATUS_SLOT_SIZE + DOT_GAP }}>
-      {present.map((field, index) => {
-        const value = values[field];
-        const shrink = index === present.length - 1 ? 1 : 0;
-        return (
-          <Fragment key={field}>
-            {index > 0 ? <Text style={[text, { flexShrink: 0 }]}>{" · "}</Text> : null}
-            {typeof value === "string" || typeof value === "number" ? (
-              <Text numberOfLines={1} style={[text, { flexShrink: shrink, minWidth: 0 }]}>
-                {value}
-              </Text>
-            ) : (
-              <View style={{ flexShrink: shrink, minWidth: 0 }}>{value}</View>
-            )}
-          </Fragment>
-        );
-      })}
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        overflow: "hidden",
+        paddingLeft: STATUS_SLOT_SIZE + DOT_GAP,
+        gap: leading ? 6 : 0,
+      }}
+    >
+      {leading ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 }}>
+          {leading}
+        </View>
+      ) : null}
+      {present.length > 0 ? (
+        <View style={{ flexDirection: "row", alignItems: "center", overflow: "hidden", flexShrink: 1, minWidth: 0 }}>
+          {present.map((field, index) => {
+            const value = values[field];
+            const shrink = index === present.length - 1 ? 1 : 0;
+            return (
+              <Fragment key={field}>
+                {index > 0 ? <Text style={[text, { flexShrink: 0 }]}>{" · "}</Text> : null}
+                {typeof value === "string" || typeof value === "number" ? (
+                  <Text numberOfLines={1} style={[text, { flexShrink: shrink, minWidth: 0 }]}>
+                    {value}
+                  </Text>
+                ) : (
+                  <View style={{ flexShrink: shrink, minWidth: 0 }}>{value}</View>
+                )}
+              </Fragment>
+            );
+          })}
+        </View>
+      ) : null}
       {badges ? (
         <View
           style={{
             flexDirection: "row",
             alignItems: "center",
             gap: 6,
-            marginLeft: present.length > 0 ? 6 : 0,
+            marginLeft: present.length > 0 && !leading ? 6 : 0,
             flexShrink: 1,
             minWidth: 0,
           }}
@@ -134,7 +276,11 @@ function FieldLine({
   );
 }
 
-type DisclosureLabel = "tree.expandAgents" | "tree.collapseAgents" | "tree.expandSubAgents" | "tree.collapseSubAgents";
+type DisclosureLabel =
+  | "tree.expandAgents"
+  | "tree.collapseAgents"
+  | "tree.expandSubAgents"
+  | "tree.collapseSubAgents";
 
 export interface Disclosure {
   readonly expanded: boolean;
@@ -143,12 +289,19 @@ export interface Disclosure {
   readonly labels: { readonly expand: DisclosureLabel; readonly collapse: DisclosureLabel };
 }
 
+export interface LocalAgentsBadgeProps {
+  readonly count: number;
+  readonly urgent: ForestUrgency;
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+}
+
 /** Width of the chevron in the gutter left of a row's status slot. */
 export const DISCLOSURE_WIDTH = 14;
 /** Indentation per tree level: the status slot plus its gap, so a child's dot sits under its parent's title. */
 export const TREE_STEP = STATUS_SLOT_SIZE + DOT_GAP;
 
-/** Left padding of a workspace row, which agent rows under it build on. */
+/** Left padding of a workspace row, which local agent rows under it build on. */
 export function workspaceRowPadding(
   options: { indent?: number; pinned?: boolean; depth?: number },
   metrics: DensityMetrics,
@@ -190,7 +343,10 @@ export function DisclosureButton({
       accessibilityRole="button"
       accessibilityLabel={t(disclosure.expanded ? disclosure.labels.collapse : disclosure.labels.expand, { name })}
       accessibilityState={{ expanded: disclosure.expanded }}
-      onPress={disclosure.onToggle}
+      onPress={(event) => {
+        (event as { stopPropagation?: () => void }).stopPropagation?.();
+        disclosure.onToggle();
+      }}
       onHoverIn={() => {
         setHovered(true);
         hover?.enter();
@@ -213,7 +369,11 @@ export function DisclosureButton({
         opacity: !visible ? 0 : pressed ? 0.6 : 1,
       })}
     >
-      <Icon name={disclosure.expanded ? "ChevronDown" : "ChevronRight"} color={theme.colors.foregroundMuted} size={12} />
+      <Icon
+        name={disclosure.expanded ? "ChevronDown" : "ChevronRight"}
+        color={theme.colors.foregroundMuted}
+        size={12}
+      />
     </Pressable>
   );
 }
@@ -260,7 +420,10 @@ function ActionButton({
         setHovered(false);
         hover.leave();
       }}
-      onPress={onPress}
+      onPress={(event) => {
+        (event as { stopPropagation?: () => void }).stopPropagation?.();
+        onPress(event);
+      }}
       hitSlop={4}
       style={({ pressed }) => ({
         minWidth: ACTION_SIZE,
@@ -282,12 +445,15 @@ function ActionButton({
 }
 
 /**
- * Archive and ⋯, sliding in from past the row's right edge while the row is hovered. Archiving asks for a second
- * press, since plugins cannot undo an archive the way Paseo's own row can.
+ * Archive and ⋯, sliding in from past the row's right edge while the row is hovered.
+ * When a parent workspace has nested children, Archive routes directly to the safe Archive
+ * dialog (`promote children` vs `archive with descendants`) so children are never orphaned.
  */
 function HoverActions({
   reference,
   name,
+  requiresSafeArchive,
+  onRequestSafeArchive,
   onMenu,
   hover,
   theme,
@@ -295,6 +461,8 @@ function HoverActions({
 }: {
   reference: WorkspaceRef;
   name: string;
+  requiresSafeArchive: boolean;
+  onRequestSafeArchive?: (reference: WorkspaceRef, event: unknown) => void;
   /** `event` is the ⋯ press, to place the menu under the button. */
   onMenu(reference: WorkspaceRef, event: unknown): void;
   hover: HoverReport;
@@ -313,7 +481,11 @@ function HoverActions({
       if (timer.current) clearTimeout(timer.current);
     };
   }, [slide]);
-  const archive = () => {
+  const archive = (event: unknown) => {
+    if (requiresSafeArchive && onRequestSafeArchive) {
+      onRequestSafeArchive(reference, event);
+      return;
+    }
     if (!confirming) {
       setConfirming(true);
       timer.current = setTimeout(() => setConfirming(false), ARCHIVE_CONFIRM_MS);
@@ -329,9 +501,10 @@ function HoverActions({
           if (result.error) toast.show(t("row.archiveFailed", { error: result.error }), { variant: "error" });
         },
         (failure: unknown) =>
-          toast.show(t("row.archiveFailed", { error: failure instanceof Error ? failure.message : String(failure) }), {
-            variant: "error",
-          }),
+          toast.show(
+            t("row.archiveFailed", { error: failure instanceof Error ? failure.message : String(failure) }),
+            { variant: "error" },
+          ),
       );
   };
   return (
@@ -353,7 +526,13 @@ function HoverActions({
         theme={theme}
       >
         {confirming ? (
-          <Text style={{ color: theme.colors.statusDanger, fontSize: metrics.secondaryFontSize, lineHeight: metrics.primaryLineHeight }}>
+          <Text
+            style={{
+              color: theme.colors.statusDanger,
+              fontSize: metrics.secondaryFontSize,
+              lineHeight: metrics.primaryLineHeight,
+            }}
+          >
             {t("row.archiveConfirm")}
           </Text>
         ) : null}
@@ -369,6 +548,23 @@ function HoverActions({
     </Animated.View>
   );
 }
+
+const EMPTY_EXTENSION_CTX = {
+  workspaceKey: "",
+  workspaceId: "",
+  hostId: "",
+  projectKey: "",
+  projectName: "",
+  title: "",
+  branch: null,
+  pinned: false,
+  metadata: {},
+  fdx: EMPTY_FDX_METADATA,
+  depth: 0,
+  parentWorkspaceKey: null,
+  descendantCount: 0,
+  localAgentCount: 0,
+};
 
 export const WorkspaceRow = memo(function WorkspaceRow({
   reference,
@@ -387,7 +583,13 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   depth = 0,
   pressProps,
   onMenu,
+  onRequestSafeArchive,
   disclosure,
+  localAgentsBadge,
+  forestNode,
+  childrenCollapsed = false,
+  onToggleChildren,
+  onOpenParentWorkspace,
   simple = false,
   projectInHeading = false,
   selected,
@@ -416,11 +618,22 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   depth?: number;
   /** Long-press handling for the row (drag arming on touch). */
   pressProps?: { onLongPress?(): void; onPressOut?(): void; delayLongPress?: number };
-  /** Opens the workspace ⋯ actions menu. */
-  /** `event` is the ⋯ press, to place the menu under the button. */
+  /** Opens the workspace ⋯ actions menu (`event` places the menu under the button). */
   onMenu(reference: WorkspaceRef, event: unknown): void;
-  /** A chevron in the left gutter that shows or hides what the row holds (its agents). */
+  /** Opens the workspace Archive page directly when archiving a parent with nested children. */
+  onRequestSafeArchive?(reference: WorkspaceRef, event: unknown): void;
+  /** A chevron in the left gutter that shows or hides what the row holds (its local agents). */
   disclosure?: Disclosure;
+  /** Persistent multi-agent pill rendered on line 1 when a workspace has >1 live local agent. */
+  localAgentsBadge?: LocalAgentsBadgeProps;
+  /** Orca forest node supplying lineage guides, cross-project/domain badges, rollups, and Extension API context. */
+  forestNode?: SidebarForestNode;
+  /** Whether this parent workspace's child workspaces are currently collapsed. */
+  childrenCollapsed?: boolean;
+  /** Toggles expand/collapse of this parent workspace's child workspaces. */
+  onToggleChildren?: () => void;
+  /** Jumps directly to a cross-project parent workspace from an `adoptedFrom` pill. */
+  onOpenParentWorkspace?: (parentRef: WorkspaceRef) => void;
   /** Line 1 only: a nested row, unless Full details on nested rows is on. */
   simple?: boolean;
   /** A project heading above the row names its project. */
@@ -481,32 +694,158 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       />
     ) : null;
     return { ...text, host, diffStats, ...labels, ...pullRequest, ...services, ...fieldValues };
-  }, [snapshot, now, additions, deletions, hostTag, hostColor, hostFill, hostIcon, hostShowLabel, theme, metrics, labels, pullRequest, services, fieldValues]);
+  }, [
+    snapshot,
+    now,
+    additions,
+    deletions,
+    hostTag,
+    hostColor,
+    hostFill,
+    hostIcon,
+    hostShowLabel,
+    theme,
+    metrics,
+    labels,
+    pullRequest,
+    services,
+    fieldValues,
+  ]);
   const lastActivity = settings.showLastActivity && snapshot ? lastActivityText(snapshot, now, t) : null;
   const line2 = simple ? [] : pinned ? pinnedLine2(settings) : fieldsOnLine(settings, "line2");
   const line3 = simple ? [] : fieldsOnLine(settings, "line3");
   const shows = useMemo<RowShows>(() => {
     const fields = new Set<RowField>([...line2, ...line3]);
-    return { fields, host: hostTag !== null && fields.has("host"), project: projectInHeading || fields.has("project") };
-    // The line arrays are rebuilt every render; their joined content is the identity.
+    return {
+      fields,
+      host: hostTag !== null && fields.has("host"),
+      project: projectInHeading || fields.has("project"),
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [line2.join(), line3.join(), hostTag, projectInHeading]);
+
+  const extensionCtx = useMemo(
+    () => (forestNode ? buildExtensionContext(forestNode) : EMPTY_EXTENSION_CTX),
+    [forestNode],
+  );
+  const rawExtensionMeta = useWorkspaceMetaItems(extensionCtx);
+  const extensionMeta = forestNode ? rawExtensionMeta : EMPTY_META_ITEMS;
+
   if (!workspace) return null;
-  // While the host archives the workspace: spinner for the dot, "Archiving…" for the last activity, dimmed and inert.
+
   const archiving = workspace.archiving;
+  const baseIndent = indent ?? metrics.rowIndent;
   const paddingLeft = workspaceRowPadding({ indent, pinned, depth }, metrics);
   const selecting = selected !== undefined;
   const showHoverActions = HAS_HOVER && hovered && !archiving && !selecting;
+  const descendantCount = forestNode?.descendantCount ?? 0;
+  const ownQuiet = workspace.indicator === "done";
+  const showDedicatedChildrenChip =
+    Boolean(forestNode && descendantCount > 0 && settings.showChildrenChip && onToggleChildren);
+  const showInlineFamilyRollup =
+    Boolean(
+      forestNode &&
+        descendantCount > 0 &&
+        onToggleChildren &&
+        (!settings.showChildrenChip || (childrenCollapsed && forestNode.familyUrgent !== "idle")),
+    );
+
+  // Orca lineage metadata pills (cross-project, cross-domain, adoptedFrom, clampedVia).
+  const hasHierarchyPills = Boolean(
+    forestNode &&
+      (forestNode.crossProjectBadge ||
+        forestNode.crossDomainBadge ||
+        forestNode.adoptedFrom ||
+        forestNode.clampedVia),
+  );
+
+  const hierarchyPills = hasHierarchyPills && forestNode ? (
+    <>
+      {forestNode.crossProjectBadge ? (
+        <MetaPill
+          label={forestNode.crossProjectBadge.projectName}
+          icon="Square"
+          color={theme.colors.foregroundMuted}
+          theme={theme}
+          fontSize={metrics.secondaryFontSize}
+        />
+      ) : null}
+      {forestNode.crossDomainBadge ? (
+        <MetaPill
+          label={forestNode.crossDomainBadge.domainId}
+          icon="Layers"
+          color={theme.colors.accent}
+          theme={theme}
+          fontSize={metrics.secondaryFontSize}
+        />
+      ) : null}
+      {forestNode.adoptedFrom ? (
+        <MetaPill
+          label={t("hierarchy.adoptedFrom", { name: forestNode.adoptedFrom.parentTitle })}
+          icon="ArrowUpRight"
+          color={theme.colors.foregroundMuted}
+          a11yLabel={t("hierarchy.openParent", { name: forestNode.adoptedFrom.parentTitle })}
+          onPress={
+            onOpenParentWorkspace
+              ? () => {
+                  const adopted = forestNode.adoptedFrom!;
+                  onOpenParentWorkspace({
+                    kind: "workspace",
+                    key: adopted.parentWorkspaceKey,
+                    hostId: adopted.parentHostId,
+                    id: adopted.parentWorkspaceId,
+                  });
+                }
+              : undefined
+          }
+          theme={theme}
+          fontSize={metrics.secondaryFontSize}
+        />
+      ) : null}
+      {forestNode.clampedVia ? (
+        <MetaPill
+          label={t("hierarchy.clampedVia", { name: forestNode.clampedVia.immediateParentTitle })}
+          icon="CornerDownRight"
+          color={theme.colors.foregroundMuted}
+          theme={theme}
+          fontSize={metrics.secondaryFontSize}
+        />
+      ) : null}
+    </>
+  ) : null;
+
+  const showPluginBadgesOnLine2 = Boolean(
+    PluginRowBadges && hasPluginBadges && line2.includes("pluginBadges"),
+  );
+  const line2Badges =
+    extensionMeta.length > 0 || showPluginBadgesOnLine2 ? (
+      <>
+        {extensionMeta.length > 0 ? (
+          <ExtensionMetaPills
+            items={extensionMeta}
+            theme={theme}
+            fontSize={metrics.secondaryFontSize}
+          />
+        ) : null}
+        {showPluginBadgesOnLine2 && PluginRowBadges ? (
+          <PluginRowBadges workspace={reference} theme={theme} />
+        ) : null}
+      </>
+    ) : null;
+
   return (
     <Pressable
       ref={rowRef}
       accessibilityRole={selecting ? "checkbox" : "button"}
-      accessibilityLabel={selecting ? workspace.label : t(archiving ? "a11y.archivingWorkspace" : "a11y.openWorkspace", { name: workspace.label })}
+      accessibilityLabel={
+        selecting
+          ? workspace.label
+          : t(archiving ? "a11y.archivingWorkspace" : "a11y.openWorkspace", { name: workspace.label })
+      }
       accessibilityState={{ disabled: archiving, busy: archiving, checked: selecting ? selected : undefined }}
       disabled={archiving}
       onPressIn={(event) => {
         const { shift, mod } = pressModifiers(event);
-        // Keeps Shift+click from selecting text across the list.
         if (shift || mod) (event as { preventDefault?(): void }).preventDefault?.();
       }}
       onPress={(event) => {
@@ -524,10 +863,24 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         justifyContent: "center",
         gap: metrics.lineGap,
         overflow: "hidden",
-        backgroundColor: (selecting ? selected : active) ? theme.colors.surface2 : hovered ? rowHoverColor(theme) : "transparent",
+        backgroundColor: (selecting ? selected : active)
+          ? theme.colors.surface2
+          : hovered
+            ? rowHoverColor(theme)
+            : "transparent",
         opacity: archiving ? 0.6 : 1,
       }}
     >
+      {forestNode ? (
+        <LineageGuidesOverlay
+          guides={forestNode.guides}
+          depth={depth}
+          baseIndent={baseIndent}
+          rowPaddingVertical={metrics.rowPaddingVertical}
+          primaryLineHeight={metrics.primaryLineHeight}
+          theme={theme}
+        />
+      ) : null}
       {CAN_SHOW_INFO_CARD && hovered && !archiving && !selecting ? (
         <WorkspaceHoverCard reference={reference} anchor={rowRef} shows={shows} settings={settings} theme={theme} />
       ) : null}
@@ -545,17 +898,35 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       ) : null}
       <View style={{ flexDirection: "row", alignItems: "center", gap: DOT_GAP }}>
         {archiving ? (
-          <View style={{ width: STATUS_SLOT_SIZE, height: metrics.primaryLineHeight, alignItems: "center", justifyContent: "center" }}>
-            {/* The smallest native spinner is 20pt; scale it to the status slot. */}
+          <View
+            style={{
+              width: STATUS_SLOT_SIZE,
+              height: metrics.primaryLineHeight,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
             <ActivityIndicator size="small" color={theme.colors.foregroundMuted} style={{ transform: [{ scale: 0.6 }] }} />
           </View>
         ) : selecting ? (
-          <View style={{ width: STATUS_SLOT_SIZE, height: metrics.primaryLineHeight, alignItems: "center", justifyContent: "center" }}>
+          <View
+            style={{
+              width: STATUS_SLOT_SIZE,
+              height: metrics.primaryLineHeight,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
             <Checkbox checked={selected} theme={theme} />
           </View>
         ) : (
           <View style={{ opacity: disclosure && HAS_HOVER && hovered ? 0 : 1 }}>
-            <StatusIndicator indicator={workspace.indicator} kind={workspace.kind} theme={theme} height={metrics.primaryLineHeight} />
+            <StatusIndicator
+              indicator={workspace.indicator}
+              kind={workspace.kind}
+              theme={theme}
+              height={metrics.primaryLineHeight}
+            />
           </View>
         )}
         <Text
@@ -567,12 +938,41 @@ export const WorkspaceRow = memo(function WorkspaceRow({
             fontSize: metrics.primaryFontSize,
             lineHeight: metrics.primaryLineHeight,
             fontWeight: "400",
-            // Paseo dims titles to 76% until hovered; unread and waiting rows stay bright.
-            opacity: hovered || active || canMarkRead(workspace.indicator) || workspace.indicator === "needs_input" ? 1 : TITLE_DIM,
+            opacity:
+              hovered ||
+              active ||
+              canMarkRead(workspace.indicator) ||
+              workspace.indicator === "needs_input" ||
+              (forestNode != null && forestNode.familyUrgent !== "idle")
+                ? 1
+                : TITLE_DIM,
           }}
         >
           {workspace.label}
         </Text>
+        {!selecting && localAgentsBadge && localAgentsBadge.count > 1 ? (
+          <LocalAgentsPill
+            count={localAgentsBadge.count}
+            urgent={localAgentsBadge.urgent}
+            expanded={localAgentsBadge.expanded}
+            onToggle={localAgentsBadge.onToggle}
+            theme={theme}
+            fontSize={metrics.secondaryFontSize}
+          />
+        ) : null}
+        {!selecting && showInlineFamilyRollup && forestNode && onToggleChildren ? (
+          <InlineFamilyRollup
+            parentName={workspace.label}
+            descendantCount={descendantCount}
+            familyUrgent={forestNode.familyUrgent}
+            ownQuiet={ownQuiet}
+            collapsed={childrenCollapsed}
+            showCount={!settings.showChildrenChip}
+            onToggle={onToggleChildren}
+            theme={theme}
+            fontSize={metrics.secondaryFontSize}
+          />
+        ) : null}
         {archiving ? (
           <Text
             style={{
@@ -588,6 +988,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({
           <HoverActions
             reference={reference}
             name={workspace.label}
+            requiresSafeArchive={descendantCount > 0}
+            onRequestSafeArchive={onRequestSafeArchive}
             onMenu={onMenu}
             hover={hover}
             theme={theme}
@@ -611,7 +1013,10 @@ export const WorkspaceRow = memo(function WorkspaceRow({
             accessibilityLabel={t("a11y.workspaceActions", { name: workspace.label })}
             onPressIn={() => setMenuPressed(true)}
             onPressOut={() => setMenuPressed(false)}
-            onPress={(event) => onMenu(reference, event)}
+            onPress={(event) => {
+              (event as { stopPropagation?: () => void }).stopPropagation?.();
+              onMenu(reference, event);
+            }}
             disabled={archiving}
             hitSlop={6}
             style={{
@@ -633,17 +1038,33 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       <FieldLine
         fields={line2}
         values={values}
-        badges={PluginRowBadges && hasPluginBadges && line2.includes("pluginBadges") ? <PluginRowBadges workspace={reference} theme={theme} /> : null}
+        leading={hierarchyPills}
+        badges={line2Badges}
         theme={theme}
         metrics={metrics}
       />
       <FieldLine
         fields={line3}
         values={values}
-        badges={PluginRowBadges && hasPluginBadges && line3.includes("pluginBadges") ? <PluginRowBadges workspace={reference} theme={theme} /> : null}
+        badges={
+          PluginRowBadges && hasPluginBadges && line3.includes("pluginBadges") ? (
+            <PluginRowBadges workspace={reference} theme={theme} />
+          ) : null
+        }
         theme={theme}
         metrics={metrics}
       />
+      {showDedicatedChildrenChip && forestNode && onToggleChildren ? (
+        <ChildrenSummaryChip
+          parentName={workspace.label}
+          descendantCount={descendantCount}
+          counts={forestNode.descendantStatusCounts}
+          collapsed={childrenCollapsed}
+          onToggle={onToggleChildren}
+          theme={theme}
+          metrics={metrics}
+        />
+      ) : null}
     </Pressable>
   );
 });

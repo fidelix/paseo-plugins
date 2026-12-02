@@ -7,28 +7,32 @@ export interface CollapseTargets {
   groups?: readonly string[];
   projects?: readonly string[];
   sections?: readonly string[];
+  children?: readonly string[];
   pinned?: boolean;
 }
 
 /** Collapse lookups and toggles; the view and the group menu need nothing else. */
 export interface CollapseControls {
   isCollapsed(kind: CollapseKind, id: string): boolean;
+  /** Checks whether a parent workspace's child subtree is collapsed, respecting `defaultCollapsed`. */
+  isChildrenCollapsed(workspaceKey: string, defaultCollapsed: boolean): boolean;
   toggle(kind: CollapseKind, id: string): Promise<boolean>;
+  toggleChildren(workspaceKey: string, defaultCollapsed: boolean): Promise<boolean>;
   /** Collapses or expands every id in `ids` in one save. */
   setCollapsed(kind: CollapseKind, ids: readonly string[], value: boolean): Promise<boolean>;
-  /** Expands the given groups, projects, sections, and (when `pinned`) the Pinned section in one save. */
+  /** Expands the given groups, projects, sections, child subtrees, and (when `pinned`) the Pinned section in one save. */
   expand(targets: CollapseTargets): Promise<boolean>;
-  /** Collapses or expands the given groups, projects, sections, and (when `pinned`) the Pinned section in one save. */
+  /** Collapses or expands the given groups, projects, sections, child subtrees, and (when `pinned`) the Pinned section in one save. */
   setMany(targets: CollapseTargets, value: boolean): Promise<boolean>;
   readonly pinnedCollapsed: boolean;
   togglePinned(): Promise<boolean>;
 }
 
 /**
- * Device-scoped collapsed groups, projects, status and label sections, and Pinned section, with lookups and toggles.
- * Toggling records an explicit choice; headings without one follow `collapsedByDefault`.
- * `resolveProjectKey` keeps choices saved under a host-qualified project key working when that
- * project is shown once for every host it exists on.
+ * Device-scoped collapsed groups, projects, status and label sections, child workspace subtrees,
+ * and Pinned section, with lookups and toggles.
+ * Toggling records an explicit choice; headings without one follow `collapsedByDefault`,
+ * while child workspace subtrees follow `childrenCollapsedByDefault`.
  */
 export function useCollapse(resolveProjectKey: (key: string) => string = (key) => key) {
   const state = useSettings(collapseSettings);
@@ -41,6 +45,11 @@ export function useCollapse(resolveProjectKey: (key: string) => string = (key) =
   const isCollapsed = useCallback(
     (kind: CollapseKind, id: string) => values[kind][id] ?? collapsedByDefault,
     [values, collapsedByDefault],
+  );
+  const isChildrenCollapsed = useCallback(
+    (workspaceKey: string, defaultCollapsed: boolean) =>
+      values.children[workspaceKey] ?? defaultCollapsed,
+    [values.children],
   );
   /** Records `value` as the choice for every id in `ids` in one save. */
   const setCollapsed = useCallback(
@@ -55,6 +64,11 @@ export function useCollapse(resolveProjectKey: (key: string) => string = (key) =
   const toggle = useCallback(
     (kind: CollapseKind, id: string): Promise<boolean> => setCollapsed(kind, [id], !isCollapsed(kind, id)),
     [setCollapsed, isCollapsed],
+  );
+  const toggleChildren = useCallback(
+    (workspaceKey: string, defaultCollapsed: boolean): Promise<boolean> =>
+      setCollapsed("children", [workspaceKey], !isChildrenCollapsed(workspaceKey, defaultCollapsed)),
+    [setCollapsed, isChildrenCollapsed],
   );
   const pinnedCollapsed = values.pinned ?? collapsedByDefault;
   const togglePinned = useCallback((): Promise<boolean> => {
@@ -75,6 +89,7 @@ export function useCollapse(resolveProjectKey: (key: string) => string = (key) =
           groups: changed("groups"),
           projects: changed("projects"),
           sections: changed("sections"),
+          children: changed("children"),
           pinned: targets.pinned ? value : state.values.pinned,
         },
         state.revision,
@@ -93,7 +108,9 @@ export function useCollapse(resolveProjectKey: (key: string) => string = (key) =
   );
   return {
     isCollapsed,
+    isChildrenCollapsed,
     toggle,
+    toggleChildren,
     setCollapsed,
     expand,
     setMany,
@@ -109,6 +126,7 @@ interface TemporaryCollapse {
   groups: ReadonlySet<string>;
   projects: ReadonlySet<string>;
   sections: ReadonlySet<string>;
+  children: ReadonlySet<string>;
   pinned: boolean;
 }
 const freshTemporary = (narrowed: boolean): TemporaryCollapse => ({
@@ -116,6 +134,7 @@ const freshTemporary = (narrowed: boolean): TemporaryCollapse => ({
   groups: new Set(),
   projects: new Set(),
   sections: new Set(),
+  children: new Set(),
   pinned: false,
 });
 
@@ -149,12 +168,19 @@ export function useViewCollapse(collapse: CollapseControls, narrowed: boolean): 
         groups: withIds(state.groups, targets.groups ?? [], value),
         projects: withIds(state.projects, targets.projects ?? [], value),
         sections: withIds(state.sections, targets.sections ?? [], value),
+        children: withIds(state.children, targets.children ?? [], value),
         pinned: targets.pinned ? value : state.pinned,
       }));
     return {
       isCollapsed: (kind, id) => current[kind].has(id),
+      isChildrenCollapsed: (workspaceKey) => current.children.has(workspaceKey),
       toggle: (kind, id) =>
         apply((state) => ({ ...state, [kind]: withIds(state[kind], [id], !state[kind].has(id)) })),
+      toggleChildren: (workspaceKey) =>
+        apply((state) => ({
+          ...state,
+          children: withIds(state.children, [workspaceKey], !state.children.has(workspaceKey)),
+        })),
       setCollapsed: (kind, ids, value) => apply((state) => ({ ...state, [kind]: withIds(state[kind], ids, value) })),
       expand: (targets) => setMany(targets, false),
       setMany,

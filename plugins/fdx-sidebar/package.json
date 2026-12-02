@@ -31,7 +31,8 @@
     "assets/"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test *.test.ts"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.18.0",

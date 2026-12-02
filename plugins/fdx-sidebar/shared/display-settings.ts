@@ -165,6 +165,14 @@ export const displaySettings = defineSyncedSettings({
     sectionAgeLimitDays: z.number().int().min(0).max(365).default(30),
     /** In project grouping, list a workspace started by another workspace's agent under that workspace. */
     nestSubAgents: z.boolean().default(true),
+    /** Maximum total hierarchy levels (3: Root -> Child -> Grandchild; 4 adds Great-grandchild). */
+    maxHierarchyDepth: z.union([z.literal(3), z.literal(4)]).default(3),
+    /** Show the dedicated "N children" rollup chip below line 2 on parent workspaces. */
+    showChildrenChip: z.boolean().default(true),
+    /** Start child workspace subtrees collapsed by default. */
+    childrenCollapsedByDefault: z.boolean().default(false),
+    /** Automatically expand the local agent drawer when a workspace has more than one live local agent. */
+    autoExpandMultiAgent: z.boolean().default(false),
     /** Nested workspace rows use the same lines as top-level rows; off, they show line 1 only. */
     fullNestedRows: z.boolean().default(false),
     /** Workspace rows expand to their agents, and agent rows to the sub-agents they started. */

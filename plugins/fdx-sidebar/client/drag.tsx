@@ -12,6 +12,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { MAX_HIERARCHY_DEPTH_DEFAULT, type MaxHierarchyDepth } from "../shared/forest";
 import { type DropTarget, type Span, type TreeRow, workspaceDropTarget } from "./drop-target";
 import { suppressInfoCards, swallowNextClick, watchMouseDrag } from "./web";
 
@@ -100,6 +101,7 @@ export function useDragController({
   pinnedKeys,
   projectKeys,
   workspaceRows,
+  maxDepth = MAX_HIERARCHY_DEPTH_DEFAULT,
   onDrop,
 }: {
   /** Top-level group ids in display order. */
@@ -114,6 +116,8 @@ export function useDragController({
   projectKeys(groupId: string | null): string[];
   /** A project's workspace rows as displayed (outside the Pinned section), depth first. */
   workspaceRows(projectKey: string): readonly TreeRow[];
+  /** Maximum allowed hierarchy depth (default 3, configurable to 4). */
+  maxDepth?: MaxHierarchyDepth;
   onDrop(item: DragItem, target: DropTarget): void;
 }) {
   const scrollRef = useRef<ScrollView>(null);
@@ -121,8 +125,8 @@ export function useDragController({
   const [dragging, setDragging] = useState<DragItem | null>(null);
   const [armed, setArmed] = useState(false);
   const [target, setTarget] = useState<DropTarget | null>(null);
-  const live = useRef({ groupIds, subgroupIds, parentOf, pinnedKeys, projectKeys, workspaceRows, onDrop });
-  live.current = { groupIds, subgroupIds, parentOf, pinnedKeys, projectKeys, workspaceRows, onDrop };
+  const live = useRef({ groupIds, subgroupIds, parentOf, pinnedKeys, projectKeys, workspaceRows, maxDepth, onDrop });
+  live.current = { groupIds, subgroupIds, parentOf, pinnedKeys, projectKeys, workspaceRows, maxDepth, onDrop };
   const session = useRef<Session | null>(null);
   const armedRef = useRef(false);
   const layout = useRef({
@@ -238,7 +242,12 @@ export function useDragController({
       if (start < 0) return null;
       const self = all[start];
       let end = start + 1;
-      while (end < all.length && all[end].depth > self.depth) end++;
+      let maxSubDepth = self.depth;
+      while (end < all.length && all[end].depth > self.depth) {
+        if (all[end].depth > maxSubDepth) maxSubDepth = all[end].depth;
+        end++;
+      }
+      const draggedSubtreeHeight = maxSubDepth - self.depth;
       const rows = [...all.slice(0, start), ...all.slice(end)];
       const projectSpan = layout.projects.get(item.projectKey);
       const top = projectTop(item.projectKey, item.groupId);
@@ -247,7 +256,15 @@ export function useDragController({
         const height = layout.headers.get(itemKey({ ...item, key }));
         return height === undefined ? null : { y: rowTop(key, item.projectKey, item.groupId), height };
       };
-      const next = workspaceDropTarget(rows, rowAt, pointer, self.depth, dx);
+      const next = workspaceDropTarget(
+        rows,
+        rowAt,
+        pointer,
+        self.depth,
+        dx,
+        live.current.maxDepth,
+        draggedSubtreeHeight,
+      );
       if (!next) return null;
       if (next.kind === "nest") return next.parentKey === self.parentKey ? null : next;
       if (next.kind !== "place" || next.parentKey !== self.parentKey) return next;

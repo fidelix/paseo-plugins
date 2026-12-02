@@ -88,6 +88,11 @@ const ROW_HEIGHT_OPTIONS: readonly Option<RowHeight>[] = [
   { label: "options.roomy", value: "comfortable" },
 ];
 
+const MAX_DEPTH_OPTIONS: readonly Option<"3" | "4">[] = [
+  { label: "options.depth3", value: "3" },
+  { label: "options.depth4", value: "4" },
+];
+
 const INDENT_OPTIONS: readonly Option<Indentation>[] = [
   { label: "options.small", value: "small" },
   { label: "options.medium", value: "medium" },
@@ -953,6 +958,30 @@ export function ViewOptionsModal({
               disabled={disabled || settings.grouping !== "project"}
               theme={theme}
             />
+            <OptionRow label={t("options.maxHierarchyDepth")} theme={theme}>
+              <Segmented
+                label={t("options.maxHierarchyDepth")}
+                options={MAX_DEPTH_OPTIONS}
+                value={String(settings.maxHierarchyDepth) as "3" | "4"}
+                onChange={(value) => void setOption("maxHierarchyDepth", value === "4" ? 4 : 3)}
+                disabled={disabled || settings.grouping !== "project"}
+                theme={theme}
+              />
+            </OptionRow>
+            <SwitchRow
+              label={t("options.showChildrenChip")}
+              value={settings.showChildrenChip}
+              onChange={(value) => void setOption("showChildrenChip", value)}
+              disabled={disabled || settings.grouping !== "project"}
+              theme={theme}
+            />
+            <SwitchRow
+              label={t("options.childrenCollapsedByDefault")}
+              value={settings.childrenCollapsedByDefault}
+              onChange={(value) => void setOption("childrenCollapsedByDefault", value)}
+              disabled={disabled || settings.grouping !== "project"}
+              theme={theme}
+            />
             <SwitchRow
               label={t("options.fullNestedRows")}
               value={settings.fullNestedRows}
@@ -965,6 +994,13 @@ export function ViewOptionsModal({
               value={settings.showAgents}
               onChange={(value) => void setOption("showAgents", value)}
               disabled={disabled}
+              theme={theme}
+            />
+            <SwitchRow
+              label={t("options.autoExpandMultiAgent")}
+              value={settings.autoExpandMultiAgent}
+              onChange={(value) => void setOption("autoExpandMultiAgent", value)}
+              disabled={disabled || !settings.showAgents}
               theme={theme}
             />
             <SwitchRow
