@@ -1,0 +1,8 @@
+{
+  "id": "fdx-lifecycle",
+  "name": "FDX Lifecycle",
+  "description": "Agents close their work with a card in the conversation: what got done, follow-ups to pick and send back, and Done, Archive.",
+  "requirements": {
+    "paseo": ">=0.18.0"
+  }
+}
