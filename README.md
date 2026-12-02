@@ -16,5 +16,6 @@ paseo plugin add git:fidelix/paseo-plugins:plugins/cursor-sdk
 | --- | --- | --- |
 | `plugins/cursor-sdk` | `cursor-sdk` | Cursor SDK: Cursor's coding agent through the official Cursor SDK, with the live model catalog, per-model reasoning effort, Fast mode, and automatic retry on rate limits |
 | `plugins/fdx-sidebar` | `fdx-sidebar` | FDX Sidebar: project switcher, domains, 5-stage workspace track, Orca-style workspace hierarchy, and hover details across multiple hosts |
+| `plugins/fdx-lifecycle` | `fdx-lifecycle` | Agents close their work with a card in the conversation: what got done, follow-ups to pick and send back, and Done, Archive |
 
 See each plugin's own README for setup, limitations, and parity notes.

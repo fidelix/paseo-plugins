@@ -37,9 +37,11 @@ The same project on several hosts shares one heading, one group, and one order, 
 
 ## Metadata contract
 
-FDX Sidebar reads flat top-level `fdx.*` keys from Paseo `workspace.metadata` (delivered live through each host's workspace descriptor stream). Companion plugins such as `fdx-lifecycle`, hooks, and external workflow engines (for example Mastra) write these same keys via `paseo.workspaces.ref(ws).setMetadata(patch)`. Setting a key to `null` removes it.
+FDX Sidebar reads flat top-level `fdx.*` keys from Paseo `workspace.metadata` (delivered live through each host's workspace descriptor stream) and `fdx.wrapUp` from `agent.metadata` (delivered on Paseo agent snapshots). Companion plugins such as `fdx-lifecycle`, hooks, and external workflow engines (for example Mastra) write these same keys via `setMetadata(patch)`. Setting a key to `null` removes it.
 
 Canonical definitions live in [`shared/metadata-keys.ts`](shared/metadata-keys.ts).
+
+### Workspace metadata (`workspace.metadata`)
 
 | Key | Type | Written by | Description |
 | --- | --- | --- | --- |
@@ -52,9 +54,12 @@ Canonical definitions live in [`shared/metadata-keys.ts`](shared/metadata-keys.t
 | `fdx.stageSetAt` | `string` (ISO-8601) | Writer of `fdx.stage` | Timestamp of the latest `fdx.stage` update. |
 | `fdx.parentWorkspaceId` | `string` | `fdx-sidebar`, workflows | Explicit parent workspace id on the same host. Overrides Paseo's native `parentWorkspace`. |
 | `fdx.detached` | `boolean` | `fdx-sidebar` | When `true`, keeps the workspace at root even if Paseo reports a native `parentWorkspace`. |
-| `fdx.wrapUpReady` | `boolean` | `fdx-lifecycle` | `true` once a wrap-up summary exists for this workspace. |
-| `fdx.wrapUpHeadline` | `string` | `fdx-lifecycle` | Concise single-line wrap-up headline for line 2 / Hover Card. |
-| `fdx.wrapUpAt` | `string` (ISO-8601) | `fdx-lifecycle` | Timestamp of the latest wrap-up. |
+
+### Agent metadata (`agent.metadata`)
+
+| Key | Type | Written by | Description |
+| --- | --- | --- | --- |
+| `fdx.wrapUp` | `{ id: string, status: "ready" \| "continued" \| "superseded", at: string }` | `fdx-lifecycle` | Latest wrap-up state on the agent. `ready` = active wrap-up card waiting on the user (sidebar signal for "ready to archive"); `continued` = user sent follow-ups from the card; `superseded` = another agent turn started. |
 
 ### Source precedence ladder
 
@@ -121,7 +126,7 @@ Companion Paseo plugins can contribute declarative row metadata, hover-card / mo
 
 ## What is stored where
 
-Groups, project order, heading colors and icons, display preferences, manual workspace and Pinned order, and Needs you dismissals are saved on each device and mirrored to the host that owns the view, so your devices share them. Workspace domain, stage, parenting overrides, and wrap-up indicators live in Paseo `workspace.metadata` on each workspace's host. Filters and collapsed state stay on the device. To fill Needs you, the plugin fetches each blocked agent's pending request or last error from its host. FDX Sidebar performs zero background LLM calls and contacts no service outside Paseo.
+Groups, project order, heading colors and icons, display preferences, manual workspace and Pinned order, and Needs you dismissals are saved on each device and mirrored to the host that owns the view, so your devices share them. Workspace domain, stage, and parenting overrides live in Paseo `workspace.metadata` on each workspace's host; wrap-up state (`fdx.wrapUp`) lives in Paseo `agent.metadata` written by `fdx-lifecycle`. Filters and collapsed state stay on the device. To fill Needs you, the plugin fetches each blocked agent's pending request or last error from its host. FDX Sidebar performs zero background LLM calls and contacts no service outside Paseo.
 
 ## Development
 

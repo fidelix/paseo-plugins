@@ -39,16 +39,43 @@ export const FDX_METADATA_KEYS = {
   parentWorkspaceId: "fdx.parentWorkspaceId",
   /** When `true`, explicitly detaches this workspace to root even when Paseo reports a native `parentWorkspace`. */
   detached: "fdx.detached",
-
-  /** Set to `true` by `fdx-lifecycle` once a wrap-up summary exists for this workspace. */
-  wrapUpReady: "fdx.wrapUpReady",
-  /** Concise single-line wrap-up headline written by `fdx-lifecycle`. */
-  wrapUpHeadline: "fdx.wrapUpHeadline",
-  /** ISO-8601 timestamp when the latest wrap-up was produced. */
-  wrapUpAt: "fdx.wrapUpAt",
 } as const;
 
 export type FdxMetadataKey = (typeof FDX_METADATA_KEYS)[keyof typeof FDX_METADATA_KEYS];
+
+/**
+ * Canonical `agent.metadata` keys shared across the FDX plugin suite.
+ *
+ * Note: `fdx.wrapUp` lives on **agent** metadata (not workspace metadata), matching
+ * `plugins/fdx-lifecycle/shared/wrap-up.ts` (`WRAP_UP_METADATA_KEY`).
+ */
+export const FDX_AGENT_METADATA_KEYS = {
+  /**
+   * Latest wrap-up state written by `fdx-lifecycle`:
+   * `{ id: string, status: "ready" | "continued" | "superseded", at: ISO string }`.
+   *
+   * - `ready`: active wrap-up card waiting on the user (sidebar signal for "ready to archive")
+   * - `continued`: user selected follow-ups from the wrap-up card and sent them back
+   * - `superseded`: another agent turn started after the wrap-up
+   */
+  wrapUp: "fdx.wrapUp",
+} as const;
+
+export type FdxAgentMetadataKey =
+  (typeof FDX_AGENT_METADATA_KEYS)[keyof typeof FDX_AGENT_METADATA_KEYS];
+
+export const FDX_WRAP_UP_STATUSES = ["ready", "continued", "superseded"] as const;
+export type FdxWrapUpStatus = (typeof FDX_WRAP_UP_STATUSES)[number];
+
+export const fdxWrapUpStatusSchema = z.enum(FDX_WRAP_UP_STATUSES);
+
+export const fdxAgentWrapUpSchema = z.object({
+  id: z.string(),
+  status: fdxWrapUpStatusSchema,
+  at: z.string(),
+});
+
+export type FdxAgentWrapUp = z.output<typeof fdxAgentWrapUpSchema>;
 
 /**
  * Precedence ladder for `fdx.domain` and `fdx.stage` writes:
@@ -144,9 +171,6 @@ export interface FdxMetadata {
   readonly stageSetAt: string | null;
   readonly parentWorkspaceId: string | null;
   readonly detached: boolean;
-  readonly wrapUpReady: boolean;
-  readonly wrapUpHeadline: string | null;
-  readonly wrapUpAt: string | null;
 }
 
 export const EMPTY_FDX_METADATA: FdxMetadata = {
@@ -159,9 +183,6 @@ export const EMPTY_FDX_METADATA: FdxMetadata = {
   stageSetAt: null,
   parentWorkspaceId: null,
   detached: false,
-  wrapUpReady: false,
-  wrapUpHeadline: null,
-  wrapUpAt: null,
 };
 
 function readNonEmptyString(raw: Readonly<Record<string, unknown>>, key: string): string | null {
@@ -186,7 +207,7 @@ export function normalizeStageDetail(detail: string | null | undefined): string 
     : trimmed.slice(0, FDX_STAGE_DETAIL_MAX_LENGTH);
 }
 
-/** Safely parses `fdx.*` fields from any `workspace.metadata` object. */
+/** Safely parses `fdx.*` workspace fields from any `workspace.metadata` object. */
 export function readFdxMetadata(
   metadata: Readonly<Record<string, unknown>> | null | undefined,
 ): FdxMetadata {
@@ -201,13 +222,19 @@ export function readFdxMetadata(
     stageSetAt: readNonEmptyString(metadata, FDX_METADATA_KEYS.stageSetAt),
     parentWorkspaceId: readNonEmptyString(metadata, FDX_METADATA_KEYS.parentWorkspaceId),
     detached: metadata[FDX_METADATA_KEYS.detached] === true,
-    wrapUpReady: metadata[FDX_METADATA_KEYS.wrapUpReady] === true,
-    wrapUpHeadline: readNonEmptyString(metadata, FDX_METADATA_KEYS.wrapUpHeadline),
-    wrapUpAt: readNonEmptyString(metadata, FDX_METADATA_KEYS.wrapUpAt),
   };
 }
 
-/** Builds a metadata patch to assign or clear `fdx.domain`. */
+/** Safely parses `fdx.wrapUp` from an agent's `metadata` record. */
+export function readFdxAgentWrapUp(
+  agentMetadata: Readonly<Record<string, unknown>> | null | undefined,
+): FdxAgentWrapUp | null {
+  if (!agentMetadata) return null;
+  const parsed = fdxAgentWrapUpSchema.safeParse(agentMetadata[FDX_AGENT_METADATA_KEYS.wrapUp]);
+  return parsed.success ? parsed.data : null;
+}
+
+/** Builds a workspace metadata patch to assign or clear `fdx.domain`. */
 export function buildDomainMetadataPatch(input: {
   domainId: string | null;
   source: FdxSource;
@@ -218,7 +245,8 @@ export function buildDomainMetadataPatch(input: {
     return {
       [FDX_METADATA_KEYS.domain]: null,
       [FDX_METADATA_KEYS.domainSource]: input.source === "user" ? "user" : null,
-      [FDX_METADATA_KEYS.domainSetAt]: input.source === "user" ? (input.at ?? new Date().toISOString()) : null,
+      [FDX_METADATA_KEYS.domainSetAt]:
+        input.source === "user" ? (input.at ?? new Date().toISOString()) : null,
     };
   }
   return {
@@ -228,7 +256,7 @@ export function buildDomainMetadataPatch(input: {
   };
 }
 
-/** Builds a metadata patch to set or clear `fdx.stage` and optional `fdx.stageDetail`. */
+/** Builds a workspace metadata patch to set or clear `fdx.stage` and optional `fdx.stageDetail`. */
 export function buildStageMetadataPatch(input: {
   stageId: string | null;
   detail?: string | null;
@@ -279,23 +307,11 @@ export function buildResetParentPatch(): FdxMetadataPatch {
   };
 }
 
-/** Builds a metadata patch for `fdx-lifecycle` wrap-up status. */
-export function buildWrapUpMetadataPatch(input: {
-  ready: boolean;
-  headline?: string | null;
-  at?: string;
-}): FdxMetadataPatch {
-  if (!input.ready) {
-    return {
-      [FDX_METADATA_KEYS.wrapUpReady]: null,
-      [FDX_METADATA_KEYS.wrapUpHeadline]: null,
-      [FDX_METADATA_KEYS.wrapUpAt]: null,
-    };
-  }
-  const headline = typeof input.headline === "string" ? input.headline.trim() : null;
+/** Builds an agent metadata patch for `fdx.wrapUp`. */
+export function buildAgentWrapUpPatch(wrapUp: FdxAgentWrapUp | null): FdxMetadataPatch {
   return {
-    [FDX_METADATA_KEYS.wrapUpReady]: true,
-    [FDX_METADATA_KEYS.wrapUpHeadline]: headline && headline.length > 0 ? headline : null,
-    [FDX_METADATA_KEYS.wrapUpAt]: input.at ?? new Date().toISOString(),
+    [FDX_AGENT_METADATA_KEYS.wrapUp]: wrapUp
+      ? { id: wrapUp.id, status: wrapUp.status, at: wrapUp.at }
+      : null,
   };
 }
