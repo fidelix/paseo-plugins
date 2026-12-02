@@ -4,17 +4,17 @@ Personal Paseo plugin monorepo. Each directory under `plugins/` is an
 independent plugin with its own `paseo-plugin.json` manifest, `package.json`,
 and git history (imported with history preserved).
 
-Install one plugin from this repo with the `--path` selector:
+Install one plugin from this repo with a `git:` source and its folder:
 
 ```bash
-paseo plugin add fidelix/paseo-plugins --path plugins/cursor-provider
+paseo plugin add git:fidelix/paseo-plugins:plugins/cursor-sdk
 ```
 
 ## Plugins
 
 | Directory | Plugin ID | Description |
 | --- | --- | --- |
-| `plugins/cursor-provider` | `cursor-provider` | Cursor coding agent via the official Cursor SDK (local runtime), with retriable-failure detection and retry |
+| `plugins/cursor-sdk` | `cursor-sdk` | Cursor SDK: Cursor's coding agent through the official Cursor SDK, with the live model catalog, per-model reasoning effort, Fast mode, and automatic retry on rate limits |
 | `plugins/better-sidebar` | `better-sidebar` | Sidebar view with project groups, sub-agent nesting, and PR, checks, and services on every row, that keeps its layout across multiple hosts |
 
 See each plugin's own README for setup, limitations, and parity notes.
