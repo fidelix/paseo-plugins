@@ -22,12 +22,11 @@ import { loadCursorSdk } from "./cursor-sdk-loader.js";
 import type { CursorLocalAgentStore } from "./cursor-sdk-loader.js";
 import {
   agentStoreDbPath,
-  HISTORY_REPLAY_MAX_STORE_BYTES,
-  historyReplayAllowed,
   openLocalStore,
   settleOrphanedRun,
   sqliteStateRoot,
 } from "./local-store.js";
+import { readCursorHistory } from "./history.js";
 import { renderAttachmentAsText } from "./prompt-attachments.js";
 import {
   beginTurnDiagnostics,
@@ -838,6 +837,7 @@ function createConnection(
             state.config,
             input.persistence,
             input.requestId,
+            input.history,
           );
         } catch (error) {
           sessions.delete(input.sessionId);
@@ -1003,6 +1003,7 @@ function createConnection(
     config: ProviderSessionConfig,
     persistence: ProviderPersistence | undefined,
     requestId: string,
+    history: "replay" | "skip",
   ): Promise<void> {
     const { Agent } = loadCursorSdk();
     // Explicit key when configured; otherwise omit so the SDK falls back to
@@ -1099,8 +1100,8 @@ function createConnection(
     if (remoteCredentials && !cachedRemote) {
       void addRemoteCommands(state, slashEntries, remoteCredentials, gitRepo);
     }
-    if (persistence && persistedAgentId) {
-      await replayHistory(state, agent, config);
+    if (persistedAgentId && history === "replay") {
+      await replayHistory(state, store, persistedAgentId);
     }
     await emitContextWindow(state);
     emit({ type: "session.ready", requestId, sessionId: state.id });
@@ -2136,90 +2137,39 @@ function createConnection(
 
   async function replayHistory(
     state: SessionState,
-    agent: CursorAgent,
-    config: ProviderSessionConfig,
+    store: CursorLocalAgentStore,
+    agentId: string,
   ): Promise<void> {
-    void agent;
-    const agentId = state.agent?.agentId;
-    if (!agentId) return;
+    const publish = (item: ProviderTimelineItem | null): void => {
+      if (item) emit({ type: "timeline.item", sessionId: state.id, item });
+    };
     try {
-      if (
-        !(await historyReplayAllowed(storeRoot(config), config.cwd, agentId))
-      ) {
-        console.error(
-          `cursor-sdk provider: skipped history replay for ${agentId}; agent store is larger than ${HISTORY_REPLAY_MAX_STORE_BYTES} bytes`,
-        );
-        return;
-      }
-      const { Agent } = loadCursorSdk();
-      const store = await openStore(config);
-      const messages = (await Agent.messages.list(agentId, {
-        runtime: "local",
-        cwd: config.cwd,
-        store,
-      })) as Array<{ type: string; message: unknown }>;
-      // Stored local turns are { agentConversationTurn: { userMessage, steps } }
-      // (proto JSON shape) — expand to one timeline row per user message and
-      // per step, preserving order, then cap at the last 20 rows. Steps go
-      // through stepToSDKMessage → toTimelineItem so tool calls replay with
-      // the same cards as live turns. Images attached to the user message
-      // surface as a text path hint (provider timeline has no image row).
-      const rows: ProviderTimelineItem[] = [];
-      const push = (item: ProviderTimelineItem | null): void => {
-        if (item) rows.push(item);
-      };
-      for (const message of messages) {
+      for await (const message of readCursorHistory(store, agentId, state.config.cwd)) {
+        if (state.closed) return;
         const turn = turnOf(message.message);
-        const userText = userTextOf(turn?.user);
-        if (userText) {
+        const userText = turn && message.includeUser ? userTextOf(turn.user) : null;
+        const imageHints = turn && message.includeUser ? imageHintsOf(turn.user) : [];
+        if (userText || imageHints.length > 0) {
           state.turnSeq += 1;
           const messageId = `user:${state.turnSeq}`;
           state.userMessageIds.push(messageId);
-          push({
+          publish({
             type: "user_message",
             id: newId("user"),
-            text: userText,
+            text: [userText, ...imageHints].filter(Boolean).join("\n"),
             revertToken: { messageId },
           });
-          for (const hint of imageHintsOf(turn?.user)) {
-            push({
-              type: "assistant_message",
-              id: newId("image-hint"),
-              text: hint,
-            });
-          }
-        } else {
-          // Legacy shape: bare { text } user envelope.
-          const text = readMessageText(message.message);
-          if (text && message.type === "user") {
-            state.turnSeq += 1;
-            const messageId = `user:${state.turnSeq}`;
-            state.userMessageIds.push(messageId);
-            push({
-              type: "user_message",
-              id: newId("user"),
-              text,
-              revertToken: { messageId },
-            });
-          }
         }
         for (const step of turn?.steps ?? []) {
           const event = stepToSDKMessage(step);
           if (!event) continue;
-          push(toTimelineItem(event, { itemId: newId("history") }));
-        }
-        // Legacy shape: bare-text assistant envelope without turn structure.
-        if (!turn && message.type !== "user") {
-          const text = readMessageText(message.message);
-          if (text)
-            push({ type: "assistant_message", id: newId("history"), text });
+          publish(toTimelineItem(event, { itemId: newId("history") }));
         }
       }
-      for (const item of rows.slice(-20)) {
-        emit({ type: "timeline.item", sessionId: state.id, item });
-      }
-    } catch {
-      // History replay is best-effort; the session still opens.
+    } catch (error) {
+      console.error(
+        `cursor-sdk provider: history replay failed for ${agentId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 
@@ -2234,12 +2184,7 @@ function createConnection(
     state.agent = null;
   }
 
-  /**
-   * Stored-turn accessors for history replay. Agent.messages.list returns
-   * proto-JSON turns ({ agentConversationTurn: { userMessage, steps } });
-   * run.conversation() returns flat SDK-shape steps. Both are accepted
-   * defensively — unknown shapes yield no rows rather than throwing.
-   */
+  /** Accept both SDK protobuf objects and their JSON form. */
   function turnOf(
     message: unknown,
   ): { user: unknown; steps: unknown[] } | null {
@@ -2579,13 +2524,4 @@ function toMcpServers(
     }
   }
   return servers;
-}
-
-function readMessageText(message: unknown): string | null {
-  if (typeof message === "string") return message;
-  if (message !== null && typeof message === "object") {
-    const text = Reflect.get(message, "text");
-    if (typeof text === "string") return text;
-  }
-  return null;
 }

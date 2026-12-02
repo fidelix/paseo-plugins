@@ -1,7 +1,9 @@
 import {
   openExternalUrl,
   useAgent,
+  useAgents,
   usePaseo,
+  useWorkspace,
   type PluginTimelineItemProps,
 } from "@getpaseo/plugin/client";
 import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
@@ -47,15 +49,15 @@ function makeStyles(theme: Theme, active: boolean) {
       flexDirection: "row",
       alignItems: "flex-start",
       gap: 12,
-      paddingHorizontal: 16,
-      paddingTop: 16,
-      paddingBottom: 14,
+      paddingHorizontal: 14,
+      paddingTop: 12,
+      paddingBottom: 10,
       backgroundColor: active ? withAlpha(c.statusSuccess, 0.07, c.surface1) : c.surface1,
     } satisfies ViewStyle,
     badge: {
-      width: 34,
-      height: 34,
-      borderRadius: 17,
+      width: 26,
+      height: 26,
+      borderRadius: 13,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: withAlpha(c.statusSuccess, 0.16, c.surface2),
@@ -69,13 +71,13 @@ function makeStyles(theme: Theme, active: boolean) {
       textTransform: "uppercase" as const,
     },
     meta: { color: c.foregroundMuted, fontSize: 12 },
-    headline: { color: c.foreground, fontSize: 16, lineHeight: 22, fontWeight: "600" as const, marginTop: 3 },
-    body: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, gap: 18 } satisfies ViewStyle,
+    headline: { color: c.foreground, fontSize: 14.5, lineHeight: 20, fontWeight: "600" as const, marginTop: 2 },
+    body: { paddingHorizontal: 14, paddingTop: 2, paddingBottom: 12, gap: 12 } satisfies ViewStyle,
     sectionHead: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      marginBottom: 8,
+      marginBottom: 4,
     } satisfies ViewStyle,
     label: {
       color: c.foregroundMuted,
@@ -84,16 +86,19 @@ function makeStyles(theme: Theme, active: boolean) {
       letterSpacing: 0.6,
       textTransform: "uppercase" as const,
     },
-    doneRow: { flexDirection: "row", gap: 10, alignItems: "flex-start", paddingVertical: 3 } satisfies ViewStyle,
+    doneRow: { flexDirection: "row", gap: 8, alignItems: "flex-start", paddingVertical: 2 } satisfies ViewStyle,
     doneIcon: { marginTop: 3 } satisfies ViewStyle,
-    doneText: { color: c.foreground, fontSize: 14, lineHeight: 20, flex: 1 },
+    doneText: { color: c.foreground, fontSize: 13, lineHeight: 19, flex: 1 },
+    code: { fontFamily: "Menlo, ui-monospace, monospace", fontSize: 12, color: c.foreground, backgroundColor: c.surface2 },
+    noteRow: { flexDirection: "row", gap: 8, alignItems: "flex-start" } satisfies ViewStyle,
+    noteText: { color: c.foregroundMuted, fontSize: 12.5, lineHeight: 18, flex: 1 },
     followRow: (checked: boolean, hovered: boolean): ViewStyle => ({
       flexDirection: "row",
       gap: 12,
       alignItems: "flex-start",
-      paddingHorizontal: 10,
-      paddingVertical: 9,
-      marginHorizontal: -10,
+      paddingHorizontal: 8,
+      paddingVertical: 6,
+      marginHorizontal: -8,
       borderRadius: 10,
       backgroundColor: checked
         ? withAlpha(c.accent, 0.09, c.surface2)
@@ -112,53 +117,41 @@ function makeStyles(theme: Theme, active: boolean) {
       alignItems: "center",
       justifyContent: "center",
     }),
-    followTitle: { color: c.foreground, fontSize: 14, lineHeight: 20, fontWeight: "500" as const },
-    followDetail: { color: c.foregroundMuted, fontSize: 13, lineHeight: 18, marginTop: 2 },
+    followTitle: { color: c.foreground, fontSize: 13, lineHeight: 19, fontWeight: "500" as const },
+    followDetail: { color: c.foregroundMuted, fontSize: 12, lineHeight: 17, marginTop: 1 },
     textButton: { color: c.accent, fontSize: 12, fontWeight: "500" as const },
-    callout: (tone: string): ViewStyle => ({
-      flexDirection: "row",
-      gap: 10,
-      alignItems: "flex-start",
-      padding: 12,
-      borderRadius: 10,
-      borderWidth: 1,
-      borderColor: withAlpha(tone, 0.3, c.border),
-      backgroundColor: withAlpha(tone, 0.08, c.surface2),
-    }),
-    calloutText: { color: c.foreground, fontSize: 13, lineHeight: 19, flex: 1 },
     links: { flexDirection: "row", flexWrap: "wrap", gap: 8 } satisfies ViewStyle,
     linkPill: (hovered: boolean): ViewStyle => ({
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
-      paddingHorizontal: 11,
-      paddingVertical: 6,
+      paddingHorizontal: 9,
+      paddingVertical: 4,
       borderRadius: 999,
       borderWidth: 1,
       borderColor: c.border,
       backgroundColor: hovered ? c.surface2 : "transparent",
     }),
-    linkText: { color: c.foreground, fontSize: 13 },
+    linkText: { color: c.foreground, fontSize: 12 },
     footer: (compact: boolean): ViewStyle => ({
       flexDirection: compact ? "column-reverse" : "row",
       alignItems: compact ? "stretch" : "center",
       justifyContent: "space-between",
       gap: 10,
-      paddingHorizontal: 16,
-      paddingVertical: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
       borderTopWidth: 1,
       borderTopColor: c.border,
       backgroundColor: c.surface0,
     }),
-    footerStatus: { color: c.foregroundMuted, fontSize: 12 },
     button: (kind: "primary" | "secondary", state: { hovered: boolean; pressed: boolean; disabled: boolean }): ViewStyle => ({
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
       gap: 8,
-      paddingHorizontal: 16,
-      paddingVertical: 9,
-      borderRadius: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 8,
       borderWidth: 1,
       borderColor: kind === "primary" ? c.accent : c.border,
       backgroundColor:
@@ -174,9 +167,10 @@ function makeStyles(theme: Theme, active: boolean) {
     }),
     buttonText: (kind: "primary" | "secondary") => ({
       color: kind === "primary" ? c.accentForeground : c.foreground,
-      fontSize: 14,
+      fontSize: 13,
       fontWeight: "600" as const,
     }),
+    footerActions: { flexDirection: "row", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" } satisfies ViewStyle,
     iconButton: (hovered: boolean): ViewStyle => ({
       padding: 6,
       borderRadius: 8,
@@ -255,23 +249,53 @@ function Section({ label, action, children, styles }: { label: string; action?: 
   );
 }
 
+/** Agents sometimes write `code`; show it as code instead of raw backticks. */
+function Rich({ text, style, codeStyle }: { text: string; style: object; codeStyle: object }) {
+  const parts = text.split(/`([^`]+)`/);
+  return (
+    <Text style={style}>
+      {parts.map((part, index) =>
+        index % 2 === 1 ? (
+          <Text key={index} style={codeStyle}>
+            {part}
+          </Text>
+        ) : (
+          part
+        ),
+      )}
+    </Text>
+  );
+}
+
+const DONE_VISIBLE = 3;
+
 const STATUS_LABEL: Record<WrapUpState["status"], string> = {
   ready: "Wrapped up",
   continued: "Follow-ups sent",
   superseded: "Conversation continued",
 };
 
-export function WrapUpCardView({ agentId, item, theme, layout }: Props) {
+export function WrapUpCardView({ agentId, item, theme, layout, host }: Props) {
   const card = item.data;
   const paseo = usePaseo();
   const toast = useToast();
   const state = useAgent<WrapUpState | null>(agentId, (agent) => readWrapUpState(agent.metadata), sameState);
+  const workspaceId = useAgent<string | null>(agentId, (agent) => agent.workspaceId);
+  const isWorktree = useWorkspace<boolean>(workspaceId ?? "", (workspace) => workspace.kind === "worktree") ?? false;
+  const siblings = useAgents({
+    where: (agent) =>
+      agent.hostId === host.id && agent.workspaceId === workspaceId && agent.id !== agentId && !agent.background,
+  });
+  // Archiving the workspace is offered only when it would end nothing else: a worktree with no other agent.
+  const canArchiveWorkspace = isWorktree && !!workspaceId && siblings.length === 0;
+  // Actions show at once; the daemon answers sends in seconds. A failure puts the card back.
+  const [optimistic, setOptimistic] = useState<"archived" | "continued" | null>(null);
+  const archived = optimistic === "archived";
   const isLatest = !state || state.id === card.id;
-  const [archived, setArchived] = useState(false);
-  const active = isLatest && (state?.status ?? "ready") === "ready" && !archived;
+  const active = isLatest && (state?.status ?? "ready") === "ready" && optimistic === null;
   const [expanded, setExpanded] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
-  const [busy, setBusy] = useState<"archive" | "send" | null>(null);
+  const [showAllDone, setShowAllDone] = useState(false);
   const styles = useMemo(() => makeStyles(theme, active), [theme, active]);
   const c = theme.colors;
 
@@ -289,32 +313,35 @@ export function WrapUpCardView({ agentId, item, theme, layout }: Props) {
     setPicked(allPicked ? new Set() : new Set(card.followUps.map((_, index) => index)));
   }, [allPicked, card.followUps]);
 
-  const archive = useCallback(async () => {
-    setBusy("archive");
-    try {
-      await paseo.agents.ref(agentId).archive();
-      setArchived(true);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not archive the agent");
-    } finally {
-      setBusy(null);
-    }
-  }, [agentId, paseo, toast]);
+  const archive = useCallback(
+    (scope: "agent" | "workspace") => {
+      setOptimistic("archived");
+      const done =
+        scope === "workspace" && workspaceId
+          ? paseo.workspaces.ref(workspaceId).archive().then((result) => {
+              if (result.error) throw new Error(result.error);
+            })
+          : paseo.agents.ref(agentId).archive();
+      done.catch((error: unknown) => {
+        setOptimistic(null);
+        toast.error(error instanceof Error ? error.message : "Could not archive");
+      });
+    },
+    [agentId, paseo, toast, workspaceId],
+  );
 
-  const sendFollowUps = useCallback(async () => {
+  const sendFollowUps = useCallback(() => {
     const items = card.followUps.filter((_, index) => picked.has(index));
     if (items.length === 0) return;
-    setBusy("send");
-    try {
-      const agent = paseo.agents.ref(agentId);
-      const next: WrapUpState = { id: card.id, status: "continued", at: new Date().toISOString() };
-      await agent.setMetadata({ [WRAP_UP_METADATA_KEY]: next });
-      await agent.send(followUpPrompt(items));
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not send the follow-ups");
-    } finally {
-      setBusy(null);
-    }
+    setOptimistic("continued");
+    const agent = paseo.agents.ref(agentId);
+    const next: WrapUpState = { id: card.id, status: "continued", at: new Date().toISOString() };
+    Promise.all([agent.setMetadata({ [WRAP_UP_METADATA_KEY]: next }), agent.send(followUpPrompt(items))]).catch(
+      (error: unknown) => {
+        setOptimistic(null);
+        toast.error(error instanceof Error ? error.message : "Could not send the follow-ups");
+      },
+    );
   }, [agentId, card.followUps, card.id, paseo, picked, toast]);
 
   const copySummary = useCallback(async () => {
@@ -326,7 +353,13 @@ export function WrapUpCardView({ agentId, item, theme, layout }: Props) {
     }
   }, [card, toast]);
 
-  const statusLabel = archived ? "Archived" : !isLatest ? "Earlier wrap-up" : STATUS_LABEL[state?.status ?? "ready"];
+  const statusLabel = archived
+    ? "Archived"
+    : optimistic === "continued"
+      ? STATUS_LABEL.continued
+      : !isLatest
+        ? "Earlier wrap-up"
+        : STATUS_LABEL[state?.status ?? "ready"];
 
   if (!active && !expanded) {
     return (
@@ -353,7 +386,7 @@ export function WrapUpCardView({ agentId, item, theme, layout }: Props) {
     <View style={styles.card}>
       <View style={styles.header}>
         <View style={styles.badge}>
-          <Icon name="CheckCheck" size={18} color={c.statusSuccess} />
+          <Icon name="CheckCheck" size={14} color={c.statusSuccess} />
         </View>
         <View style={{ flex: 1 }}>
           <View style={styles.eyebrowRow}>
@@ -383,13 +416,25 @@ export function WrapUpCardView({ agentId, item, theme, layout }: Props) {
       </View>
 
       <View style={styles.body}>
-        <Section label="Done" styles={styles}>
-          {card.done.map((entry, index) => (
+        <Section
+          label="Done"
+          styles={styles}
+          action={
+            card.done.length > DONE_VISIBLE ? (
+              <Pressable accessibilityRole="button" onPress={() => setShowAllDone((v) => !v)} hitSlop={8}>
+                <Text style={styles.textButton}>
+                  {showAllDone ? "Show less" : `Show ${card.done.length - DONE_VISIBLE} more`}
+                </Text>
+              </Pressable>
+            ) : null
+          }
+        >
+          {(showAllDone ? card.done : card.done.slice(0, DONE_VISIBLE)).map((entry, index) => (
             <View key={index} style={styles.doneRow}>
               <View style={styles.doneIcon}>
-                <Icon name="Check" size={14} color={c.statusSuccess} />
+                <Icon name="Check" size={12} color={c.statusSuccess} />
               </View>
-              <Text style={styles.doneText}>{entry}</Text>
+              <Rich text={entry} style={styles.doneText} codeStyle={styles.code} />
             </View>
           ))}
         </Section>
@@ -410,8 +455,10 @@ export function WrapUpCardView({ agentId, item, theme, layout }: Props) {
               const checked = picked.has(index);
               const content = (
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.followTitle}>{followUp.title}</Text>
-                  {followUp.detail ? <Text style={styles.followDetail}>{followUp.detail}</Text> : null}
+                  <Rich text={followUp.title} style={styles.followTitle} codeStyle={styles.code} />
+                  {followUp.detail ? (
+                    <Rich text={followUp.detail} style={styles.followDetail} codeStyle={styles.code} />
+                  ) : null}
                 </View>
               );
               if (!active) {
@@ -444,24 +491,21 @@ export function WrapUpCardView({ agentId, item, theme, layout }: Props) {
         ) : null}
 
         {card.notes ? (
-          <View style={styles.callout(c.statusWarning)}>
-            <Icon name="TriangleAlert" size={15} color={c.statusWarning} />
-            <Text style={styles.calloutText}>{card.notes}</Text>
+          <View style={styles.noteRow}>
+            <View style={{ marginTop: 2 }}>
+              <Icon name="Info" size={13} color={c.foregroundMuted} />
+            </View>
+            <Rich text={card.notes} style={styles.noteText} codeStyle={styles.code} />
           </View>
         ) : null}
 
-        {card.leftoverReason ? (
-          <View style={styles.callout(c.statusWarning)}>
-            <Icon name="GitBranch" size={15} color={c.statusWarning} />
-            <Text style={styles.calloutText}>
-              {[
-                card.git?.dirty ? `${card.git.dirty} uncommitted` : null,
-                card.git?.ahead ? `${card.git.ahead} unpushed` : null,
-              ]
-                .filter(Boolean)
-                .join(", ") || "Work left behind"}
-              {" · "}
-              {card.leftoverReason}
+        {card.keepUncommitted || card.leftoverReason ? (
+          <View style={styles.noteRow}>
+            <View style={{ marginTop: 2 }}>
+              <Icon name="GitBranch" size={13} color={c.foregroundMuted} />
+            </View>
+            <Text style={styles.noteText} numberOfLines={2}>
+              {card.keepUncommitted ? `Left uncommitted as asked: “${card.keepUncommitted}”` : card.leftoverReason}
             </Text>
           </View>
         ) : null}
@@ -486,34 +530,38 @@ export function WrapUpCardView({ agentId, item, theme, layout }: Props) {
 
       {active ? (
         <View style={styles.footer(layout.compact)}>
-          {card.followUps.length > 0 ? (
+          {pickedCount > 0 ? (
             <Button
               kind="secondary"
               icon="Play"
-              label={
-                busy === "send"
-                  ? "Sending…"
-                  : pickedCount === 0
-                    ? "Pick follow-ups to do"
-                    : `Do ${pickedCount} follow-up${pickedCount === 1 ? "" : "s"}`
-              }
-              disabled={pickedCount === 0 || busy !== null}
+              label={`Do ${pickedCount} follow-up${pickedCount === 1 ? "" : "s"}`}
               onPress={sendFollowUps}
               styles={styles}
               theme={theme}
             />
           ) : (
-            <Text style={styles.footerStatus}>Nothing left to do.</Text>
+            <View />
           )}
-          <Button
-            kind="primary"
-            icon="Archive"
-            label={busy === "archive" ? "Archiving…" : "Done, Archive"}
-            disabled={busy !== null}
-            onPress={archive}
-            styles={styles}
-            theme={theme}
-          />
+          <View style={styles.footerActions}>
+            {canArchiveWorkspace ? (
+              <Button
+                kind="secondary"
+                icon="Archive"
+                label="Archive agent"
+                onPress={() => archive("agent")}
+                styles={styles}
+                theme={theme}
+              />
+            ) : null}
+            <Button
+              kind="primary"
+              icon="Archive"
+              label={canArchiveWorkspace ? "Done, Archive workspace" : "Done, Archive"}
+              onPress={() => archive(canArchiveWorkspace ? "workspace" : "agent")}
+              styles={styles}
+              theme={theme}
+            />
+          </View>
         </View>
       ) : null}
     </View>

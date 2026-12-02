@@ -35,23 +35,62 @@ export async function readGitState(cwd: string, signal?: AbortSignal): Promise<G
   };
 }
 
-/** Why the agent may not wrap up yet, or null when the work tree is in order. */
-export function leftoverProblem(report: GitReport | null, cwd: string): string | null {
-  if (!report) return null;
-  const problems: string[] = [];
-  if (report.dirtyFiles.length > 0) {
-    const shown = report.dirtyFiles.slice(0, 12).map((line) => `  ${line}`);
-    if (report.dirtyFiles.length > shown.length) shown.push(`  … ${report.dirtyFiles.length - shown.length} more`);
-    problems.push(`${report.dirtyFiles.length} uncommitted change(s) in ${cwd}:\n${shown.join("\n")}`);
+export async function repoRoot(dir: string, signal?: AbortSignal): Promise<string | null> {
+  return git(dir, ["rev-parse", "--show-toplevel"], signal);
+}
+
+export async function headCommit(dir: string, signal?: AbortSignal): Promise<string | null> {
+  return git(dir, ["rev-parse", "HEAD"], signal);
+}
+
+/** The work tree as the agent found it, so changes that predate it are not counted as its own. */
+export interface GitBaseline {
+  root: string;
+  head: string | null;
+  dirty: string[];
+}
+
+export async function captureBaseline(cwd: string, signal?: AbortSignal): Promise<GitBaseline | null> {
+  const root = await repoRoot(cwd, signal);
+  if (!root) return null;
+  const [report, head] = await Promise.all([readGitState(root, signal), headCommit(root, signal)]);
+  return report ? { root, head, dirty: report.dirtyFiles } : null;
+}
+
+/** Drops what was already dirty or unpushed when the agent started. */
+export async function excludeBaseline(
+  dir: string,
+  report: GitReport,
+  baseline: GitBaseline | null,
+  signal?: AbortSignal,
+): Promise<GitReport> {
+  if (!baseline || baseline.root !== dir) return report;
+  const before = new Set(baseline.dirty);
+  const dirtyFiles = report.dirtyFiles.filter((line) => !before.has(line));
+  let ahead = report.state.ahead;
+  if (ahead > 0 && baseline.head) {
+    ahead = Number(await git(dir, ["rev-list", "--count", "HEAD", "^@{u}", `^${baseline.head}`], signal)) || 0;
   }
-  if (report.state.ahead > 0) {
-    problems.push(`${report.state.ahead} commit(s) not pushed to ${report.state.upstream}.`);
+  return { state: { ...report.state, ahead, dirty: dirtyFiles.length }, dirtyFiles };
+}
+
+/** Why the task is not done, or null when every work tree is in order. */
+export function leftoverProblem(reports: { dir: string; report: GitReport | null }[]): string | null {
+  const problems: string[] = [];
+  for (const { dir, report } of reports) {
+    if (!report) continue;
+    if (report.dirtyFiles.length > 0) {
+      const shown = report.dirtyFiles.slice(0, 12).map((line) => `  ${line}`);
+      if (report.dirtyFiles.length > shown.length) shown.push(`  … ${report.dirtyFiles.length - shown.length} more`);
+      problems.push(`${report.dirtyFiles.length} uncommitted change(s) in ${dir}:\n${shown.join("\n")}`);
+    }
+    if (report.state.ahead > 0) {
+      problems.push(`${report.state.ahead} commit(s) in ${dir} not pushed to ${report.state.upstream}.`);
+    }
   }
   if (problems.length === 0) return null;
   return [
-    "Not wrapped up yet.",
-    ...problems,
-    "Commit and push, stash, or discard as the task calls for, then call wrap_up again.",
-    "If leaving this work behind is intentional, call wrap_up again with leftoverReason saying why.",
+    `Not done: ${problems.join("\n")}`,
+    "Commit and push, or end with a normal message asking the user what to do with them.",
   ].join("\n");
 }
