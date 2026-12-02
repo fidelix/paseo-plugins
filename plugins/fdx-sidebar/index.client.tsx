@@ -1,21 +1,23 @@
 import type { PluginClientContext, PluginSidebarViewProps } from "@getpaseo/plugin/client";
 import { AgentTreeProvider } from "./client/agent-tree";
+import { ensureFdxSidebarApi } from "./client/extension-api";
 import { messages } from "./client/i18n";
-import { BetterSidebarView } from "./client/sidebar-view";
+import { FdxSidebarView } from "./client/sidebar-view";
 
-function BetterSidebar(props: PluginSidebarViewProps) {
+function FdxSidebar(props: PluginSidebarViewProps) {
   return (
     <AgentTreeProvider active={props.active} navigation={props.navigation}>
-      <BetterSidebarView {...props} />
+      <FdxSidebarView {...props} />
     </AgentTreeProvider>
   );
 }
 
 export default function contribute(client: PluginClientContext) {
+  ensureFdxSidebarApi();
   return client.addSidebarView({
-    id: "better-sidebar",
+    id: "fdx-sidebar",
     title: messages.message("view.title"),
     description: messages.message("view.description"),
-    Component: BetterSidebar,
+    Component: FdxSidebar,
   });
 }

@@ -1,4 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { migrateLegacyHostSettingsSync } from "./server/migrate-legacy";
 import { appearanceSettings } from "./shared/appearance";
 import { displaySettings } from "./shared/display-settings";
 import { groupsSettings } from "./shared/groups";
@@ -8,6 +9,9 @@ import { pinnedOrderSettings } from "./shared/pinned-order";
 import { workspaceOrderSettings } from "./shared/workspace-order";
 
 export default function contribute(server: PluginServerContext) {
+  // Migrate host-scoped settings from legacy `better-sidebar` before registering settings schemas.
+  migrateLegacyHostSettingsSync();
+
   server.registerSettings(groupsSettings.host);
   server.registerSettings(appearanceSettings.host);
   server.registerSettings(displaySettings.host);

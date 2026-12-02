@@ -1,0 +1,301 @@
+import { z } from "zod";
+
+/** JSON-serializable value compatible with Paseo workspace/agent metadata patches. */
+export type FdxJsonValue =
+  | null
+  | boolean
+  | number
+  | string
+  | FdxJsonValue[]
+  | { [key: string]: FdxJsonValue };
+
+export type FdxMetadataPatch = Record<string, FdxJsonValue>;
+
+/**
+ * Canonical `workspace.metadata` keys shared across the FDX plugin suite
+ * (`fdx-sidebar`, `fdx-lifecycle`, and future workflow/Mastra extensions).
+ *
+ * All plugins read/write these flat top-level keys on `workspace.metadata` via
+ * `paseo.workspaces.ref(ws).setMetadata(patch)`. Setting a key to `null` removes it.
+ */
+export const FDX_METADATA_KEYS = {
+  /** Domain identifier (e.g. "billing", "onboarding", or an id from `.paseo/fdx.json`). */
+  domain: "fdx.domain",
+  /** Origin of `fdx.domain` for precedence enforcement. */
+  domainSource: "fdx.domainSource",
+  /** ISO-8601 timestamp when `fdx.domain` was last updated. */
+  domainSetAt: "fdx.domainSetAt",
+
+  /** Workflow stage identifier (default: ideation | implementation | review | ci | post, or custom from `.paseo/fdx.json`). */
+  stage: "fdx.stage",
+  /** Short freeform stage sub-label (<= 24 chars, e.g. "CI 3/4", "Awaiting QA"). */
+  stageDetail: "fdx.stageDetail",
+  /** Origin of `fdx.stage` / `fdx.stageDetail` for precedence enforcement. */
+  stageSource: "fdx.stageSource",
+  /** ISO-8601 timestamp when `fdx.stage` was last updated. */
+  stageSetAt: "fdx.stageSetAt",
+
+  /** Explicit parent workspace id on the same host (overrides Paseo's native `parentWorkspace`). */
+  parentWorkspaceId: "fdx.parentWorkspaceId",
+  /** When `true`, explicitly detaches this workspace to root even when Paseo reports a native `parentWorkspace`. */
+  detached: "fdx.detached",
+
+  /** Set to `true` by `fdx-lifecycle` once a wrap-up summary exists for this workspace. */
+  wrapUpReady: "fdx.wrapUpReady",
+  /** Concise single-line wrap-up headline written by `fdx-lifecycle`. */
+  wrapUpHeadline: "fdx.wrapUpHeadline",
+  /** ISO-8601 timestamp when the latest wrap-up was produced. */
+  wrapUpAt: "fdx.wrapUpAt",
+} as const;
+
+export type FdxMetadataKey = (typeof FDX_METADATA_KEYS)[keyof typeof FDX_METADATA_KEYS];
+
+/**
+ * Precedence ladder for `fdx.domain` and `fdx.stage` writes:
+ * `user (5) > workflow (4) > agent (3) > auto (2) > derived (1)`.
+ *
+ * - `derived`: deterministic fallback inferred from git/PR/CI state (never persisted unless explicitly materialized)
+ * - `auto`: background heuristic or LLM fallback classifier (`fdx-lifecycle`)
+ * - `agent`: explicit agent tool call (`set_workspace_context`)
+ * - `workflow`: deterministic external workflow, hook, or Mastra pipeline
+ * - `user`: direct manual user action in the sidebar UI (drag-and-drop, menu, picker)
+ */
+export const FDX_SOURCES = ["derived", "auto", "agent", "workflow", "user"] as const;
+export type FdxSource = (typeof FDX_SOURCES)[number];
+
+export const fdxSourceSchema = z.enum(FDX_SOURCES);
+
+export const FDX_SOURCE_PRIORITY: Readonly<Record<FdxSource, number>> = {
+  derived: 1,
+  auto: 2,
+  agent: 3,
+  workflow: 4,
+  user: 5,
+};
+
+/**
+ * Returns true when a writer with `incoming` source is allowed to overwrite a field
+ * currently owned by `current` source. Equal priority overwrites; lower priority does not.
+ */
+export function canOverwriteFdxSource(
+  current: FdxSource | null | undefined,
+  incoming: FdxSource,
+): boolean {
+  if (!current) return true;
+  return FDX_SOURCE_PRIORITY[incoming] >= FDX_SOURCE_PRIORITY[current];
+}
+
+export function isFdxSource(value: unknown): value is FdxSource {
+  return typeof value === "string" && value in FDX_SOURCE_PRIORITY;
+}
+
+/** Default 5-stage Metro track when a repository does not override stages in `.paseo/fdx.json`. */
+export const DEFAULT_FDX_STAGES = [
+  { id: "ideation", label: "Ideation", shortLabel: "Ideation" },
+  { id: "implementation", label: "Implementation", shortLabel: "Impl" },
+  { id: "review", label: "Review", shortLabel: "Review" },
+  { id: "ci", label: "CI & QA", shortLabel: "CI" },
+  { id: "post", label: "Post", shortLabel: "Post" },
+] as const;
+
+export type DefaultFdxStageId = (typeof DEFAULT_FDX_STAGES)[number]["id"];
+
+export const FDX_STAGE_DETAIL_MAX_LENGTH = 24;
+
+/** Optional per-repository configuration file read by `fdx-sidebar` and `fdx-lifecycle`. */
+export const FDX_PROJECT_CONFIG_PATH = ".paseo/fdx.json";
+
+export const fdxDomainConfigSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  description: z.string().optional(),
+  color: z.string().optional(),
+  icon: z.string().optional(),
+  pathPatterns: z.array(z.string()).optional(),
+  branchPrefixes: z.array(z.string()).optional(),
+});
+
+export type FdxDomainConfig = z.output<typeof fdxDomainConfigSchema>;
+
+export const fdxStageConfigSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  shortLabel: z.string().min(1).optional(),
+});
+
+export type FdxStageConfig = z.output<typeof fdxStageConfigSchema>;
+
+export const fdxProjectConfigSchema = z.object({
+  version: z.literal(1).default(1),
+  domains: z.array(fdxDomainConfigSchema).optional(),
+  stages: z.array(fdxStageConfigSchema).min(2).optional(),
+});
+
+export type FdxProjectConfig = z.output<typeof fdxProjectConfigSchema>;
+
+/** Typed view over all `fdx.*` keys parsed from a workspace's `metadata` record. */
+export interface FdxMetadata {
+  readonly domain: string | null;
+  readonly domainSource: FdxSource | null;
+  readonly domainSetAt: string | null;
+  readonly stage: string | null;
+  readonly stageDetail: string | null;
+  readonly stageSource: FdxSource | null;
+  readonly stageSetAt: string | null;
+  readonly parentWorkspaceId: string | null;
+  readonly detached: boolean;
+  readonly wrapUpReady: boolean;
+  readonly wrapUpHeadline: string | null;
+  readonly wrapUpAt: string | null;
+}
+
+export const EMPTY_FDX_METADATA: FdxMetadata = {
+  domain: null,
+  domainSource: null,
+  domainSetAt: null,
+  stage: null,
+  stageDetail: null,
+  stageSource: null,
+  stageSetAt: null,
+  parentWorkspaceId: null,
+  detached: false,
+  wrapUpReady: false,
+  wrapUpHeadline: null,
+  wrapUpAt: null,
+};
+
+function readNonEmptyString(raw: Readonly<Record<string, unknown>>, key: string): string | null {
+  const value = raw[key];
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function readSource(raw: Readonly<Record<string, unknown>>, key: string): FdxSource | null {
+  const value = raw[key];
+  return isFdxSource(value) ? value : null;
+}
+
+/** Normalizes a freeform stage detail string to the contract length limit (24 chars). */
+export function normalizeStageDetail(detail: string | null | undefined): string | null {
+  if (typeof detail !== "string") return null;
+  const trimmed = detail.trim();
+  if (trimmed.length === 0) return null;
+  return trimmed.length <= FDX_STAGE_DETAIL_MAX_LENGTH
+    ? trimmed
+    : trimmed.slice(0, FDX_STAGE_DETAIL_MAX_LENGTH);
+}
+
+/** Safely parses `fdx.*` fields from any `workspace.metadata` object. */
+export function readFdxMetadata(
+  metadata: Readonly<Record<string, unknown>> | null | undefined,
+): FdxMetadata {
+  if (!metadata) return EMPTY_FDX_METADATA;
+  return {
+    domain: readNonEmptyString(metadata, FDX_METADATA_KEYS.domain),
+    domainSource: readSource(metadata, FDX_METADATA_KEYS.domainSource),
+    domainSetAt: readNonEmptyString(metadata, FDX_METADATA_KEYS.domainSetAt),
+    stage: readNonEmptyString(metadata, FDX_METADATA_KEYS.stage),
+    stageDetail: normalizeStageDetail(readNonEmptyString(metadata, FDX_METADATA_KEYS.stageDetail)),
+    stageSource: readSource(metadata, FDX_METADATA_KEYS.stageSource),
+    stageSetAt: readNonEmptyString(metadata, FDX_METADATA_KEYS.stageSetAt),
+    parentWorkspaceId: readNonEmptyString(metadata, FDX_METADATA_KEYS.parentWorkspaceId),
+    detached: metadata[FDX_METADATA_KEYS.detached] === true,
+    wrapUpReady: metadata[FDX_METADATA_KEYS.wrapUpReady] === true,
+    wrapUpHeadline: readNonEmptyString(metadata, FDX_METADATA_KEYS.wrapUpHeadline),
+    wrapUpAt: readNonEmptyString(metadata, FDX_METADATA_KEYS.wrapUpAt),
+  };
+}
+
+/** Builds a metadata patch to assign or clear `fdx.domain`. */
+export function buildDomainMetadataPatch(input: {
+  domainId: string | null;
+  source: FdxSource;
+  at?: string;
+}): FdxMetadataPatch {
+  const normalized = typeof input.domainId === "string" ? input.domainId.trim() : null;
+  if (!normalized) {
+    return {
+      [FDX_METADATA_KEYS.domain]: null,
+      [FDX_METADATA_KEYS.domainSource]: input.source === "user" ? "user" : null,
+      [FDX_METADATA_KEYS.domainSetAt]: input.source === "user" ? (input.at ?? new Date().toISOString()) : null,
+    };
+  }
+  return {
+    [FDX_METADATA_KEYS.domain]: normalized,
+    [FDX_METADATA_KEYS.domainSource]: input.source,
+    [FDX_METADATA_KEYS.domainSetAt]: input.at ?? new Date().toISOString(),
+  };
+}
+
+/** Builds a metadata patch to set or clear `fdx.stage` and optional `fdx.stageDetail`. */
+export function buildStageMetadataPatch(input: {
+  stageId: string | null;
+  detail?: string | null;
+  source: FdxSource;
+  at?: string;
+}): FdxMetadataPatch {
+  const normalizedStage = typeof input.stageId === "string" ? input.stageId.trim() : null;
+  if (!normalizedStage) {
+    return {
+      [FDX_METADATA_KEYS.stage]: null,
+      [FDX_METADATA_KEYS.stageDetail]: null,
+      [FDX_METADATA_KEYS.stageSource]: null,
+      [FDX_METADATA_KEYS.stageSetAt]: null,
+    };
+  }
+  const patch: FdxMetadataPatch = {
+    [FDX_METADATA_KEYS.stage]: normalizedStage,
+    [FDX_METADATA_KEYS.stageSource]: input.source,
+    [FDX_METADATA_KEYS.stageSetAt]: input.at ?? new Date().toISOString(),
+  };
+  if (input.detail !== undefined) {
+    patch[FDX_METADATA_KEYS.stageDetail] = normalizeStageDetail(input.detail);
+  }
+  return patch;
+}
+
+/** Explicitly parents a workspace under `parentWorkspaceId` and clears any prior `fdx.detached` flag. */
+export function buildParentWorkspacePatch(parentWorkspaceId: string): FdxMetadataPatch {
+  return {
+    [FDX_METADATA_KEYS.parentWorkspaceId]: parentWorkspaceId,
+    [FDX_METADATA_KEYS.detached]: null,
+  };
+}
+
+/** Explicitly detaches a workspace to root, overriding Paseo's native `parentWorkspace`. */
+export function buildDetachParentPatch(): FdxMetadataPatch {
+  return {
+    [FDX_METADATA_KEYS.parentWorkspaceId]: null,
+    [FDX_METADATA_KEYS.detached]: true,
+  };
+}
+
+/** Removes explicit parenting overrides so the workspace falls back to Paseo's native `parentWorkspace`. */
+export function buildResetParentPatch(): FdxMetadataPatch {
+  return {
+    [FDX_METADATA_KEYS.parentWorkspaceId]: null,
+    [FDX_METADATA_KEYS.detached]: null,
+  };
+}
+
+/** Builds a metadata patch for `fdx-lifecycle` wrap-up status. */
+export function buildWrapUpMetadataPatch(input: {
+  ready: boolean;
+  headline?: string | null;
+  at?: string;
+}): FdxMetadataPatch {
+  if (!input.ready) {
+    return {
+      [FDX_METADATA_KEYS.wrapUpReady]: null,
+      [FDX_METADATA_KEYS.wrapUpHeadline]: null,
+      [FDX_METADATA_KEYS.wrapUpAt]: null,
+    };
+  }
+  const headline = typeof input.headline === "string" ? input.headline.trim() : null;
+  return {
+    [FDX_METADATA_KEYS.wrapUpReady]: true,
+    [FDX_METADATA_KEYS.wrapUpHeadline]: headline && headline.length > 0 ? headline : null,
+    [FDX_METADATA_KEYS.wrapUpAt]: input.at ?? new Date().toISOString(),
+  };
+}

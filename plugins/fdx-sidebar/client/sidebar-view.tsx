@@ -52,6 +52,7 @@ import { MoveGroupModal, MoveProjectModal, type ProjectTarget } from "./move-pro
 import { NeedsYouSection } from "./needs-you";
 import { type RowNode, nestWorkspaces, rowTree, treeRows } from "./nesting";
 import { useHierarchy } from "./hierarchy";
+import { LegacyHierarchyMigrator } from "./migrate-legacy-hierarchy";
 import { ProjectMenu, type ProjectMenuTarget } from "./project-menu";
 import { BulkArchiveModal } from "./bulk-archive";
 import { applyStoredOrder, moveKey } from "../shared/pinned-order";
@@ -641,10 +642,11 @@ function FilterEmptyState({ onClear, theme }: { onClear(): void; theme: PluginSi
 }
 
 /** The descriptor feed sits above the body, so the body can read project identities from it. */
-export function BetterSidebarView(props: PluginSidebarViewProps) {
+export function FdxSidebarView(props: PluginSidebarViewProps) {
   const hosts = useHosts();
   return (
     <WorkspaceDescriptorFeed hosts={hosts}>
+      <LegacyHierarchyMigrator />
       <SidebarBody {...props} />
     </WorkspaceDescriptorFeed>
   );

@@ -1,11 +1,11 @@
-Better Sidebar is a sidebar view where you create groups for your projects, or group workspaces by status or label. Workspaces started by another workspace's agent are listed under it. Workspace rows show agent status and can include branch, pull request, checks, and service details.
+FDX Sidebar is a sidebar view where you organize workspaces across your Paseo hosts with project groups, domains, sub-agent workspace nesting, status, pull requests, checks, and service details.
 
 It is built for setups with more than one host: your layout stays the same when the host that owns the view disconnects, and each host's pull request and check data loads independently.
 
 ## Setup
 
 - Requires Paseo 0.18.0 or later on the daemon and the app.
-- After installing, choose **Better Sidebar** in **Settings > Sidebar**. Pick the default sidebar there to switch back.
+- After installing, choose **FDX Sidebar** in **Settings > Sidebar**. Pick the default sidebar there to switch back.
 - Select the sliders button at the top of the view to open **Display preferences**. Change row fields, text size, row height, indentation, and sub-agent nesting there.
 - Available in English, Chinese (Simplified), Japanese, Korean, Spanish, French, Portuguese (Brazil), Russian, and Arabic.
 

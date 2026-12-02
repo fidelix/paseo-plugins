@@ -146,7 +146,7 @@ function followHost(store: DescriptorStore, hostId: string): () => void {
       .then((result) => {
         if (!disposed) store.replaceProjects(hostId, result.projects);
       })
-      .catch((error) => console.error(`[better-sidebar] project list failed for host ${hostId}`, error))
+      .catch((error) => console.error(`[fdx-sidebar] project list failed for host ${hostId}`, error))
       .finally(() => {
         projectsLoading = false;
       });
@@ -176,7 +176,7 @@ function followHost(store: DescriptorStore, hostId: string): () => void {
         });
         release = () => {
           unsubscribe();
-          void subscription.release().catch((error) => console.error("[better-sidebar] feed release failed", error));
+          void subscription.release().catch((error) => console.error("[fdx-sidebar] feed release failed", error));
         };
         if (disposed) release();
         else {
@@ -185,7 +185,7 @@ function followHost(store: DescriptorStore, hostId: string): () => void {
         }
       })
       .catch((error) => {
-        console.error(`[better-sidebar] workspace feed failed for host ${hostId}`, error);
+        console.error(`[fdx-sidebar] workspace feed failed for host ${hostId}`, error);
         if (!disposed) retry = setTimeout(() => start(Math.min(delay * 2, RETRY_MAX_MS)), delay);
       });
   };

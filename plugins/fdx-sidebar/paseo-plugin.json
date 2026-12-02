@@ -1,7 +1,7 @@
 {
-  "id": "better-sidebar",
-  "name": "Better Sidebar",
-  "description": "Groups, sub-agent nesting, and status, pull requests, and checks on every workspace, across all your hosts.",
+  "id": "fdx-sidebar",
+  "name": "FDX Sidebar",
+  "description": "Project switcher, domains, 5-stage workspace track, Orca-style workspace hierarchy, and hover details across all your Paseo hosts.",
   "icon": "assets/icon.png",
   "media": [
     "assets/01-hero.png",

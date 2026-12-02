@@ -1,7 +1,7 @@
 {
-  "name": "paseo-better-sidebar",
+  "name": "paseo-fdx-sidebar",
   "version": "0.2.0",
-  "description": "Groups, sub-agent nesting, and status, pull requests, and checks on every workspace, across all your hosts.",
+  "description": "Project switcher, domains, 5-stage workspace track, Orca-style workspace hierarchy, and hover details across all your Paseo hosts.",
   "keywords": [
     "paseo",
     "paseo-plugin",
@@ -13,9 +13,9 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/fidelix/paseo-plugins.git",
-    "directory": "plugins/better-sidebar"
+    "directory": "plugins/fdx-sidebar"
   },
-  "homepage": "https://github.com/fidelix/paseo-plugins/tree/main/plugins/better-sidebar#readme",
+  "homepage": "https://github.com/fidelix/paseo-plugins/tree/main/plugins/fdx-sidebar#readme",
   "bugs": "https://github.com/fidelix/paseo-plugins/issues",
   "private": true,
   "files": [
