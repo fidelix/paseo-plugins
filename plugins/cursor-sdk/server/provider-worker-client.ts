@@ -7,6 +7,7 @@ import type {
 } from "@getpaseo/plugin/server/provider";
 import { cursorPluginDirectory } from "./cursor-sdk-loader.js";
 import type { CursorPluginSettings } from "./provider.js";
+import type { BackgroundWorkUpdate } from "./background-work.js";
 import type {
   ConnectionInfo,
   HostMessage,
@@ -14,7 +15,10 @@ import type {
   WorkerRequest,
 } from "./provider-worker-protocol.js";
 
-export function createProviderWorker(settings: CursorPluginSettings): {
+export function createProviderWorker(
+  settings: CursorPluginSettings,
+  onBackgroundWork: (update: BackgroundWorkUpdate) => void,
+): {
   connect: ProviderRegistration["connect"];
   close(): Promise<void>;
 } {
@@ -84,6 +88,9 @@ export function createProviderWorker(settings: CursorPluginSettings): {
         }
         case "event":
           for (const listener of connections.get(message.connectionId) ?? []) listener(message.event);
+          break;
+        case "background-work":
+          if (child === worker) onBackgroundWork(message.update);
           break;
         case "settings.read":
           void settings.read().then(

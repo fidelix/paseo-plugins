@@ -17,7 +17,7 @@ The built-in provider is still the better fit if you want to approve each tool c
 
 ## Setup
 
-- Requires Paseo 0.11.0 or later on the daemon and the app. Tested on macOS.
+- Requires Paseo 0.18.2 or later on the daemon and the app.
 - The daemon host needs Node.js 22.13 or later, and npm on the daemon's `PATH` to prepare the plugin. Preparation installs the locked dependencies and bundles the SDK worker. On macOS, Paseo Desktop runs the worker with a standalone Node executable. Set `CURSOR_PROVIDER_NODE` in the daemon environment to choose a different one.
 - Open **Settings > Plugins > Cursor SDK** and choose one way to authenticate:
   - **Sign in with Cursor**: opens a sign-in link, so you don't paste anything.

@@ -44,7 +44,10 @@ const settings: CursorPluginSettings = {
   },
 };
 
-const provider = createCursorProvider({ settings });
+const provider = createCursorProvider({
+  settings,
+  onBackgroundWork: (update) => send({ type: "background-work", update }),
+});
 
 function connectionFor(id: number): ProviderConnection {
   const connection = connections.get(id);

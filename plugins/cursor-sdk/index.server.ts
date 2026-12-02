@@ -6,18 +6,28 @@ import { createProviderWorker } from "./server/provider-worker-client.js";
 import { createValidateKeyHandler } from "./server/validate.js";
 import { createLoginManager } from "./server/login.js";
 import { closeLocalStores } from "./server/local-store.js";
+import { createBackgroundWorkInventory } from "./server/background-work.js";
+import { cursorBackgroundWork } from "./shared/background-work.js";
 import { cursorSettings } from "./shared/settings.js";
 import { cursorLoginStatusRpc, startCursorLoginRpc, validateCursorKeyRpc } from "./shared/validate.js";
 
 export default function contribute(server: PluginServerContext) {
   installProviderProcessGuard();
   const settings = server.registerSettings(cursorSettings);
-  const provider = createCursorProvider({ settings });
+  const backgroundWork = createBackgroundWorkInventory();
+  const provider = createCursorProvider({ settings, onBackgroundWork: backgroundWork.update });
+  server.handle(cursorBackgroundWork, (_, { push, signal }) => {
+    const unsubscribe = backgroundWork.subscribe((snapshot) => {
+      void push(snapshot).catch(() => undefined);
+    });
+    if (signal.aborted) unsubscribe();
+    else signal.addEventListener("abort", unsubscribe, { once: true });
+  });
   // macOS Desktop's signed Electron helper rejects Cursor's native modules.
   // A standalone Node process loads them under its own runtime policy.
   const worker =
     process.platform === "darwin" && process.versions.electron
-      ? createProviderWorker(settings)
+      ? createProviderWorker(settings, backgroundWork.update)
       : null;
   if (!worker) installDiagnostics();
   server.handle(validateCursorKeyRpc, createValidateKeyHandler(settings));

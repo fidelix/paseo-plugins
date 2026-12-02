@@ -20,6 +20,7 @@ export type CursorPluginSettings = PluginSettings<
 import { z } from "zod";
 import { loadCursorSdk } from "./cursor-sdk-loader.js";
 import type { CursorLocalAgentStore } from "./cursor-sdk-loader.js";
+import { trackCursorBackgroundWork, type BackgroundWorkUpdate } from "./background-work.js";
 import {
   agentStoreDbPath,
   openLocalStore,
@@ -123,6 +124,7 @@ const CAPABILITIES = [
   // toolPolicy sessions before they reach openSession.
   "permission.tool_policy",
 ] as const;
+const CAN_STOP_RUNTIME = "session.can_stop_runtime";
 
 const persistenceSchema = z
   .object({
@@ -132,6 +134,7 @@ const persistenceSchema = z
   .strict();
 
 interface SessionState {
+  backgroundWork?: ReturnType<typeof trackCursorBackgroundWork>;
   id: string;
   config: ProviderSessionConfig;
   model?: string;
@@ -209,6 +212,7 @@ const MAX_PENDING_TASK_UPDATES = 256;
 const RECONNECT_NOTICE_DELAY_MS = 20_000;
 
 interface ProviderOptions {
+  onBackgroundWork?: (update: BackgroundWorkUpdate) => void;
   retry?: Partial<RetryPolicy>;
   settings?: CursorPluginSettings;
 }
@@ -390,7 +394,13 @@ export function createCursorProvider(options: ProviderOptions = {}): {
           discoveredModels = null;
         },
       };
-      const connection = createConnection(retry, settings, catalogStore);
+      const connection = createConnection(
+        retry,
+        settings,
+        catalogStore,
+        request.capabilities.includes(CAN_STOP_RUNTIME),
+        options.onBackgroundWork,
+      );
       const originalClose = connection.close.bind(connection);
       return {
         ...connection,
@@ -415,6 +425,8 @@ function createConnection(
     ) => { models: ProviderModel[]; raw: CursorModelListItem[] };
     clear: () => void;
   },
+  supportsRuntimeVeto: boolean,
+  onBackgroundWork: ProviderOptions["onBackgroundWork"],
 ): {
   version: number;
   capabilities: readonly string[];
@@ -423,6 +435,7 @@ function createConnection(
   close: () => Promise<void>;
 } {
   const sessions = new Map<string, SessionState>();
+  const capabilities = supportsRuntimeVeto ? [...CAPABILITIES, CAN_STOP_RUNTIME] : [...CAPABILITIES];
   /** Provider-owned child sessions keyed by child session id. */
   const children = new Map<string, ChildState>();
   const listeners = new Set<(event: ProviderEvent) => void>();
@@ -870,6 +883,16 @@ function createConnection(
         emit({ type: "request.completed", requestId: input.requestId });
         return;
       }
+      case "session.can_stop_runtime": {
+        const state = session(input.sessionId);
+        emit({
+          type: "session.can_stop_runtime",
+          requestId: input.requestId,
+          sessionId: state.id,
+          canStop: !state.backgroundWork?.active,
+        });
+        return;
+      }
       case "session.permission":
         // Local runs never ask: tool calls run headless, and the stream's
         // `request` event only announces the run's request id.
@@ -973,12 +996,7 @@ function createConnection(
       ...(usesPaseoDelegation(state.config)
         ? { disallowedTools: ["task"] }
         : {}),
-      local: cursorLocalOptions(
-        state.config,
-        store,
-        isAutoReviewMode(state.config.mode),
-        (change) => acceptConnectionState(state, change),
-      ),
+      local: localOptions(state, store),
     })) as CursorAgent;
   }
 
@@ -1026,9 +1044,7 @@ function createConnection(
             ...(usesPaseoDelegation(config)
               ? { disallowedTools: ["task"] }
               : {}),
-            local: cursorLocalOptions(config, store, autoReview, (change) =>
-              acceptConnectionState(state, change),
-            ),
+            local: localOptions(state, store),
             ...(config.systemPrompt
               ? { systemPrompt: config.systemPrompt }
               : {}),
@@ -1052,7 +1068,7 @@ function createConnection(
       type: "session.opened",
       requestId,
       sessionId: state.id,
-      capabilities: [...CAPABILITIES],
+      capabilities,
       restoration: "core",
       ...(config.persist
         ? {
@@ -2174,6 +2190,8 @@ function createConnection(
   }
 
   async function closeAgent(state: SessionState): Promise<void> {
+    state.backgroundWork?.close();
+    state.backgroundWork = undefined;
     try {
       const agent = state.agent as
         (CursorAgent & { [Symbol.asyncDispose]?: () => Promise<void> }) | null;
@@ -2307,12 +2325,7 @@ function createConnection(
       ...(usesPaseoDelegation(state.config)
         ? { disallowedTools: ["task"] }
         : {}),
-      local: cursorLocalOptions(
-        state.config,
-        store,
-        isAutoReviewMode(state.config.mode),
-        (change) => acceptConnectionState(state, change),
-      ),
+      local: localOptions(state, store),
       ...(state.config.systemPrompt
         ? { systemPrompt: state.config.systemPrompt }
         : {}),
@@ -2376,9 +2389,30 @@ function createConnection(
     // session.open with this persistence resumes via Agent.resume.
   }
 
+  function localOptions(state: SessionState, store: CursorLocalAgentStore) {
+    const config = state.config;
+    const agentId = config.env["PASEO_AGENT_ID"];
+    const workspaceId = config.env["PASEO_WORKSPACE_ID"];
+    const tracker = trackCursorBackgroundWork((jobs) => {
+      if (agentId && workspaceId) onBackgroundWork?.({ sessionId: state.id, agentId, workspaceId, jobs });
+    });
+    state.backgroundWork = tracker;
+    return {
+      cwd: config.cwd,
+      store,
+      settingSources: ["project", "user", "plugins"],
+      autoReview: isAutoReviewMode(config.mode),
+      onConnectionStateChange: (change: CursorConnectionState) => acceptConnectionState(state, change),
+      resourceProviderOptions: {
+        ...sessionResourceProviderOptions(config.env),
+        backgroundWorkRegistry: tracker.registry,
+      },
+    };
+  }
+
   return {
     version: 1,
-    capabilities: [...CAPABILITIES],
+    capabilities,
     async send(input) {
       if (closed) throw new Error("Cursor connection is closed");
       try {
@@ -2430,35 +2464,6 @@ function failureMessage(
   if (!isCapacityError(classified)) return classified.message;
   const minutes = Math.max(1, Math.round(attemptMs / 60_000));
   return `${classified.message}: the model's capacity on Cursor's side ran out after ${minutes} min. Try again later, compact the conversation, or switch models.`;
-}
-
-/**
- * With `settingSources` omitted the SDK loads no project, user, or plugin
- * rules/skills. cursor-agent always passes them; this provider does too.
- */
-const CURSOR_SETTING_SOURCES = ["project", "user", "plugins"] as const;
-
-function cursorLocalOptions(
-  config: Pick<ProviderSessionConfig, "cwd" | "env">,
-  store: CursorLocalAgentStore,
-  autoReview: boolean,
-  onConnectionStateChange: (change: CursorConnectionState) => void,
-): {
-  cwd: string;
-  store: CursorLocalAgentStore;
-  settingSources: Array<(typeof CURSOR_SETTING_SOURCES)[number]>;
-  autoReview: boolean;
-  onConnectionStateChange: (change: CursorConnectionState) => void;
-  resourceProviderOptions: ReturnType<typeof sessionResourceProviderOptions>;
-} {
-  return {
-    cwd: config.cwd,
-    store,
-    settingSources: [...CURSOR_SETTING_SOURCES],
-    autoReview,
-    onConnectionStateChange,
-    resourceProviderOptions: sessionResourceProviderOptions(config.env),
-  };
 }
 
 /**

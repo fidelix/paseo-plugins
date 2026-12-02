@@ -43,9 +43,7 @@ have no approval channel).
 
 ## Requirements
 
-- Paseo `>=0.11.0` (see `requirements` in `paseo-plugin.json`). 0.11.0 is the first
-  release that reads the listing metadata (`name`, `icon`, `media`); the plugin
-  typechecks against the `@getpaseo/plugin` 0.10.3 SDK.
+- Paseo `>=0.18.2` on the daemon and in the app (see `requirements` in `paseo-plugin.json`).
 - Node `>=22.13` on the daemon host. On macOS, Paseo Desktop uses a standalone
   Node executable for Cursor sessions so Cursor's native parser can load.
   The worker uses `node` on the daemon's PATH or the executable specified by
@@ -298,6 +296,10 @@ jq -cs 'map(select(.kind=="loop_stall")) | sort_by(-.ms) | .[:10][] | {at,ms,sql
 - History replay on resume reads the saved conversation in bounded pages, even for
   large local stores. Replay errors are logged and do not prevent the session
   from opening.
+- **Background shells.** The **Background** pill above the composer shows shells the
+  local Cursor executor is running in the background. Open it to see their names
+  and working directories. Jobs disappear when the executor releases them. This
+  does not track processes detached manually with `&`, `nohup` or `tmux`.
 - **Cursor `task` subagents (fallback only) block their parent and can't be
   prompted.** The tool is synchronous and takes no background flag, and the
   SDK has no handle for messaging a running subagent, so that child session is
@@ -335,7 +337,7 @@ The built-in provider shells out to `cursor-agent acp`
   `paseo-plugin.json`, plus a `zh-CN` name and description. `assets/00-thumbnail.png`
   is the registry card. Screenshots come from a throwaway daemon with a sample
   `storefront-web` repository; retake them when the composer or settings change.
-- `paseo-plugin.json` `requirements.paseo: ">=0.11.0"` is a valid semver range.
+- `paseo-plugin.json` requires Paseo 0.18.2 or later.
 - `package-lock.json` is committed.
 - `private: true` blocks `npm publish`; remove it only if an npm distribution is
   wanted in addition to Git / directory installs.

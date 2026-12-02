@@ -1,5 +1,6 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { CursorSettingsScreen } from "./client/cursor-settings";
+import { registerBackgroundWork } from "./client/background-work";
 
 export default function contribute(client: PluginClientContext) {
   client.addSettingsScreen({
@@ -8,5 +9,5 @@ export default function contribute(client: PluginClientContext) {
     icon: "KeyRound",
     Component: CursorSettingsScreen,
   });
-  return () => {};
+  return registerBackgroundWork(client);
 }

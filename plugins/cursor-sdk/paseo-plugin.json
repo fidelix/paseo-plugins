@@ -18,7 +18,7 @@
     }
   },
   "requirements": {
-    "paseo": ">=0.11.0"
+    "paseo": ">=0.18.2"
   },
   "build": [
     [

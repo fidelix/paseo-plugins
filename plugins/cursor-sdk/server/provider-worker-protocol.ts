@@ -5,6 +5,7 @@ import type {
   ProviderInput,
 } from "@getpaseo/plugin/server/provider";
 import type { CursorPluginSettings } from "./provider.js";
+import type { BackgroundWorkUpdate } from "./background-work.js";
 
 export type SettingsState = Awaited<ReturnType<CursorPluginSettings["read"]>>;
 export type ConnectionInfo = Pick<ProviderConnection, "version" | "capabilities">;
@@ -23,4 +24,5 @@ export type HostMessage =
 export type WorkerMessage =
   | { type: "result"; id: number; value?: ConnectionInfo; error?: string }
   | { type: "event"; connectionId: number; event: ProviderEvent }
+  | { type: "background-work"; update: BackgroundWorkUpdate }
   | { type: "settings.read"; id: number };

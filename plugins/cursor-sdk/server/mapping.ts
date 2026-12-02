@@ -523,7 +523,7 @@ export function publishableConfig(args: {
   models: ProviderModel[];
   rawModels?: CursorModelListItem[];
   thinkingSelections?: Record<string, string>;
-}): ProviderConfigState {
+}): ProviderConfigState & { settings: NonNullable<ProviderConfigState["settings"]> } {
   const thinkingSelections = args.thinkingSelections ?? {};
   const thinking = selectedThinkingOption({
     rawModels: args.rawModels,
@@ -549,7 +549,7 @@ function sessionSettings(
   settings: Record<string, unknown>,
   modelId: string | undefined,
   rawModels: CursorModelListItem[] | undefined,
-): ProviderConfigState["settings"] {
+): NonNullable<ProviderConfigState["settings"]> {
   // The plugin setting type has no icon, but the daemon copies the object
   // through (`{ ...setting }`). Without `zap` the control renders as a gear.
   const model = findRawModel(rawModels, modelId);
@@ -569,7 +569,7 @@ function sessionSettings(
       ],
     });
   }
-  return out as unknown as ProviderConfigState["settings"];
+  return out as unknown as NonNullable<ProviderConfigState["settings"]>;
 }
 
 /** Per-model thinking options: only the selected model's parameter ids. */
