@@ -7,7 +7,28 @@ import {
   wrapUpInputSchema,
   type WrapUpState,
 } from "../shared/wrap-up.js";
+import {
+  DEFAULT_FDX_STAGES,
+  buildStageMetadataPatch,
+  canOverwriteFdxSource,
+  readFdxMetadata,
+  type FdxMetadataPatch,
+} from "../shared/fdx-contract.js";
+import { findWorkspace } from "./context.js";
 import { leftoverProblem, readGitState } from "./git.js";
+
+const DONE_STAGE = "post";
+
+/** Moves the workspace to stage `post`, unless the project has no such stage or someone above the agent set it. */
+export function wrapUpWorkspacePatch(
+  metadata: Readonly<Record<string, unknown>> | undefined,
+  at: string,
+  stageIds: readonly string[] = DEFAULT_FDX_STAGES.map((stage) => stage.id),
+): FdxMetadataPatch {
+  const current = readFdxMetadata(metadata);
+  if (!stageIds.includes(DONE_STAGE) || !canOverwriteFdxSource(current.stageSource, "agent")) return {};
+  return buildStageMetadataPatch({ stageId: DONE_STAGE, detail: null, source: "agent", at });
+}
 
 export const WRAP_UP_DESCRIPTION = [
   "Close out your work with a summary card the user sees in the conversation.",
@@ -37,11 +58,21 @@ export const wrapUpTool = defineAgentTool({
       if (problem) return { isError: true, text: problem };
     }
     const id = randomUUID();
-    const state: WrapUpState = { id, status: "ready", at: new Date().toISOString() };
+    const at = new Date().toISOString();
+    const state: WrapUpState = { id, status: "ready", at };
     try {
       await paseo.agents.ref(agent.id).setMetadata({ [WRAP_UP_METADATA_KEY]: state });
     } catch {
       // The card still renders; it just cannot tell an older wrap-up from the latest.
+    }
+    if (agent.workspaceId) {
+      try {
+        const workspace = await findWorkspace(paseo, agent.workspaceId);
+        const patch = wrapUpWorkspacePatch(workspace?.metadata, at);
+        if (Object.keys(patch).length > 0) await paseo.workspaces.ref(agent.workspaceId).setMetadata(patch);
+      } catch {
+        // The sidebar keeps the old stage; the card itself is unaffected.
+      }
     }
     return {
       text: [

@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { FDX_AGENT_METADATA_KEYS } from "./fdx-contract";
 
 export const WRAP_UP_TOOL = "wrap_up";
 export const WRAP_UP_KIND = "fdx-wrap-up";
 export const WRAP_UP_VERSION = 1;
 /** Agent metadata key holding the latest wrap-up and what the user did with it. */
-export const WRAP_UP_METADATA_KEY = "fdx.wrapUp";
+export const WRAP_UP_METADATA_KEY = FDX_AGENT_METADATA_KEYS.wrapUp;
 
 const followUpSchema = z.object({
   title: z.string().min(1).max(120).describe("Short imperative title, e.g. 'Add retries to the sync job'"),
