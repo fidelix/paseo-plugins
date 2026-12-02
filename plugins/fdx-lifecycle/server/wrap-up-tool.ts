@@ -43,7 +43,14 @@ The task meets its definition of done when:
 Anything short of that, skip this tool. The card has a Done, Archive button.`;
 
 /** Claude Code shows deferred tools by name only, so its agents get the same trigger in the system prompt. */
-export const WRAP_UP_POINTER = WRAP_UP_WHEN;
+/**
+ * Claude Code shows deferred tools by name only. Agents skip a tool they must search for first, so
+ * the pointer names that step. Drop it once Paseo ships per-tool alwaysLoad (getpaseo/paseo#11802).
+ */
+export const WRAP_UP_POINTER = WRAP_UP_WHEN.replace(
+  "call it as your final action.",
+  `load ${WRAP_UP_TOOL} and call it as your final action.`,
+);
 
 /** Agent metadata key holding the git state the agent started from. */
 export const GIT_BASELINE_KEY = "fdxLifecycle.gitBaseline";

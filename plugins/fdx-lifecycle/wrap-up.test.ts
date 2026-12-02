@@ -183,8 +183,8 @@ test("changes that predate the agent are not its own", async () => {
 });
 
 test("the pointer and the description open with the same trigger", () => {
-  assert.ok(WRAP_UP_DESCRIPTION.startsWith(WRAP_UP_POINTER));
-  assert.match(WRAP_UP_POINTER, /ready to archive\), call it as your final action\./);
+  assert.ok(WRAP_UP_DESCRIPTION.startsWith(WRAP_UP_POINTER.replace("load wrap_up and call", "call")));
+  assert.match(WRAP_UP_POINTER, /ready to archive\), load wrap_up and call it as your final action\.$/);
   assert.match(WRAP_UP_DESCRIPTION, /skip this tool/);
   assert.doesNotMatch(WRAP_UP_DESCRIPTION, /end your turn|plain text/i);
   assert.equal((wrapUpTool as unknown as { alwaysLoad?: boolean }).alwaysLoad, true);
