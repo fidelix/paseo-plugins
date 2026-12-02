@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { PaseoApi } from "@getpaseo/client";
+import type { PluginHookContext } from "@getpaseo/plugin/server";
+type PaseoApi = PluginHookContext["paseo"];
 import {
   DEFAULT_FDX_STAGES,
   FDX_METADATA_KEYS,

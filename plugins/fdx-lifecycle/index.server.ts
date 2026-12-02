@@ -1,4 +1,5 @@
-import type { PaseoApi } from "@getpaseo/client";
+import type { PluginHookContext } from "@getpaseo/plugin/server";
+type PaseoApi = PluginHookContext["paseo"];
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { WRAP_UP_METADATA_KEY, readWrapUpState, type WrapUpState } from "./shared/wrap-up.js";
 import { contextInstructions, contextTool } from "./server/context-tool.js";
