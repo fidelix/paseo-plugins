@@ -1,0 +1,521 @@
+import {
+  openExternalUrl,
+  useAgent,
+  usePaseo,
+  type PluginTimelineItemProps,
+} from "@getpaseo/plugin/client";
+import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { Pressable, Text, View, type PressableStateCallbackType, type ViewStyle } from "react-native";
+import {
+  WRAP_UP_METADATA_KEY,
+  followUpPrompt,
+  readWrapUpState,
+  summaryMarkdown,
+  type GitState,
+  type WrapUpCard,
+  type WrapUpState,
+} from "../shared/wrap-up";
+import { withAlpha } from "./color";
+
+type Props = PluginTimelineItemProps<WrapUpCard>;
+type Theme = Props["theme"];
+type Interaction = PressableStateCallbackType & { hovered?: boolean };
+
+function sameState(left: WrapUpState | null, right: WrapUpState | null) {
+  return left?.id === right?.id && left?.status === right?.status;
+}
+
+function gitLine(git: GitState | null): string | null {
+  if (!git?.branch) return null;
+  if (git.dirty > 0 || git.ahead > 0) return git.branch;
+  return git.upstream ? `${git.branch} · pushed` : git.branch;
+}
+
+function makeStyles(theme: Theme, active: boolean) {
+  const c = theme.colors;
+  return {
+    card: {
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: active ? withAlpha(c.statusSuccess, 0.35, c.border) : c.border,
+      backgroundColor: c.surface1,
+      overflow: "hidden",
+      marginVertical: 4,
+    } satisfies ViewStyle,
+    header: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 12,
+      paddingHorizontal: 16,
+      paddingTop: 16,
+      paddingBottom: 14,
+      backgroundColor: active ? withAlpha(c.statusSuccess, 0.07, c.surface1) : c.surface1,
+    } satisfies ViewStyle,
+    badge: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: withAlpha(c.statusSuccess, 0.16, c.surface2),
+    } satisfies ViewStyle,
+    eyebrowRow: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" } satisfies ViewStyle,
+    eyebrow: {
+      color: c.statusSuccess,
+      fontSize: 11,
+      fontWeight: "600" as const,
+      letterSpacing: 0.6,
+      textTransform: "uppercase" as const,
+    },
+    meta: { color: c.foregroundMuted, fontSize: 12 },
+    headline: { color: c.foreground, fontSize: 16, lineHeight: 22, fontWeight: "600" as const, marginTop: 3 },
+    body: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, gap: 18 } satisfies ViewStyle,
+    sectionHead: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      marginBottom: 8,
+    } satisfies ViewStyle,
+    label: {
+      color: c.foregroundMuted,
+      fontSize: 11,
+      fontWeight: "600" as const,
+      letterSpacing: 0.6,
+      textTransform: "uppercase" as const,
+    },
+    doneRow: { flexDirection: "row", gap: 10, alignItems: "flex-start", paddingVertical: 3 } satisfies ViewStyle,
+    doneIcon: { marginTop: 3 } satisfies ViewStyle,
+    doneText: { color: c.foreground, fontSize: 14, lineHeight: 20, flex: 1 },
+    followRow: (checked: boolean, hovered: boolean): ViewStyle => ({
+      flexDirection: "row",
+      gap: 12,
+      alignItems: "flex-start",
+      paddingHorizontal: 10,
+      paddingVertical: 9,
+      marginHorizontal: -10,
+      borderRadius: 10,
+      backgroundColor: checked
+        ? withAlpha(c.accent, 0.09, c.surface2)
+        : hovered
+          ? c.surface2
+          : "transparent",
+    }),
+    checkbox: (checked: boolean): ViewStyle => ({
+      width: 18,
+      height: 18,
+      borderRadius: 5,
+      marginTop: 1,
+      borderWidth: 1.5,
+      borderColor: checked ? c.accent : withAlpha(c.foregroundMuted, 0.6, c.border),
+      backgroundColor: checked ? c.accent : "transparent",
+      alignItems: "center",
+      justifyContent: "center",
+    }),
+    followTitle: { color: c.foreground, fontSize: 14, lineHeight: 20, fontWeight: "500" as const },
+    followDetail: { color: c.foregroundMuted, fontSize: 13, lineHeight: 18, marginTop: 2 },
+    textButton: { color: c.accent, fontSize: 12, fontWeight: "500" as const },
+    callout: (tone: string): ViewStyle => ({
+      flexDirection: "row",
+      gap: 10,
+      alignItems: "flex-start",
+      padding: 12,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: withAlpha(tone, 0.3, c.border),
+      backgroundColor: withAlpha(tone, 0.08, c.surface2),
+    }),
+    calloutText: { color: c.foreground, fontSize: 13, lineHeight: 19, flex: 1 },
+    links: { flexDirection: "row", flexWrap: "wrap", gap: 8 } satisfies ViewStyle,
+    linkPill: (hovered: boolean): ViewStyle => ({
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      paddingHorizontal: 11,
+      paddingVertical: 6,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: hovered ? c.surface2 : "transparent",
+    }),
+    linkText: { color: c.foreground, fontSize: 13 },
+    footer: (compact: boolean): ViewStyle => ({
+      flexDirection: compact ? "column-reverse" : "row",
+      alignItems: compact ? "stretch" : "center",
+      justifyContent: "space-between",
+      gap: 10,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      borderTopWidth: 1,
+      borderTopColor: c.border,
+      backgroundColor: c.surface0,
+    }),
+    footerStatus: { color: c.foregroundMuted, fontSize: 12 },
+    button: (kind: "primary" | "secondary", state: { hovered: boolean; pressed: boolean; disabled: boolean }): ViewStyle => ({
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      paddingHorizontal: 16,
+      paddingVertical: 9,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: kind === "primary" ? c.accent : c.border,
+      backgroundColor:
+        kind === "primary"
+          ? state.hovered || state.pressed
+            ? withAlpha(c.accent, 0.88, c.accent)
+            : c.accent
+          : state.hovered || state.pressed
+            ? c.surface2
+            : "transparent",
+      opacity: state.disabled ? 0.45 : 1,
+      transform: [{ scale: state.pressed && !state.disabled ? 0.98 : 1 }],
+    }),
+    buttonText: (kind: "primary" | "secondary") => ({
+      color: kind === "primary" ? c.accentForeground : c.foreground,
+      fontSize: 14,
+      fontWeight: "600" as const,
+    }),
+    iconButton: (hovered: boolean): ViewStyle => ({
+      padding: 6,
+      borderRadius: 8,
+      backgroundColor: hovered ? c.surface2 : "transparent",
+    }),
+    compactRow: (hovered: boolean): ViewStyle => ({
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: hovered ? c.surface2 : c.surface1,
+      marginVertical: 4,
+    }),
+    compactHeadline: { color: c.foreground, fontSize: 14, flex: 1 },
+    chip: {
+      color: c.foregroundMuted,
+      fontSize: 11,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: 999,
+      overflow: "hidden" as const,
+      backgroundColor: c.surface2,
+    },
+  };
+}
+
+type Styles = ReturnType<typeof makeStyles>;
+
+function Button({
+  kind,
+  icon,
+  label,
+  disabled,
+  onPress,
+  styles,
+  theme,
+}: {
+  kind: "primary" | "secondary";
+  icon: string;
+  label: string;
+  disabled?: boolean;
+  onPress(): void;
+  styles: Styles;
+  theme: Theme;
+}) {
+  const color = kind === "primary" ? theme.colors.accentForeground : theme.colors.foreground;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={disabled}
+      onPress={onPress}
+      style={(press: Interaction) =>
+        styles.button(kind, { hovered: !!press.hovered, pressed: press.pressed, disabled: !!disabled })
+      }
+    >
+      <Icon name={icon} size={15} color={color} />
+      <Text style={styles.buttonText(kind)}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function Section({ label, action, children, styles }: { label: string; action?: ReactNode; children: ReactNode; styles: Styles }) {
+  return (
+    <View>
+      <View style={styles.sectionHead}>
+        <Text style={styles.label}>{label}</Text>
+        {action}
+      </View>
+      {children}
+    </View>
+  );
+}
+
+const STATUS_LABEL: Record<WrapUpState["status"], string> = {
+  ready: "Wrapped up",
+  continued: "Follow-ups sent",
+  superseded: "Conversation continued",
+};
+
+export function WrapUpCardView({ agentId, item, theme, layout }: Props) {
+  const card = item.data;
+  const paseo = usePaseo();
+  const toast = useToast();
+  const state = useAgent<WrapUpState | null>(agentId, (agent) => readWrapUpState(agent.metadata), sameState);
+  const isLatest = !state || state.id === card.id;
+  const [archived, setArchived] = useState(false);
+  const active = isLatest && (state?.status ?? "ready") === "ready" && !archived;
+  const [expanded, setExpanded] = useState(false);
+  const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
+  const [busy, setBusy] = useState<"archive" | "send" | null>(null);
+  const styles = useMemo(() => makeStyles(theme, active), [theme, active]);
+  const c = theme.colors;
+
+  const toggle = useCallback((index: number) => {
+    setPicked((current) => {
+      const next = new Set(current);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
+  }, []);
+
+  const allPicked = card.followUps.length > 0 && picked.size === card.followUps.length;
+  const toggleAll = useCallback(() => {
+    setPicked(allPicked ? new Set() : new Set(card.followUps.map((_, index) => index)));
+  }, [allPicked, card.followUps]);
+
+  const archive = useCallback(async () => {
+    setBusy("archive");
+    try {
+      await paseo.agents.ref(agentId).archive();
+      setArchived(true);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not archive the agent");
+    } finally {
+      setBusy(null);
+    }
+  }, [agentId, paseo, toast]);
+
+  const sendFollowUps = useCallback(async () => {
+    const items = card.followUps.filter((_, index) => picked.has(index));
+    if (items.length === 0) return;
+    setBusy("send");
+    try {
+      const agent = paseo.agents.ref(agentId);
+      const next: WrapUpState = { id: card.id, status: "continued", at: new Date().toISOString() };
+      await agent.setMetadata({ [WRAP_UP_METADATA_KEY]: next });
+      await agent.send(followUpPrompt(items));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not send the follow-ups");
+    } finally {
+      setBusy(null);
+    }
+  }, [agentId, card.followUps, card.id, paseo, picked, toast]);
+
+  const copySummary = useCallback(async () => {
+    try {
+      await copyText(summaryMarkdown(card));
+      toast.show("Summary copied", { variant: "success", durationMs: 1800 });
+    } catch {
+      toast.error("Could not copy the summary");
+    }
+  }, [card, toast]);
+
+  const statusLabel = archived ? "Archived" : !isLatest ? "Earlier wrap-up" : STATUS_LABEL[state?.status ?? "ready"];
+
+  if (!active && !expanded) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${statusLabel}: ${card.headline}. Show details`}
+        onPress={() => setExpanded(true)}
+        style={(press: Interaction) => styles.compactRow(!!press.hovered)}
+      >
+        <Icon name="CircleCheck" size={16} color={c.statusSuccess} />
+        <Text style={styles.compactHeadline} numberOfLines={1}>
+          {card.headline}
+        </Text>
+        <Text style={styles.chip}>{statusLabel}</Text>
+        <Icon name="ChevronDown" size={14} color={c.foregroundMuted} />
+      </Pressable>
+    );
+  }
+
+  const git = gitLine(card.git);
+  const pickedCount = picked.size;
+
+  return (
+    <View style={styles.card}>
+      <View style={styles.header}>
+        <View style={styles.badge}>
+          <Icon name="CheckCheck" size={18} color={c.statusSuccess} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <View style={styles.eyebrowRow}>
+            <Text style={styles.eyebrow}>{active ? "Wrapped up" : statusLabel}</Text>
+            {git ? <Text style={styles.meta}>· {git}</Text> : null}
+          </View>
+          <Text style={styles.headline}>{card.headline}</Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Copy summary"
+          onPress={copySummary}
+          style={(press: Interaction) => styles.iconButton(!!press.hovered)}
+        >
+          <Icon name="Copy" size={14} color={c.foregroundMuted} />
+        </Pressable>
+        {!active ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Collapse"
+            onPress={() => setExpanded(false)}
+            style={(press: Interaction) => styles.iconButton(!!press.hovered)}
+          >
+            <Icon name="ChevronUp" size={14} color={c.foregroundMuted} />
+          </Pressable>
+        ) : null}
+      </View>
+
+      <View style={styles.body}>
+        <Section label="Done" styles={styles}>
+          {card.done.map((entry, index) => (
+            <View key={index} style={styles.doneRow}>
+              <View style={styles.doneIcon}>
+                <Icon name="Check" size={14} color={c.statusSuccess} />
+              </View>
+              <Text style={styles.doneText}>{entry}</Text>
+            </View>
+          ))}
+        </Section>
+
+        {card.followUps.length > 0 ? (
+          <Section
+            label="Possible follow-ups"
+            styles={styles}
+            action={
+              active && card.followUps.length > 1 ? (
+                <Pressable accessibilityRole="button" onPress={toggleAll} hitSlop={8}>
+                  <Text style={styles.textButton}>{allPicked ? "Clear" : "Select all"}</Text>
+                </Pressable>
+              ) : null
+            }
+          >
+            {card.followUps.map((followUp, index) => {
+              const checked = picked.has(index);
+              const content = (
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.followTitle}>{followUp.title}</Text>
+                  {followUp.detail ? <Text style={styles.followDetail}>{followUp.detail}</Text> : null}
+                </View>
+              );
+              if (!active) {
+                return (
+                  <View key={index} style={styles.followRow(false, false)}>
+                    <View style={{ marginTop: 3 }}>
+                      <Icon name="ArrowRight" size={14} color={c.foregroundMuted} />
+                    </View>
+                    {content}
+                  </View>
+                );
+              }
+              return (
+                <Pressable
+                  key={index}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked }}
+                  accessibilityLabel={followUp.title}
+                  onPress={() => toggle(index)}
+                  style={(press: Interaction) => styles.followRow(checked, !!press.hovered)}
+                >
+                  <View style={styles.checkbox(checked)}>
+                    {checked ? <Icon name="Check" size={12} color={c.accentForeground} /> : null}
+                  </View>
+                  {content}
+                </Pressable>
+              );
+            })}
+          </Section>
+        ) : null}
+
+        {card.notes ? (
+          <View style={styles.callout(c.statusWarning)}>
+            <Icon name="TriangleAlert" size={15} color={c.statusWarning} />
+            <Text style={styles.calloutText}>{card.notes}</Text>
+          </View>
+        ) : null}
+
+        {card.leftoverReason ? (
+          <View style={styles.callout(c.statusWarning)}>
+            <Icon name="GitBranch" size={15} color={c.statusWarning} />
+            <Text style={styles.calloutText}>
+              {[
+                card.git?.dirty ? `${card.git.dirty} uncommitted` : null,
+                card.git?.ahead ? `${card.git.ahead} unpushed` : null,
+              ]
+                .filter(Boolean)
+                .join(", ") || "Work left behind"}
+              {" · "}
+              {card.leftoverReason}
+            </Text>
+          </View>
+        ) : null}
+
+        {card.links.length > 0 ? (
+          <View style={styles.links}>
+            {card.links.map((link) => (
+              <Pressable
+                key={link.url}
+                accessibilityRole="link"
+                accessibilityLabel={link.label}
+                onPress={() => void openExternalUrl(link.url)}
+                style={(press: Interaction) => styles.linkPill(!!press.hovered)}
+              >
+                <Icon name="ExternalLink" size={12} color={c.foregroundMuted} />
+                <Text style={styles.linkText}>{link.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+      </View>
+
+      {active ? (
+        <View style={styles.footer(layout.compact)}>
+          {card.followUps.length > 0 ? (
+            <Button
+              kind="secondary"
+              icon="Play"
+              label={
+                busy === "send"
+                  ? "Sending…"
+                  : pickedCount === 0
+                    ? "Pick follow-ups to do"
+                    : `Do ${pickedCount} follow-up${pickedCount === 1 ? "" : "s"}`
+              }
+              disabled={pickedCount === 0 || busy !== null}
+              onPress={sendFollowUps}
+              styles={styles}
+              theme={theme}
+            />
+          ) : (
+            <Text style={styles.footerStatus}>Nothing left to do.</Text>
+          )}
+          <Button
+            kind="primary"
+            icon="Archive"
+            label={busy === "archive" ? "Archiving…" : "Done, Archive"}
+            disabled={busy !== null}
+            onPress={archive}
+            styles={styles}
+            theme={theme}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
