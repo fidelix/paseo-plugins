@@ -7,6 +7,7 @@ import {
   FDX_METADATA_KEYS,
   FDX_PROJECT_CONFIG_PATH,
   fdxProjectConfigSchema,
+  buildDomainMetadataPatch,
   readFdxMetadata,
   type FdxProjectConfig,
 } from "../shared/fdx-contract.js";
@@ -115,3 +116,13 @@ export function domainList(context: Pick<ProjectContext, "declaredDomains" | "us
 }
 
 export { FDX_METADATA_KEYS };
+
+/**
+ * A new child workspace starts in its parent's domain, as `derived`: the lowest source, so the
+ * parent agent (with workspaceId), the child's agent, a workflow or the user can move it.
+ */
+export function inheritedDomainPatch(child: WorkspaceEntry, parent: WorkspaceEntry | null, at: string) {
+  if (!parent || readFdxMetadata(child.metadata).domain) return null;
+  const domain = readFdxMetadata(parent.metadata).domain;
+  return domain ? buildDomainMetadataPatch({ domainId: domain, source: "derived", at }) : null;
+}

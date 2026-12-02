@@ -1,7 +1,9 @@
 import {
   openExternalUrl,
   useAgent,
+  useAgents,
   usePaseo,
+  useWorkspace,
   type PluginTimelineItemProps,
 } from "@getpaseo/plugin/client";
 import { Icon, copyText, useToast } from "@getpaseo/plugin/client/ui";
@@ -168,6 +170,7 @@ function makeStyles(theme: Theme, active: boolean) {
       fontSize: 13,
       fontWeight: "600" as const,
     }),
+    footerActions: { flexDirection: "row", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" } satisfies ViewStyle,
     iconButton: (hovered: boolean): ViewStyle => ({
       padding: 6,
       borderRadius: 8,
@@ -272,17 +275,26 @@ const STATUS_LABEL: Record<WrapUpState["status"], string> = {
   superseded: "Conversation continued",
 };
 
-export function WrapUpCardView({ agentId, item, theme, layout }: Props) {
+export function WrapUpCardView({ agentId, item, theme, layout, host }: Props) {
   const card = item.data;
   const paseo = usePaseo();
   const toast = useToast();
   const state = useAgent<WrapUpState | null>(agentId, (agent) => readWrapUpState(agent.metadata), sameState);
+  const workspaceId = useAgent<string | null>(agentId, (agent) => agent.workspaceId);
+  const isWorktree = useWorkspace<boolean>(workspaceId ?? "", (workspace) => workspace.kind === "worktree") ?? false;
+  const siblings = useAgents({
+    where: (agent) =>
+      agent.hostId === host.id && agent.workspaceId === workspaceId && agent.id !== agentId && !agent.background,
+  });
+  // Archiving the workspace is offered only when it would end nothing else: a worktree with no other agent.
+  const canArchiveWorkspace = isWorktree && !!workspaceId && siblings.length === 0;
+  // Actions show at once; the daemon answers sends in seconds. A failure puts the card back.
+  const [optimistic, setOptimistic] = useState<"archived" | "continued" | null>(null);
+  const archived = optimistic === "archived";
   const isLatest = !state || state.id === card.id;
-  const [archived, setArchived] = useState(false);
-  const active = isLatest && (state?.status ?? "ready") === "ready" && !archived;
+  const active = isLatest && (state?.status ?? "ready") === "ready" && optimistic === null;
   const [expanded, setExpanded] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
-  const [busy, setBusy] = useState<"archive" | "send" | null>(null);
   const [showAllDone, setShowAllDone] = useState(false);
   const styles = useMemo(() => makeStyles(theme, active), [theme, active]);
   const c = theme.colors;
@@ -301,32 +313,35 @@ export function WrapUpCardView({ agentId, item, theme, layout }: Props) {
     setPicked(allPicked ? new Set() : new Set(card.followUps.map((_, index) => index)));
   }, [allPicked, card.followUps]);
 
-  const archive = useCallback(async () => {
-    setBusy("archive");
-    try {
-      await paseo.agents.ref(agentId).archive();
-      setArchived(true);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not archive the agent");
-    } finally {
-      setBusy(null);
-    }
-  }, [agentId, paseo, toast]);
+  const archive = useCallback(
+    (scope: "agent" | "workspace") => {
+      setOptimistic("archived");
+      const done =
+        scope === "workspace" && workspaceId
+          ? paseo.workspaces.ref(workspaceId).archive().then((result) => {
+              if (result.error) throw new Error(result.error);
+            })
+          : paseo.agents.ref(agentId).archive();
+      done.catch((error: unknown) => {
+        setOptimistic(null);
+        toast.error(error instanceof Error ? error.message : "Could not archive");
+      });
+    },
+    [agentId, paseo, toast, workspaceId],
+  );
 
-  const sendFollowUps = useCallback(async () => {
+  const sendFollowUps = useCallback(() => {
     const items = card.followUps.filter((_, index) => picked.has(index));
     if (items.length === 0) return;
-    setBusy("send");
-    try {
-      const agent = paseo.agents.ref(agentId);
-      const next: WrapUpState = { id: card.id, status: "continued", at: new Date().toISOString() };
-      await agent.setMetadata({ [WRAP_UP_METADATA_KEY]: next });
-      await agent.send(followUpPrompt(items));
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not send the follow-ups");
-    } finally {
-      setBusy(null);
-    }
+    setOptimistic("continued");
+    const agent = paseo.agents.ref(agentId);
+    const next: WrapUpState = { id: card.id, status: "continued", at: new Date().toISOString() };
+    Promise.all([agent.setMetadata({ [WRAP_UP_METADATA_KEY]: next }), agent.send(followUpPrompt(items))]).catch(
+      (error: unknown) => {
+        setOptimistic(null);
+        toast.error(error instanceof Error ? error.message : "Could not send the follow-ups");
+      },
+    );
   }, [agentId, card.followUps, card.id, paseo, picked, toast]);
 
   const copySummary = useCallback(async () => {
@@ -338,7 +353,13 @@ export function WrapUpCardView({ agentId, item, theme, layout }: Props) {
     }
   }, [card, toast]);
 
-  const statusLabel = archived ? "Archived" : !isLatest ? "Earlier wrap-up" : STATUS_LABEL[state?.status ?? "ready"];
+  const statusLabel = archived
+    ? "Archived"
+    : optimistic === "continued"
+      ? STATUS_LABEL.continued
+      : !isLatest
+        ? "Earlier wrap-up"
+        : STATUS_LABEL[state?.status ?? "ready"];
 
   if (!active && !expanded) {
     return (
@@ -513,8 +534,7 @@ export function WrapUpCardView({ agentId, item, theme, layout }: Props) {
             <Button
               kind="secondary"
               icon="Play"
-              label={busy === "send" ? "Sending…" : `Do ${pickedCount} follow-up${pickedCount === 1 ? "" : "s"}`}
-              disabled={busy !== null}
+              label={`Do ${pickedCount} follow-up${pickedCount === 1 ? "" : "s"}`}
               onPress={sendFollowUps}
               styles={styles}
               theme={theme}
@@ -522,15 +542,26 @@ export function WrapUpCardView({ agentId, item, theme, layout }: Props) {
           ) : (
             <View />
           )}
-          <Button
-            kind="primary"
-            icon="Archive"
-            label={busy === "archive" ? "Archiving…" : "Done, Archive"}
-            disabled={busy !== null}
-            onPress={archive}
-            styles={styles}
-            theme={theme}
-          />
+          <View style={styles.footerActions}>
+            {canArchiveWorkspace ? (
+              <Button
+                kind="secondary"
+                icon="Archive"
+                label="Archive agent"
+                onPress={() => archive("agent")}
+                styles={styles}
+                theme={theme}
+              />
+            ) : null}
+            <Button
+              kind="primary"
+              icon="Archive"
+              label={canArchiveWorkspace ? "Done, Archive workspace" : "Done, Archive"}
+              onPress={() => archive(canArchiveWorkspace ? "workspace" : "agent")}
+              styles={styles}
+              theme={theme}
+            />
+          </View>
         </View>
       ) : null}
     </View>

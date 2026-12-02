@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { planContextUpdate } from "./server/context-tool";
-import { domainList, effectiveParent, isWithin, summarizeDomains, type WorkspaceEntry } from "./server/context";
+import { domainList, effectiveParent, inheritedDomainPatch, isWithin, summarizeDomains, type WorkspaceEntry } from "./server/context";
 import { wrapUpWorkspacePatch } from "./server/wrap-up-tool";
 import { DEFAULT_FDX_STAGES } from "./shared/fdx-contract";
 
@@ -121,4 +121,18 @@ test("wrap-up moves the workspace to post unless a user set the stage or there i
   });
   assert.deepEqual(wrapUpWorkspacePatch({ "fdx.stage": "review", "fdx.stageSource": "user" }, AT), {});
   assert.deepEqual(wrapUpWorkspacePatch({}, AT, ["todo", "done"]), {});
+});
+
+test("a child workspace inherits its parent's domain as derived, so anyone can move it", () => {
+  const parent = ws("p", { "fdx.domain": "billing", "fdx.domainSource": "user" });
+  assert.deepEqual(inheritedDomainPatch(ws("c", {}, "p"), parent, AT), {
+    "fdx.domain": "billing",
+    "fdx.domainSource": "derived",
+    "fdx.domainSetAt": AT,
+  });
+  assert.equal(inheritedDomainPatch(ws("c", { "fdx.domain": "sandbox" }, "p"), parent, AT), null);
+  assert.equal(inheritedDomainPatch(ws("c", {}, "p"), ws("p"), AT), null);
+  assert.equal(inheritedDomainPatch(ws("c"), null, AT), null);
+  const derived = planContextUpdate({ domain: "e2e-ci" }, ws("c", { "fdx.domain": "billing", "fdx.domainSource": "derived" }), open, AT);
+  assert.equal(derived.patch["fdx.domain"], "e2e-ci");
 });

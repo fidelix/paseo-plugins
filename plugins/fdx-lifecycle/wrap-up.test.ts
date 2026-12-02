@@ -182,10 +182,10 @@ test("changes that predate the agent are not its own", async () => {
   assert.match(leftoverProblem([{ dir: work, report: agentAhead }]) ?? "", /1 commit\(s\)/);
 });
 
-test("the definition of done is in the description; the pointer only points", () => {
-  assert.match(WRAP_UP_DESCRIPTION, /definition of done/);
-  assert.match(WRAP_UP_DESCRIPTION, /no open PR, MR or ticket/);
-  assert.match(WRAP_UP_POINTER, /check its definition of done/);
-  assert.doesNotMatch(WRAP_UP_POINTER, /commit|push|PR|MR/);
+test("the pointer and the description open with the same trigger", () => {
+  assert.ok(WRAP_UP_DESCRIPTION.startsWith(WRAP_UP_POINTER));
+  assert.match(WRAP_UP_POINTER, /ready to archive\), call it as your final action\./);
+  assert.match(WRAP_UP_DESCRIPTION, /skip this tool/);
+  assert.doesNotMatch(WRAP_UP_DESCRIPTION, /end your turn|plain text/i);
   assert.equal((wrapUpTool as unknown as { alwaysLoad?: boolean }).alwaysLoad, true);
 });

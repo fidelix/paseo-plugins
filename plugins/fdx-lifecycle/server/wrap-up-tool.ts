@@ -30,14 +30,20 @@ export function wrapUpWorkspacePatch(
   return buildStageMetadataPatch({ stageId: DONE_STAGE, detail: null, source: "agent", at });
 }
 
-export const WRAP_UP_DESCRIPTION = `Closes a task with a summary card and a Done, Archive button. Call it as your final action, only when the task meets its definition of done:
+/** When to reach for wrap_up. Heads the description and is the Claude pointer, so both say the same. */
+export const WRAP_UP_WHEN = `${WRAP_UP_TOOL} closes a task with a summary card. When nothing is left to do on the scope you were given (no question, offer, or open PR, MR or ticket waiting on the user or you; a state the user would think is ready to archive), call it as your final action.`;
+
+export const WRAP_UP_DESCRIPTION = `${WRAP_UP_WHEN}
+
+The task meets its definition of done when:
 - every requested change is delivered and verified
 - your changes are committed, and pushed if the branch tracks a remote, in every repo you touched
-- nothing waits on the user: no question, decision or offer, and no open PR, MR or ticket for them to review, merge, test or act on
-Anything short of that ends with a normal message. Plain text. End your turn right after it succeeds.`;
+- nothing waits on the user or you
 
-/** Claude Code shows deferred tools by name only, so its agents need a pointer to the description. */
-export const WRAP_UP_POINTER = `When you believe the task is complete, load ${WRAP_UP_TOOL} and check its definition of done. If the task meets it, call ${WRAP_UP_TOOL} as your final action; otherwise end with a normal message.`;
+Anything short of that, skip this tool. The card has a Done, Archive button.`;
+
+/** Claude Code shows deferred tools by name only, so its agents get the same trigger in the system prompt. */
+export const WRAP_UP_POINTER = WRAP_UP_WHEN;
 
 /** Agent metadata key holding the git state the agent started from. */
 export const GIT_BASELINE_KEY = "fdxLifecycle.gitBaseline";
@@ -95,7 +101,7 @@ export const wrapUpTool = defineAgentTool({
       }
     }
     return {
-      text: ["Card shown. End your turn now with no further output.", encodeReceipt({ id, git: report?.state ?? null })].join(
+      text: ["Card shown.", encodeReceipt({ id, git: report?.state ?? null })].join(
         "\n\n",
       ),
     };

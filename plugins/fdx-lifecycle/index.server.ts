@@ -1,7 +1,7 @@
 import type { PluginHookContext, PluginServerContext } from "@getpaseo/plugin/server";
 import { WRAP_UP_METADATA_KEY, readWrapUpState, type WrapUpState } from "./shared/wrap-up.js";
 import { CONTEXT_POINTER, contextToolFor } from "./server/context-tool.js";
-import { findWorkspace, loadProjectContext, type ProjectContext } from "./server/context.js";
+import { effectiveParent, findWorkspace, inheritedDomainPatch, loadProjectContext, type ProjectContext } from "./server/context.js";
 import { captureBaseline } from "./server/git.js";
 import { GIT_BASELINE_KEY, WRAP_UP_POINTER, wrapUpTool } from "./server/wrap-up-tool.js";
 
@@ -53,6 +53,14 @@ export default function contribute(server: PluginServerContext) {
     if (baseline) await paseo.agents.ref(agent.id).setMetadata({ [GIT_BASELINE_KEY]: { ...baseline } });
   });
 
+  const offWorkspace = server.addHook("workspace.create.after", async ({ workspace }, { paseo }) => {
+    const child = await findWorkspace(paseo, workspace.id);
+    const parentId = child ? effectiveParent(child) : null;
+    if (!child || !parentId) return;
+    const patch = inheritedDomainPatch(child, await findWorkspace(paseo, parentId), new Date().toISOString());
+    if (patch) await paseo.workspaces.ref(child.id).setMetadata(patch);
+  });
+
   // A new turn the card did not start means the user moved on: retire the card's buttons.
   // Follow-ups sent from the card already marked it `continued`.
   const offTurn = server.addHook("agent.turn.before", async ({ agent }, { paseo }) => {
@@ -65,6 +73,7 @@ export default function contribute(server: PluginServerContext) {
   return () => {
     offOpen();
     offCreate();
+    offWorkspace();
     offTurn();
   };
 }

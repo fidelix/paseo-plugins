@@ -17,6 +17,9 @@ about, and again when the stage changes:
 - `workspaceId`: lets an agent classify a workspace below its own, for example to put a
   sub-task in another domain.
 
+A new child workspace starts in its parent's domain, with source `derived`, so the parent agent,
+the child's agent, a workflow or you can move it.
+
 Values land in the workspace's `fdx.*` metadata, as defined by the contract in
 `plugins/fdx-sidebar/shared/metadata-keys.ts` (copied here as `shared/fdx-contract.ts`; a test
 fails when the two differ). Agent writes use source `agent`, so they never overwrite a domain or
@@ -34,7 +37,8 @@ Every agent gets a `wrap_up` tool. When an agent has finished its work end to en
 - what got done
 - possible follow-ups as a checklist; **Do N follow-ups** sends the picked ones back to the agent
 - caveats and links (PRs, dashboards)
-- **Done, Archive**, which archives the agent
+- **Done, Archive**, which archives the agent; in a worktree with no other agent it archives the
+  workspace, with **Archive agent** beside it to keep the worktree
 
 Once the agent moves on (you send another prompt, or you sent follow-ups), the card collapses to
 one line. Tap it to read it again.
