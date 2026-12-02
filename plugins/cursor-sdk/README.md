@@ -295,8 +295,9 @@ jq -cs 'map(select(.kind=="loop_stall")) | sort_by(-.ms) | .[:10][] | {at,ms,sql
   get it. The field is not in the SDK's types, so `@cursor/sdk` is pinned to
   an exact version and `session-env.test.ts` fails if the installed SDK
   stops reading it.
-- History replay on resume is best-effort (last ~20 messages) and never blocks
-  session open.
+- History replay on resume reads the saved conversation in bounded pages, even for
+  large local stores. Replay errors are logged and do not prevent the session
+  from opening.
 - **Cursor `task` subagents (fallback only) block their parent and can't be
   prompted.** The tool is synchronous and takes no background flag, and the
   SDK has no handle for messaging a running subagent, so that child session is
