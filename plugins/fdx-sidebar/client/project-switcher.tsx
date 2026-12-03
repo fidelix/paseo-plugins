@@ -2,7 +2,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import type { ProjectRef } from "@getpaseo/plugin/client";
 import { Icon, TextInput } from "@getpaseo/plugin/client/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { MAX_PROJECT_SHORTCUTS } from "../shared/focus";
 import { type Anchor, Dropdown, anchorOf } from "./dropdown";
 import { rowHoverColor } from "./hover";
@@ -24,6 +24,8 @@ export interface SwitcherProject {
 }
 
 const TILE_HEIGHT = 40;
+/** The list scrolls past this height, so the popover fits under its button. */
+const LIST_MAX_HEIGHT = 340;
 const BUTTON_HEIGHT = 34;
 const MOD = IS_MAC ? "⌘" : "Ctrl+";
 const CTRL = IS_MAC ? "⌃" : "Ctrl+";
@@ -308,7 +310,10 @@ function SwitcherList({
   const pinned = shortcuts.flatMap((key) => matching.filter((project) => project.key === key));
   const others = matching
     .filter((project) => !shortcuts.includes(project.key))
-    .sort((a, b) => a.title.localeCompare(b.title));
+    .sort(
+      (a, b) =>
+        b.waiting - a.waiting || b.running - a.running || b.workspaces - a.workspaces || a.title.localeCompare(b.title),
+    );
   const ordered = [...pinned, ...others];
   const safeHighlight = Math.min(highlight, Math.max(0, ordered.length - 1));
 
@@ -432,13 +437,26 @@ function SwitcherList({
           autoCapitalize="none"
           autoCorrect={false}
           autoFocus
-          style={{ flex: 1, minWidth: 0, paddingVertical: 4, color: theme.colors.foreground, fontSize: 13, lineHeight: 18, borderWidth: 0 }}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            paddingVertical: 4,
+            color: theme.colors.foreground,
+            fontSize: 13,
+            lineHeight: 18,
+            borderWidth: 0,
+            backgroundColor: "transparent",
+            outlineWidth: 0,
+            outlineStyle: "none" as "solid",
+          }}
         />
       </View>
-      {pinned.length > 0 ? <SectionLabel text={t("switcher.shortcuts")} theme={theme} /> : null}
-      {pinned.map((project, index) => renderRow(project, index))}
-      {others.length > 0 ? <SectionLabel text={t(pinned.length > 0 ? "switcher.others" : "switcher.projects")} theme={theme} /> : null}
-      {others.map((project, index) => renderRow(project, pinned.length + index))}
+      <ScrollView style={{ maxHeight: LIST_MAX_HEIGHT }} contentContainerStyle={{ gap: 1 }}>
+        {pinned.length > 0 ? <SectionLabel text={t("switcher.shortcuts")} theme={theme} /> : null}
+        {pinned.map((project, index) => renderRow(project, index))}
+        {others.length > 0 ? <SectionLabel text={t(pinned.length > 0 ? "switcher.others" : "switcher.projects")} theme={theme} /> : null}
+        {others.map((project, index) => renderRow(project, pinned.length + index))}
+      </ScrollView>
       {ordered.length === 0 ? (
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, padding: 8 }}>{t("switcher.noMatches")}</Text>
       ) : null}

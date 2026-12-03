@@ -746,7 +746,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     fieldValues,
   ]);
   const lastActivity = settings.showLastActivity && snapshot ? lastActivityText(snapshot, now, t) : null;
-  const line2 = simple ? [] : pinned ? pinnedLine2(settings) : fieldsOnLine(settings, "line2");
+  const line2 = simple ? [] : pinned && !projectInHeading ? pinnedLine2(settings) : fieldsOnLine(settings, "line2");
   const line3 = simple ? [] : fieldsOnLine(settings, "line3");
   const shows = useMemo<RowShows>(() => {
     const fields = new Set<RowField>([...line2, ...line3]);

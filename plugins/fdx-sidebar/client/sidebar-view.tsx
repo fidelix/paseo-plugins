@@ -564,6 +564,7 @@ function PinnedHeader({
   appearance,
   collapsed,
   count,
+  quiet = false,
   onToggle,
   onMenu,
   theme,
@@ -573,6 +574,8 @@ function PinnedHeader({
   appearance: Appearance;
   collapsed: boolean;
   count: number;
+  /** Project mode: no count, and ⋯ only while hovered. */
+  quiet?: boolean;
   onToggle(): void;
   onMenu(event: unknown): void;
   theme: PluginSidebarViewProps["theme"];
@@ -582,7 +585,7 @@ function PinnedHeader({
   const t = useT();
   const [hovered, setHovered] = useState(false);
   const [buttonHovered, setButtonHovered] = useState(false);
-  const showActions = SHOW_ACTIONS_ALWAYS || hovered || buttonHovered;
+  const showActions = (SHOW_ACTIONS_ALWAYS && !quiet) || hovered || buttonHovered || Platform.OS !== "web";
   return (
     <Pressable
       accessibilityRole="button"
@@ -619,7 +622,7 @@ function PinnedHeader({
       </Text>
       <HeadingRule theme={theme} />
       {/* Same column as group counts: centered under the new group button. */}
-      <CountColumn count={count} theme={theme} marginRight={2 - HEADING_GAP} />
+      {quiet ? null : <CountColumn count={count} theme={theme} marginRight={2 - HEADING_GAP} />}
       <HeadingButton
         icon="Ellipsis"
         label={t("pinned.edit")}
@@ -1877,7 +1880,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         onLayout={drag.onProjectLayout(focusKey)}
         theme={theme}
       >
-        <View style={{ paddingBottom: 8 }}>
+        <View style={{ paddingTop: shownPinned.length > 0 && !pinnedCollapsed ? 8 : 4, paddingBottom: 8 }}>
           {empty && projectRef && (project?.items.length ?? 0) === 0 ? (
             <NewWorkspaceRow onPress={() => navigation.openProject(projectRef)} theme={theme} metrics={metrics} />
           ) : null}
@@ -2130,6 +2133,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
                   appearance={pinnedAppearance}
                   collapsed={pinnedCollapsed}
                   count={shownPinned.length}
+                  quiet={focusMode}
                   onToggle={() => void togglePinned()}
                   onMenu={() => setEditingAppearance({ kind: "pinned" })}
                   theme={theme}
@@ -2154,6 +2158,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
                             theme={theme}
                             settings={settings}
                             pinned={node.depth === 0}
+                            projectInHeading={focusMode}
                             depth={node.depth}
                             forestNode={node}
                             childrenCollapsed={childrenCollapsed}

@@ -66,8 +66,8 @@ export const StageTrack = memo(function StageTrack({
   width?: number;
   count?: number;
 }) {
-  const passed = withAlpha(theme.colors.foreground, 0.35);
-  const ahead = withAlpha(theme.colors.foreground, 0.18);
+  const passed = withAlpha(theme.colors.foreground, 0.42);
+  const ahead = withAlpha(theme.colors.foreground, 0.28);
   const step = (width - CURRENT) / Math.max(1, count - 1);
   const center = (i: number) => CURRENT / 2 + i * step;
   return (
