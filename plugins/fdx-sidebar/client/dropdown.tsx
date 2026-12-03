@@ -1,9 +1,9 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { useT } from "./i18n";
-import { useSuppressInfoCards } from "./web";
+import { useContextMenu, useSuppressInfoCards } from "./web";
 
 /** A trigger's box in window coordinates. */
 export interface Anchor {
@@ -11,9 +11,12 @@ export interface Anchor {
   readonly y: number;
   readonly width: number;
   readonly height: number;
+  /** `"left"` aligns the menu's left edge to `x` (cursor context menus); defaults to `"right"`. */
+  readonly align?: "left" | "right";
 }
 
 interface Measurable {
+  readonly align?: "left" | "right";
   measureInWindow(callback: (x: number, y: number, width: number, height: number) => void): void;
 }
 
@@ -27,8 +30,9 @@ export function anchorOf(event: unknown, done: (anchor: Anchor | null) => void):
     done(null);
     return;
   }
+  const align = target.align;
   (target as Measurable).measureInWindow((x, y, width, height) =>
-    done(Number.isFinite(x) && Number.isFinite(y) ? { x, y, width, height } : null),
+    done(Number.isFinite(x) && Number.isFinite(y) ? { x, y, width, height, align } : null),
   );
 }
 
@@ -61,18 +65,25 @@ export function Dropdown({
   const t = useT();
   const window = useWindowDimensions();
   const [height, setHeight] = useState<number | null>(null);
+  const backdropRef = useRef<View>(null);
   useSuppressInfoCards(open);
+  useContextMenu(backdropRef, onClose, open);
   useEffect(() => setHeight(null), [anchor, open]);
   if (!open) return null;
   const left = anchor
-    ? Math.min(Math.max(anchor.x + anchor.width - width, MARGIN), Math.max(MARGIN, window.width - width - MARGIN))
+    ? Math.min(
+        Math.max(anchor.align === "left" ? anchor.x : anchor.x + anchor.width - width, MARGIN),
+        Math.max(MARGIN, window.width - width - MARGIN),
+      )
     : Math.max(MARGIN, (window.width - width) / 2);
-  const below = anchor ? anchor.y + anchor.height + GAP : window.height * 0.2;
+  const gap = anchor?.align === "left" ? 0 : GAP;
+  const below = anchor ? anchor.y + anchor.height + gap : window.height * 0.2;
   const fitsBelow = height === null || below + height <= window.height - MARGIN;
-  const top = fitsBelow || !anchor ? below : Math.max(MARGIN, anchor.y - GAP - height);
+  const top = fitsBelow || !anchor ? below : Math.max(MARGIN, anchor.y - gap - height);
   return (
     <Modal transparent visible animationType="none" onRequestClose={onClose}>
       <Pressable
+        ref={backdropRef}
         accessibilityRole="button"
         accessibilityLabel={t("common.close")}
         onPress={onClose}

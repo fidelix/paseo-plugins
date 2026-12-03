@@ -1,6 +1,6 @@
 import type { PluginTheme, WorkspaceIndicator } from "@getpaseo/plugin";
 import { Icon, Modal, TextInput } from "@getpaseo/plugin/client/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import type { HostColor } from "../shared/display-settings";
 import type { Appearance } from "../shared/appearance";
@@ -13,6 +13,7 @@ import { HeadingChevron } from "./heading-chevron";
 import { LIST_INSET } from "../shared/display-settings";
 import { UrgentDot } from "./urgent-status";
 import { useT } from "./i18n";
+import { useContextMenu } from "./web";
 
 /**
  * Display colors for named group colors, matching the Tailwind-named palette Paseo uses for labels.
@@ -599,10 +600,13 @@ export function GroupHeader({
   const [hovered, setHovered] = useState(false);
   // On web, hovering the nested button fires the heading's hover-out, so the button tracks its own hover too.
   const [buttonHovered, setButtonHovered] = useState(false);
+  const headerRef = useRef<View>(null);
+  useContextMenu(headerRef, onMenu);
   const color = groupColorValue(group.color, theme);
   const showActions = SHOW_ACTIONS_ALWAYS || hovered || buttonHovered;
   return (
     <Pressable
+      ref={headerRef}
       accessibilityRole="button"
       accessibilityLabel={t(collapsed ? "a11y.expandGroup" : "a11y.collapseGroup", { name: group.name })}
       accessibilityState={{ expanded: !collapsed }}

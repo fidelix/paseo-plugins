@@ -31,7 +31,7 @@ import { lastActivityText, selectSnapshotFields, snapshotFieldText, useMinuteNow
 import { STATUS_SLOT_SIZE, StatusIndicator } from "./status-indicator";
 import { type SidebarForestNode, buildExtensionContext } from "./use-project-forest";
 import { StageTrack, stageColor, useWorkspaceStage } from "./stage";
-import { CAN_SHOW_INFO_CARD, pressModifiers } from "./web";
+import { CAN_SHOW_INFO_CARD, pressModifiers, useContextMenu } from "./web";
 
 type Navigation = PluginSidebarViewProps["navigation"];
 
@@ -755,6 +755,11 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   );
   const rawExtensionMeta = useWorkspaceMetaItems(extensionCtx);
   const extensionMeta = forestNode ? rawExtensionMeta : EMPTY_META_ITEMS;
+  const openContextMenu = useCallback(
+    (event: unknown) => onMenu(reference, event),
+    [onMenu, reference],
+  );
+  useContextMenu(rowRef, openContextMenu, Boolean(workspace && !workspace.archiving && selected === undefined));
 
   if (!workspace) return null;
 

@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { type RefObject, useEffect, useMemo, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { Linking, Platform, type View, type ViewStyle } from "react-native";
 
 // This plugin typechecks without the DOM library. Declare only what this module uses.
@@ -356,6 +356,46 @@ export function useNativeTooltip(ref: RefObject<View | null>, text: string): voi
   }, [ref, text]);
 }
 
+/** A press event positioned at viewport point `(x, y)` for right-click context menus. */
+function pointEventOf(x: number, y: number): unknown {
+  return {
+    currentTarget: {
+      align: "left" as const,
+      measureInWindow(done: (left: number, top: number, width: number, height: number) => void) {
+        done(x, y, 0, 0);
+      },
+    },
+  };
+}
+
+/**
+ * Web and desktop: attaches a native `contextmenu` listener to `ref`, preventing the browser's menu
+ * and opening a sidebar menu anchored at the pointer `(clientX, clientY)`.
+ */
+export function useContextMenu(
+  ref: RefObject<View | null>,
+  onContextMenu: ((event: unknown) => void) | null | undefined,
+  active = true,
+): void {
+  const latest = useRef(onContextMenu);
+  latest.current = onContextMenu;
+  useEffect(() => {
+    if (!IS_WEB || !active || !latest.current) return;
+    const node = ref.current as unknown;
+    if (!isElement(node)) return;
+    const onMenu = (event: DomEvent) => {
+      const handler = latest.current;
+      if (!handler) return;
+      const pointer = event as unknown as DomPointerEvent;
+      event.preventDefault();
+      event.stopPropagation();
+      handler(pointEventOf(pointer.clientX, pointer.clientY));
+    };
+    node.addEventListener("contextmenu", onMenu);
+    return () => node.removeEventListener("contextmenu", onMenu);
+  }, [ref, active]);
+}
+
 /** Whether `openAppPath` can move Paseo to one of its own screens. */
 export const CAN_OPEN_APP_PATH = IS_WEB;
 
@@ -501,6 +541,7 @@ interface CardRequest {
 
 let cardNode: DomNode | null = null;
 let cardOwner: object | null = null;
+let cardOnMenu: ((event: unknown) => void) | undefined;
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
 let pointerOnCard = false;
 const suppressTokens = new Set<object>();
@@ -519,6 +560,7 @@ function removeCard(): void {
   cardNode?.remove();
   cardNode = null;
   cardOwner = null;
+  cardOnMenu = undefined;
   pointerOnCard = false;
 }
 
@@ -807,11 +849,22 @@ function renderCard({ owner, anchor, content, colors }: CardRequest): void {
       pointerOnCard = false;
       scheduleHide();
     });
+    node.addEventListener("contextmenu", (event) => {
+      if (!cardOnMenu) return;
+      const pointer = event as unknown as DomPointerEvent;
+      event.preventDefault();
+      event.stopPropagation();
+      const handler = cardOnMenu;
+      clearHide();
+      removeCard();
+      handler(pointEventOf(pointer.clientX, pointer.clientY));
+    });
     document.body.appendChild(node);
     cardNode = node;
   }
   const node = cardNode;
   cardOwner = owner;
+  cardOnMenu = content.onMenu;
   Object.assign(node.style, {
     background: colors.background,
     borderColor: colors.border,

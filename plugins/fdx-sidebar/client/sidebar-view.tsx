@@ -93,7 +93,7 @@ import { ensureFdxSidebarApi } from "./extension-api";
 import { moreUrgent } from "../shared/forest";
 import { type JumpTracker, useJumpToRow } from "./jump-to-active";
 import { OFFICIAL_ROW_BADGES, projectSettingsOpener } from "./paseo-compat";
-import { stickyStyle, useSurfaceBehind } from "./web";
+import { stickyStyle, useContextMenu, useSurfaceBehind } from "./web";
 
 const DEFAULT_SETTINGS: DisplaySettings = displaySettings.device.schema.parse({});
 /** Collapse key of the Needs you section, among the status and label section keys. */
@@ -310,9 +310,12 @@ function ProjectHeader({
   const t = useT();
   const [hovered, setHovered] = useState(false);
   const [buttonHovered, setButtonHovered] = useState(false);
+  const headerRef = useRef<View>(null);
+  useContextMenu(headerRef, onMenu);
   const showActions = SHOW_ACTIONS_ALWAYS || hovered || buttonHovered;
   return (
     <Pressable
+      ref={headerRef}
       accessibilityRole="button"
       accessibilityLabel={t(collapsed ? "a11y.expandProject" : "a11y.collapseProject", { name: title })}
       accessibilityState={{ expanded: !collapsed }}
@@ -434,9 +437,12 @@ function DomainHeader({
   const t = useT();
   const [hovered, setHovered] = useState(false);
   const [buttonHovered, setButtonHovered] = useState(false);
+  const headerRef = useRef<View>(null);
+  useContextMenu(headerRef, onMenu);
   const showActions = hovered || buttonHovered || Platform.OS !== "web";
   return (
     <Pressable
+      ref={headerRef}
       accessibilityRole="button"
       accessibilityLabel={t(collapsed ? "domains.expand" : "domains.collapse", { name: domain.label })}
       accessibilityState={{ expanded: !collapsed }}
@@ -585,9 +591,12 @@ function PinnedHeader({
   const t = useT();
   const [hovered, setHovered] = useState(false);
   const [buttonHovered, setButtonHovered] = useState(false);
+  const headerRef = useRef<View>(null);
+  useContextMenu(headerRef, onMenu);
   const showActions = (SHOW_ACTIONS_ALWAYS && !quiet) || hovered || buttonHovered || Platform.OS !== "web";
   return (
     <Pressable
+      ref={headerRef}
       accessibilityRole="button"
       accessibilityLabel={t(collapsed ? "a11y.expandPinned" : "a11y.collapsePinned")}
       accessibilityState={{ expanded: !collapsed }}

@@ -9,7 +9,7 @@ import { rowHoverColor } from "./hover";
 import { useT } from "./i18n";
 import { ProjectIcon } from "./project-icon";
 import { indicatorColor } from "./status-indicator";
-import { IS_MAC, IS_WEB, type KeyPress, useKeyDown } from "./web";
+import { IS_MAC, IS_WEB, type KeyPress, useContextMenu, useKeyDown } from "./web";
 
 export interface SwitcherProject {
   /** Shared project key, the same on every host. */
@@ -170,6 +170,7 @@ export function ProjectSwitcher({
     [open, openList, tiles, onFocus, previousKey, byKey],
   );
   useKeyDown(IS_WEB, onKey);
+  useContextMenu(buttonRef, onMenu);
 
   return (
     <View style={{ paddingHorizontal: 10, paddingTop: 8, paddingBottom: 8, gap: 8 }}>
