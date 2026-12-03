@@ -37,6 +37,8 @@ export interface CollapseControls {
 export function useCollapse(resolveProjectKey: (key: string) => string = (key) => key) {
   const state = useSettings(collapseSettings);
   const stored = state.status === "ready" ? state.values : EMPTY_COLLAPSE;
+  /** Optimistic per-parent child collapse state so clicking collapse/expand responds on the exact frame. */
+  const [pendingChildren, setPendingChildren] = useState<Record<string, boolean>>({});
   const values = useMemo(
     () => ({ ...stored, projects: translateRecord(stored.projects, resolveProjectKey) }),
     [stored, resolveProjectKey],
@@ -48,16 +50,32 @@ export function useCollapse(resolveProjectKey: (key: string) => string = (key) =
   );
   const isChildrenCollapsed = useCallback(
     (workspaceKey: string, defaultCollapsed: boolean) =>
-      values.children[workspaceKey] ?? defaultCollapsed,
-    [values.children],
+      pendingChildren[workspaceKey] ?? values.children[workspaceKey] ?? defaultCollapsed,
+    [pendingChildren, values.children],
   );
   /** Records `value` as the choice for every id in `ids` in one save. */
   const setCollapsed = useCallback(
     (kind: CollapseKind, ids: readonly string[], value: boolean): Promise<boolean> => {
+      if (kind === "children" && ids.length > 0) {
+        setPendingChildren((current) => {
+          const next = { ...current };
+          for (const id of ids) next[id] = value;
+          return next;
+        });
+      }
       if (state.status !== "ready") return Promise.resolve(false);
       const next = { ...state.values[kind] };
       for (const id of ids) next[id] = value;
-      return state.save({ ...state.values, [kind]: next }, state.revision);
+      return state.save({ ...state.values, [kind]: next }, state.revision).finally(() => {
+        if (kind !== "children" || ids.length === 0) return;
+        setPendingChildren((current) => {
+          const updated = { ...current };
+          for (const id of ids) {
+            if (updated[id] === value) delete updated[id];
+          }
+          return updated;
+        });
+      });
     },
     [state],
   );
@@ -77,23 +95,42 @@ export function useCollapse(resolveProjectKey: (key: string) => string = (key) =
   }, [state, pinnedCollapsed]);
   const setMany = useCallback(
     (targets: CollapseTargets, value: boolean): Promise<boolean> => {
+      const childIds = targets.children ?? [];
+      if (childIds.length > 0) {
+        setPendingChildren((current) => {
+          const next = { ...current };
+          for (const id of childIds) next[id] = value;
+          return next;
+        });
+      }
       if (state.status !== "ready") return Promise.resolve(false);
       const changed = (kind: CollapseKind) => {
         const next = { ...state.values[kind] };
         for (const id of targets[kind] ?? []) next[id] = value;
         return next;
       };
-      return state.save(
-        {
-          ...state.values,
-          groups: changed("groups"),
-          projects: changed("projects"),
-          sections: changed("sections"),
-          children: changed("children"),
-          pinned: targets.pinned ? value : state.values.pinned,
-        },
-        state.revision,
-      );
+      return state
+        .save(
+          {
+            ...state.values,
+            groups: changed("groups"),
+            projects: changed("projects"),
+            sections: changed("sections"),
+            children: changed("children"),
+            pinned: targets.pinned ? value : state.values.pinned,
+          },
+          state.revision,
+        )
+        .finally(() => {
+          if (childIds.length === 0) return;
+          setPendingChildren((current) => {
+            const updated = { ...current };
+            for (const id of childIds) {
+              if (updated[id] === value) delete updated[id];
+            }
+            return updated;
+          });
+        });
     },
     [state],
   );

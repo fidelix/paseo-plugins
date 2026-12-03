@@ -1197,15 +1197,13 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
   const lastAutoExpandedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!activeKey || lastAutoExpandedRef.current === activeKey) return;
+    if (!globalForest.nodeByKey.has(activeKey)) return;
     const ancestors = getAncestorKeys(globalForest, activeKey);
-    if (ancestors.length === 0) {
-      lastAutoExpandedRef.current = activeKey;
-      return;
-    }
+    lastAutoExpandedRef.current = activeKey;
+    if (ancestors.length === 0) return;
     const collapsedAncestors = ancestors.filter((ancestorKey) =>
       isChildrenCollapsed(ancestorKey, childrenCollapsedByDefault),
     );
-    lastAutoExpandedRef.current = activeKey;
     if (collapsedAncestors.length > 0) {
       void viewCollapse.expand({ children: collapsedAncestors });
     }

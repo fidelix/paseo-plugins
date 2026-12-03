@@ -280,7 +280,9 @@ type DisclosureLabel =
   | "tree.expandAgents"
   | "tree.collapseAgents"
   | "tree.expandSubAgents"
-  | "tree.collapseSubAgents";
+  | "tree.collapseSubAgents"
+  | "tree.expandChildWorkspaces"
+  | "tree.collapseChildWorkspaces";
 
 export interface Disclosure {
   readonly expanded: boolean;
@@ -739,6 +741,20 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   const selecting = selected !== undefined;
   const showHoverActions = HAS_HOVER && hovered && !archiving && !selecting;
   const descendantCount = forestNode?.descendantCount ?? 0;
+  const hasChildWorkspaces = Boolean(forestNode && forestNode.children.length > 0 && onToggleChildren);
+  // Leading chevron on a parent workspace collapses/expands its child workspaces first;
+  // local agents (>1) always have their dedicated persistent badge on line 1 (and use the
+  // leading chevron when the workspace has no child workspaces).
+  const rowDisclosure: Disclosure | undefined = hasChildWorkspaces && onToggleChildren
+    ? {
+        expanded: !childrenCollapsed,
+        onToggle: onToggleChildren,
+        labels: {
+          expand: "tree.expandChildWorkspaces",
+          collapse: "tree.collapseChildWorkspaces",
+        },
+      }
+    : disclosure;
   const ownQuiet = workspace.indicator === "done";
   const showDedicatedChildrenChip =
     Boolean(forestNode && descendantCount > 0 && settings.showChildrenChip && onToggleChildren);
@@ -884,9 +900,9 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       {CAN_SHOW_INFO_CARD && hovered && !archiving && !selecting ? (
         <WorkspaceHoverCard reference={reference} anchor={rowRef} shows={shows} settings={settings} theme={theme} />
       ) : null}
-      {disclosure && !selecting ? (
+      {rowDisclosure && !selecting ? (
         <DisclosureButton
-          disclosure={disclosure}
+          disclosure={rowDisclosure}
           name={workspace.label}
           left={paddingLeft}
           top={metrics.rowPaddingVertical}
@@ -920,7 +936,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
             <Checkbox checked={selected} theme={theme} />
           </View>
         ) : (
-          <View style={{ opacity: disclosure && HAS_HOVER && hovered ? 0 : 1 }}>
+          <View style={{ opacity: rowDisclosure && HAS_HOVER && hovered ? 0 : 1 }}>
             <StatusIndicator
               indicator={workspace.indicator}
               kind={workspace.kind}

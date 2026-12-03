@@ -78,6 +78,8 @@
     "collapseAgents": "Hide agents in {{name}}",
     "expandSubAgents": "Show sub-agents of {{name}}",
     "collapseSubAgents": "Hide sub-agents of {{name}}",
+    "expandChildWorkspaces": "Show child workspaces of {{name}}",
+    "collapseChildWorkspaces": "Hide child workspaces of {{name}}",
     "localAgentsCount_one": "{{count}} agent",
     "localAgentsCount_other": "{{count}} agents",
     "detachAgent": "Detach {{name}}",
