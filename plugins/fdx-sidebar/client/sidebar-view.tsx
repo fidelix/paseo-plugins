@@ -1228,15 +1228,6 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
     });
   }, [unfiltered, indicators, projectRefs, titleByIdentity]);
 
-  /** Pinned workspaces by project, so project mode lists only the focused project's pins. */
-  const pinnedByProject = useWorkspaces({ where: pinnedWhere, groupBy: groupByProject });
-  const shownPinned = useMemo(() => {
-    if (!focusMode) return globalForest.pinned;
-    const keys = new Set(
-      pinnedByProject.find((group) => String(group.key) === focusKey)?.items.map((item) => item.key) ?? [],
-    );
-    return globalForest.pinned.filter((node) => keys.has(node.workspace.key));
-  }, [focusMode, focusKey, pinnedByProject, globalForest.pinned]);
   /** Each project's top-level forest roots within its cap; a nested subtree moves with its root. */
   const cappedProjects = useMemo(
     () =>
@@ -1363,7 +1354,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
       const group = groupsDoc.groups.find((entry) => entry.id === groupId);
       return group ? (parentOf(groupsDoc, group)?.id ?? null) : null;
     },
-    pinnedKeys: shownPinned.map((node) => node.workspace.key),
+    pinnedKeys: globalForest.pinned.map((node) => node.workspace.key),
     projectKeys: containerProjectKeys,
     workspaceRows: (projectKey) => projectRows.get(projectKey) ?? NO_ROWS,
     maxDepth: settings.maxHierarchyDepth,
@@ -1421,7 +1412,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         if (!settings.manualOrder) void setOption("manualOrder", true);
       }
       if (item.kind === "pinned" && target.kind === "position") {
-        const keys = shownPinned.map((node) => node.workspace.key);
+        const keys = globalForest.pinned.map((node) => node.workspace.key);
         void setPinnedOrder(mergeVisibleOrder(fullPinnedOrder(), moveKey(keys, item.key, target.index)));
       }
       if (item.kind === "group" && target.kind === "position") {
@@ -1607,7 +1598,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
     sections: focusMode
       ? focusLayout.sections.flatMap((section) => (section.domain ? [section.key] : []))
       : flatSections.map((section) => section.key),
-    pinned: shownPinned.length > 0,
+    pinned: globalForest.pinned.length > 0,
   };
   const anyExpanded =
     collapseTargets.groups.some((id) => !isCollapsed("groups", id)) ||
@@ -1880,7 +1871,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         onLayout={drag.onProjectLayout(focusKey)}
         theme={theme}
       >
-        <View style={{ paddingTop: shownPinned.length > 0 && !pinnedCollapsed ? 8 : 4, paddingBottom: 8 }}>
+        <View style={{ paddingTop: 4, paddingBottom: 8 }}>
           {empty && projectRef && (project?.items.length ?? 0) === 0 ? (
             <NewWorkspaceRow onPress={() => navigation.openProject(projectRef)} theme={theme} metrics={metrics} />
           ) : null}
@@ -2015,33 +2006,6 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
     : [];
   return (
     <View style={{ flex: 1 }}>
-      {focusMode ? (
-        <View style={{ borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
-          <ProjectSwitcher
-            projects={switcherProjects}
-            focusKey={focusKey}
-            previousKey={focus.previous}
-            shortcuts={focus.shortcuts}
-            onFocus={focus.setFocus}
-            onToggleShortcut={focus.toggleShortcut}
-            onNewWorkspace={
-              focusKey && projectRefs.get(focusKey)
-                ? () => {
-                    const reference = focusKey ? projectRefs.get(focusKey) : undefined;
-                    if (reference) navigation.openProject(reference);
-                  }
-                : null
-            }
-            onMenu={(event) => {
-              if (!focusKey) return;
-              const title = switcherProjects.find((project) => project.key === focusKey)?.title ?? focusKey;
-              openMenuAt(event, () => setProjectMenu({ key: focusKey, title, ref: projectRefs.get(focusKey) ?? null }));
-            }}
-            theme={theme}
-            fontSize={metrics.primaryFontSize}
-          />
-        </View>
-      ) : null}
       {settings.showSearch ? (
         <View
           style={{
@@ -2104,15 +2068,6 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
               setListWidths((current) => (current.content === content ? current : { ...current, content }));
             }}
           />
-          {filtered && unfiltered.length > 0 && grouped.length === 0 ? (
-            <FilterEmptyState
-              onClear={() => {
-                setQuery("");
-                if (filtersActive) void clearFilters();
-              }}
-              theme={theme}
-            />
-          ) : null}
           {settings.showNeedsYou && !search ? (
             <NeedsYouSection
               activeAgentKey={active.agent?.key ?? null}
@@ -2123,16 +2078,16 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
               metrics={metrics}
             />
           ) : null}
-          {shownPinned.length > 0 ? (
+          {globalForest.pinned.length > 0 ? (
             <View
               onLayout={drag.onPinnedSectionLayout}
-              style={drag.dragging?.kind === "pinned" ? { paddingBottom: 4, zIndex: 10 } : { paddingBottom: 4 }}
+              style={drag.dragging?.kind === "pinned" ? { paddingBottom: 6, zIndex: 10 } : { paddingBottom: 6 }}
             >
               <View style={drag.dragging ? undefined : stickyStyle(0, surface, STICKY_SECTION_Z)}>
                 <PinnedHeader
                   appearance={pinnedAppearance}
                   collapsed={pinnedCollapsed}
-                  count={shownPinned.length}
+                  count={globalForest.pinned.length}
                   quiet={focusMode}
                   onToggle={() => void togglePinned()}
                   onMenu={() => setEditingAppearance({ kind: "pinned" })}
@@ -2144,7 +2099,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
               {pinnedCollapsed ? null : (
                 <>
                   <View onLayout={drag.onPinnedListLayout}>
-                    {shownPinned.map((rootNode) => {
+                    {globalForest.pinned.map((rootNode) => {
                       const renderPinnedNode = (node: SidebarForestNode): ReactNode => {
                         const reference = node.workspace.reference;
                         const hasChildren = node.children.length > 0;
@@ -2158,7 +2113,6 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
                             theme={theme}
                             settings={settings}
                             pinned={node.depth === 0}
-                            projectInHeading={focusMode}
                             depth={node.depth}
                             forestNode={node}
                             childrenCollapsed={childrenCollapsed}
@@ -2217,6 +2171,52 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
                 </>
               )}
             </View>
+          ) : null}
+          {focusMode ? (
+            <View
+              style={[
+                drag.dragging ? undefined : stickyStyle(0, surface, STICKY_SECTION_Z),
+                {
+                  backgroundColor: surface,
+                  borderTopWidth: globalForest.pinned.length > 0 ? 1 : 0,
+                  borderBottomWidth: 1,
+                  borderColor: theme.colors.border,
+                },
+              ]}
+            >
+              <ProjectSwitcher
+                projects={switcherProjects}
+                focusKey={focusKey}
+                previousKey={focus.previous}
+                shortcuts={focus.shortcuts}
+                onFocus={focus.setFocus}
+                onToggleShortcut={focus.toggleShortcut}
+                onNewWorkspace={
+                  focusKey && projectRefs.get(focusKey)
+                    ? () => {
+                        const reference = focusKey ? projectRefs.get(focusKey) : undefined;
+                        if (reference) navigation.openProject(reference);
+                      }
+                    : null
+                }
+                onMenu={(event) => {
+                  if (!focusKey) return;
+                  const title = switcherProjects.find((project) => project.key === focusKey)?.title ?? focusKey;
+                  openMenuAt(event, () => setProjectMenu({ key: focusKey, title, ref: projectRefs.get(focusKey) ?? null }));
+                }}
+                theme={theme}
+                fontSize={metrics.primaryFontSize}
+              />
+            </View>
+          ) : null}
+          {filtered && unfiltered.length > 0 && grouped.length === 0 ? (
+            <FilterEmptyState
+              onClear={() => {
+                setQuery("");
+                if (filtersActive) void clearFilters();
+              }}
+              theme={theme}
+            />
           ) : null}
           {sections}
           {flatSections.map((section) => {
