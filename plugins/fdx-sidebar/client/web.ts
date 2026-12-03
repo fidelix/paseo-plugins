@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { type RefObject, useEffect, useState } from "react";
+import { type RefObject, useEffect, useMemo, useState } from "react";
 import { Linking, Platform, type View, type ViewStyle } from "react-native";
 
 // This plugin typechecks without the DOM library. Declare only what this module uses.
@@ -490,7 +490,6 @@ export const CAN_SHOW_INFO_CARD = IS_WEB;
 const CARD_WIDTH = 280;
 const CARD_GAP = 6;
 const CARD_MARGIN = 8;
-const SHOW_DELAY_MS = 450;
 const HIDE_DELAY_MS = 140;
 
 interface CardRequest {
@@ -502,20 +501,14 @@ interface CardRequest {
 
 let cardNode: DomNode | null = null;
 let cardOwner: object | null = null;
-let pending: CardRequest | null = null;
-let showTimer: ReturnType<typeof setTimeout> | null = null;
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
 let pointerOnCard = false;
-let cardsSuppressed = false;
+const suppressTokens = new Set<object>();
+const legacySuppressToken = {};
+const isSuppressed = () => suppressTokens.size > 0;
 
 const isElement = (value: unknown): value is DomNode =>
   typeof value === "object" && value !== null && typeof (value as DomNode).getBoundingClientRect === "function";
-
-function clearShow(): void {
-  if (showTimer) clearTimeout(showTimer);
-  showTimer = null;
-  pending = null;
-}
 
 function clearHide(): void {
   if (hideTimer) clearTimeout(hideTimer);
@@ -624,12 +617,12 @@ function cardRow(row: InfoCardRow, colors: InfoCardColors): DomNode {
   return line;
 }
 
-/** A press on `target` shaped like a React Native press event, so `anchorOf` can measure it. */
+/** A press on `target` shaped like a React Native press event, capturing its rect before any card closes. */
 function pressEventOf(target: DomNode): unknown {
+  const rect = target.getBoundingClientRect();
   return {
     currentTarget: {
       measureInWindow(done: (x: number, y: number, width: number, height: number) => void) {
-        const rect = target.getBoundingClientRect();
         done(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
       },
     },
@@ -670,7 +663,10 @@ function menuButton(onMenu: (event: unknown) => void, label: string, colors: Inf
   hoverable(button, "transparent", colors.border);
   button.addEventListener("click", (event) => {
     event.stopPropagation();
-    onMenu(pressEventOf(button));
+    const pressEvent = pressEventOf(button);
+    clearHide();
+    removeCard();
+    onMenu(pressEvent);
   });
   return button;
 }
@@ -790,7 +786,7 @@ function renderCard({ owner, anchor, content, colors }: CardRequest): void {
   if (!cardNode) {
     const node = element("div", {
       position: "fixed",
-      zIndex: "2147483000",
+      zIndex: "1000",
       boxSizing: "border-box",
       width: `${CARD_WIDTH}px`,
       paddingTop: "8px",
@@ -850,41 +846,42 @@ function renderCard({ owner, anchor, content, colors }: CardRequest): void {
 }
 
 /**
- * Web and desktop: shows a details card beside `anchor` (a row's node), outside the sidebar, which clips anything
- * drawn inside it. The first card waits for a short hover; while one is up, the next row's card replaces it at once.
- * Calling again for the shown owner updates the card in place.
+ * Web and desktop: shows a details card immediately beside `anchor` (a row's node), outside the sidebar,
+ * which clips anything drawn inside it. Calling again for the shown owner updates the card in place.
  */
 export function showInfoCard(owner: object, anchor: unknown, content: InfoCard, colors: InfoCardColors): void {
-  if (!IS_WEB || cardsSuppressed || !isElement(anchor)) return;
+  if (!IS_WEB || isSuppressed() || !isElement(anchor)) return;
   clearHide();
-  const request: CardRequest = { owner, anchor, content, colors };
-  if (cardNode) {
-    clearShow();
-    renderCard(request);
-    return;
-  }
-  pending = request;
-  if (showTimer) return;
-  showTimer = setTimeout(() => {
-    showTimer = null;
-    const next = pending;
-    pending = null;
-    if (next && !cardsSuppressed) renderCard(next);
-  }, SHOW_DELAY_MS);
+  renderCard({ owner, anchor, content, colors });
 }
 
 /** Hides `owner`'s card after a short grace period, kept while the pointer is on the card. */
 export function hideInfoCard(owner: object): void {
   if (!IS_WEB) return;
-  if (pending?.owner === owner) clearShow();
   if (cardOwner === owner) scheduleHide();
 }
 
 /** While suppressed (a drag), no card shows and any shown card closes. */
 export function suppressInfoCards(suppressed: boolean): void {
-  cardsSuppressed = suppressed;
-  if (!suppressed) return;
-  clearShow();
-  clearHide();
-  removeCard();
+  if (suppressed) {
+    suppressTokens.add(legacySuppressToken);
+    clearHide();
+    removeCard();
+  } else {
+    suppressTokens.delete(legacySuppressToken);
+  }
+}
+
+/** Suppresses hover info cards while `active` (for example while a dropdown or modal is open). */
+export function useSuppressInfoCards(active: boolean): void {
+  const token = useMemo(() => ({}), []);
+  useEffect(() => {
+    if (!IS_WEB || !active) return;
+    suppressTokens.add(token);
+    clearHide();
+    removeCard();
+    return () => {
+      suppressTokens.delete(token);
+    };
+  }, [active, token]);
 }

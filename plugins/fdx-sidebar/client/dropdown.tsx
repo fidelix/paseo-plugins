@@ -3,6 +3,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { useT } from "./i18n";
+import { useSuppressInfoCards } from "./web";
 
 /** A trigger's box in window coordinates. */
 export interface Anchor {
@@ -60,6 +61,7 @@ export function Dropdown({
   const t = useT();
   const window = useWindowDimensions();
   const [height, setHeight] = useState<number | null>(null);
+  useSuppressInfoCards(open);
   useEffect(() => setHeight(null), [anchor, open]);
   if (!open) return null;
   const left = anchor
