@@ -83,8 +83,8 @@
     "collapseSubAgents": "Hide sub-agents of {{name}}",
     "expandChildWorkspaces": "Show child workspaces of {{name}}",
     "collapseChildWorkspaces": "Hide child workspaces of {{name}}",
-    "localAgentsCount_one": "{{count}} agent",
-    "localAgentsCount_other": "{{count}} agents",
+    "expandRow": "Show agents and child workspaces of {{name}}",
+    "collapseRow": "Hide agents and child workspaces of {{name}}",
     "detachAgent": "Detach {{name}}",
     "detachedAgent": "Detached {{name}}",
     "detachAgentFailed": "Could not detach agent: {{error}}"

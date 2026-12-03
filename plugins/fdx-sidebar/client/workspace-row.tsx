@@ -13,9 +13,8 @@ import {
   fieldsOnLine,
 } from "../shared/display-settings";
 import type { ExtensionTone, WorkspaceMetaItem } from "../shared/extension-api";
-import type { ForestUrgency } from "../shared/forest";
 import { EMPTY_FDX_METADATA } from "../shared/metadata-keys";
-import { ChildrenSummaryChip, InlineFamilyRollup, LocalAgentsPill } from "./children-chip";
+import { ChildrenSummaryChip, InlineFamilyRollup } from "./children-chip";
 import { useWorkspaceMetaItems } from "./extension-api";
 import { HostTag } from "./host-tag";
 import { type RowShows, WorkspaceHoverCard } from "./hover-card";
@@ -287,20 +286,15 @@ type DisclosureLabel =
   | "tree.expandSubAgents"
   | "tree.collapseSubAgents"
   | "tree.expandChildWorkspaces"
-  | "tree.collapseChildWorkspaces";
+  | "tree.collapseChildWorkspaces"
+  | "tree.expandRow"
+  | "tree.collapseRow";
 
 export interface Disclosure {
   readonly expanded: boolean;
   readonly onToggle: () => void;
   /** Accessibility labels for expanding and collapsing, given the row's name. */
   readonly labels: { readonly expand: DisclosureLabel; readonly collapse: DisclosureLabel };
-}
-
-export interface LocalAgentsBadgeProps {
-  readonly count: number;
-  readonly urgent: ForestUrgency;
-  readonly expanded: boolean;
-  readonly onToggle: () => void;
 }
 
 /** Width of the chevron in the gutter left of a row's status slot. */
@@ -616,7 +610,6 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   onMenu,
   onRequestSafeArchive,
   disclosure,
-  localAgentsBadge,
   forestNode,
   childrenCollapsed = false,
   onToggleChildren,
@@ -655,8 +648,6 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   onRequestSafeArchive?(reference: WorkspaceRef, event: unknown): void;
   /** A chevron in the left gutter that shows or hides what the row holds (its local agents). */
   disclosure?: Disclosure;
-  /** Persistent multi-agent pill rendered on line 1 when a workspace has >1 live local agent. */
-  localAgentsBadge?: LocalAgentsBadgeProps;
   /** Orca forest node supplying lineage guides, cross-project/domain badges, rollups, and Extension API context. */
   forestNode?: SidebarForestNode;
   /** Whether this parent workspace's child workspaces are currently collapsed. */
@@ -774,19 +765,33 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   const showHoverActions = HAS_HOVER && hovered && !archiving && !selecting;
   const descendantCount = forestNode?.descendantCount ?? 0;
   const hasChildWorkspaces = Boolean(forestNode && forestNode.children.length > 0 && onToggleChildren);
-  // Leading chevron on a parent workspace collapses/expands its child workspaces first;
-  // local agents (>1) always have their dedicated persistent badge on line 1 (and use the
-  // leading chevron when the workspace has no child workspaces).
-  const rowDisclosure: Disclosure | undefined = hasChildWorkspaces && onToggleChildren
-    ? {
-        expanded: !childrenCollapsed,
-        onToggle: onToggleChildren,
-        labels: {
-          expand: "tree.expandChildWorkspaces",
-          collapse: "tree.collapseChildWorkspaces",
-        },
-      }
-    : disclosure;
+  // Leading hover chevron toggles both local agents and child workspaces together when a row
+  // has both, keeping them synchronized in a single click (collapsing both if either is open,
+  // expanding both when both are collapsed).
+  const rowDisclosure: Disclosure | undefined =
+    hasChildWorkspaces && onToggleChildren && disclosure
+      ? {
+          expanded: disclosure.expanded || !childrenCollapsed,
+          onToggle: () => {
+            const nextExpanded = !(disclosure.expanded || !childrenCollapsed);
+            if (disclosure.expanded !== nextExpanded) disclosure.onToggle();
+            if (!childrenCollapsed !== nextExpanded) onToggleChildren();
+          },
+          labels: {
+            expand: "tree.expandRow",
+            collapse: "tree.collapseRow",
+          },
+        }
+      : hasChildWorkspaces && onToggleChildren
+        ? {
+            expanded: !childrenCollapsed,
+            onToggle: onToggleChildren,
+            labels: {
+              expand: "tree.expandChildWorkspaces",
+              collapse: "tree.collapseChildWorkspaces",
+            },
+          }
+        : disclosure;
   const ownQuiet = workspace.indicator === "done";
   const showDedicatedChildrenChip =
     Boolean(forestNode && descendantCount > 0 && settings.showChildrenChip && onToggleChildren);
@@ -1008,16 +1013,6 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         >
           {workspace.label}
         </Text>
-        {!selecting && localAgentsBadge && localAgentsBadge.count > 1 ? (
-          <LocalAgentsPill
-            count={localAgentsBadge.count}
-            urgent={localAgentsBadge.urgent}
-            expanded={localAgentsBadge.expanded}
-            onToggle={localAgentsBadge.onToggle}
-            theme={theme}
-            fontSize={metrics.secondaryFontSize}
-          />
-        ) : null}
         {!selecting && showInlineFamilyRollup && forestNode && onToggleChildren ? (
           <InlineFamilyRollup
             parentName={workspace.label}

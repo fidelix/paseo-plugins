@@ -26,6 +26,7 @@ import { EMPTY_TREE, type TreeKind, setExpanded, treeSettings } from "../shared/
 import { useDisplaySettings } from "./display-settings";
 import { rowHoverColor, useHoverState } from "./hover";
 import { useT } from "./i18n";
+import { LineageRailsContinuation } from "./lineage-guides";
 import { formatRelativeTime, useMinuteNow } from "./snapshot-fields";
 import { StatusIndicator } from "./status-indicator";
 import { DisclosureButton, TITLE_DIM, TREE_STEP, WorkspaceRow, workspaceRowPadding } from "./workspace-row";
@@ -275,8 +276,8 @@ export function useLocalAgentSummary(workspaceKey: string | null): LocalAgentSum
 /**
  * A workspace row with its strictly local agent drawer:
  * - Single-agent workspaces with no local subagents render cleanly with zero drawer chrome.
- * - Workspaces with >1 live local agent keep a persistent multi-agent toggle pill visible
- *   without hover (`▸ 2`) and support optional `autoExpandMultiAgent`.
+ * - Workspaces with >1 live local agent reveal the leading chevron on hover (shared with
+ *   child workspaces when both exist) and support optional `autoExpandMultiAgent`.
  * - Every local agent row shows ONLY status dot + title + relative time + `Detach` (for subagents).
  */
 export function TreeWorkspaceRow(props: ComponentProps<typeof WorkspaceRow>) {
@@ -298,6 +299,8 @@ export function TreeWorkspaceRow(props: ComponentProps<typeof WorkspaceRow>) {
   const expanded = tree.isWorkspaceExpanded(key, summary.count);
   const toggleDrawer = () => tree.toggle("workspaces", key, expanded);
   const padding = workspaceRowPadding(props, metrics);
+  const baseIndent = props.indent ?? metrics.rowIndent;
+  const depth = props.depth ?? 0;
 
   return (
     <View>
@@ -308,15 +311,18 @@ export function TreeWorkspaceRow(props: ComponentProps<typeof WorkspaceRow>) {
           onToggle: toggleDrawer,
           labels: { expand: "tree.expandAgents", collapse: "tree.collapseAgents" },
         }}
-        localAgentsBadge={{
-          count: summary.count,
-          urgent: summary.urgent,
-          expanded,
-          onToggle: toggleDrawer,
-        }}
       />
-      {expanded
-        ? displayedRoots.map((agent) => (
+      {expanded ? (
+        <View>
+          {props.forestNode ? (
+            <LineageRailsContinuation
+              guides={props.forestNode.guides}
+              depth={depth}
+              baseIndent={baseIndent}
+              theme={props.theme}
+            />
+          ) : null}
+          {displayedRoots.map((agent) => (
             <AgentRow
               key={agent.key}
               reference={agent}
@@ -325,8 +331,9 @@ export function TreeWorkspaceRow(props: ComponentProps<typeof WorkspaceRow>) {
               theme={props.theme}
               metrics={metrics}
             />
-          ))
-        : null}
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }

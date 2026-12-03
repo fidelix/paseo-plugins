@@ -136,3 +136,59 @@ export const LineageGuidesOverlay = memo(function LineageGuidesOverlay({
     </View>
   );
 });
+
+/**
+ * Continues vertical Orca lineage rails behind expanded local-agent rows so ancestor rails
+ * and the parent's downward stem flow unbroken into any child workspaces below.
+ */
+export const LineageRailsContinuation = memo(function LineageRailsContinuation({
+  guides,
+  depth,
+  baseIndent,
+  theme,
+}: {
+  guides: LineageGuides;
+  depth: number;
+  baseIndent: number;
+  theme: PluginTheme;
+}) {
+  const levels: number[] = [];
+  for (let level = 0; level < guides.rails.length; level += 1) {
+    if (guides.rails[level]) levels.push(level);
+  }
+  if (depth > 0 && guides.connector === "tee") levels.push(depth - 1);
+  if (guides.hasDownwardStem) levels.push(depth);
+  if (levels.length === 0) return null;
+
+  const color = theme.colors.border;
+  const columnX = (level: number) =>
+    baseIndent + level * TREE_STEP + Math.floor(STATUS_SLOT_SIZE / 2);
+
+  return (
+    <View
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        top: 0,
+        bottom: 0,
+        left: 0,
+        right: 0,
+      }}
+    >
+      {levels.map((level) => (
+        <View
+          key={level}
+          style={{
+            position: "absolute",
+            left: columnX(level),
+            top: 0,
+            bottom: 0,
+            width: GUIDE_WIDTH,
+            backgroundColor: color,
+            opacity: 0.7,
+          }}
+        />
+      ))}
+    </View>
+  );
+});
