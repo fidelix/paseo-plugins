@@ -6,7 +6,13 @@ import type { View } from "react-native";
 import type { DisplaySettings, RowField } from "../shared/display-settings";
 import { type Translate, useT } from "./i18n";
 import { formatRelativeTime, useMinuteNow } from "./snapshot-fields";
-import { type InfoCardRow, hideInfoCard, showInfoCard } from "./web";
+import type { WorkspaceIndicator } from "@getpaseo/plugin";
+import type { ExtensionTone, HoverCardSection, WorkspaceExtensionContext } from "../shared/extension-api";
+import { EMPTY_FDX_METADATA } from "../shared/metadata-keys";
+import { type ResolvedStage, STAGES } from "../shared/stage";
+import { useHoverCardSections } from "./extension-api";
+import { stageColor } from "./stage";
+import { type InfoCardRow, type InfoCardSection, type InfoCardStage, hideInfoCard, showInfoCard } from "./web";
 import { type WorkspaceDescriptor, useWorkspaceDescriptor } from "./workspace-descriptors";
 
 /** What the row already shows, so the card leaves it out. */
@@ -182,9 +188,70 @@ function buildRows(
   return rows;
 }
 
+const NO_CTX: WorkspaceExtensionContext = {
+  workspaceKey: "",
+  workspaceId: "",
+  hostId: "",
+  projectKey: "",
+  projectName: "",
+  title: "",
+  branch: null,
+  pinned: false,
+  metadata: {},
+  fdx: EMPTY_FDX_METADATA,
+  depth: 0,
+  parentWorkspaceKey: null,
+  descendantCount: 0,
+  localAgentCount: 0,
+};
+
+function toneColor(theme: PluginTheme, tone: ExtensionTone | undefined): string | undefined {
+  switch (tone) {
+    case "accent":
+      return theme.colors.accent;
+    case "success":
+      return theme.colors.statusSuccess;
+    case "warning":
+      return theme.colors.statusWarning;
+    case "danger":
+      return theme.colors.statusDanger;
+    case "neutral":
+      return theme.colors.foreground;
+    default:
+      return undefined;
+  }
+}
+
+/** An extension's declarative section, in the card's own blocks. */
+function cardSection(section: HoverCardSection, theme: PluginTheme, copy: (value: string) => void): InfoCardSection {
+  const lines: { text: string; color?: string }[] = [];
+  const rows: InfoCardRow[] = [];
+  let callout: InfoCardSection["callout"];
+  const actions: { label: string; color?: string; onPress: () => void }[] = [];
+  for (const block of section.blocks) {
+    if (block.kind === "keyValue") {
+      const copyValue = block.copyValue;
+      if (copyValue) rows.push({ icon: "labels", label: block.label, value: block.value, color: toneColor(theme, block.tone), copy: () => copy(copyValue) });
+      else lines.push({ text: `${block.label}: ${block.value}`, color: toneColor(theme, block.tone) });
+    } else if (block.kind === "text") {
+      lines.push({ text: block.text, color: toneColor(theme, block.tone) });
+    } else if (block.kind === "badgeList") {
+      lines.push({ text: block.items.map((item) => item.label).join(" · ") });
+    } else if (block.kind === "callout") {
+      callout = { title: block.title, body: block.body, color: toneColor(theme, block.tone) ?? theme.colors.foregroundMuted };
+    } else if (block.kind === "actions") {
+      for (const action of block.actions) {
+        actions.push({ label: action.label, color: toneColor(theme, action.tone), onPress: () => void action.onPress() });
+      }
+    }
+  }
+  return { title: section.title, callout, lines, rows, actions };
+}
+
 /**
  * Web and desktop: while mounted (the row is hovered), shows the workspace's details beside the sidebar, leaving out
- * what the row already shows. Renders nothing itself.
+ * what the row already shows: the ⋯ menu beside the title, the stage track, extension sections, then the details.
+ * Renders nothing itself.
  */
 export function WorkspaceHoverCard({
   reference,
@@ -192,12 +259,22 @@ export function WorkspaceHoverCard({
   shows,
   settings,
   theme,
+  stage,
+  indicator,
+  extensionCtx,
+  onMenu,
 }: {
   reference: WorkspaceRef;
   anchor: RefObject<View | null>;
   shows: RowShows;
   settings: DisplaySettings;
   theme: PluginTheme;
+  stage: ResolvedStage;
+  indicator: WorkspaceIndicator | undefined;
+  /** The row's extension context; null where the row has no forest node (extension sections are skipped). */
+  extensionCtx: WorkspaceExtensionContext | null;
+  /** Opens the workspace ⋯ menu, dropping from the card's ⋯ button. */
+  onMenu(event: unknown): void;
 }) {
   const t = useT();
   const toast = useToast();
@@ -208,16 +285,34 @@ export function WorkspaceHoverCard({
   const hosts = useHosts();
   const hostLabel = hosts.find((host) => host.serverId === reference.hostId)?.label ?? reference.hostId;
   const owner = useMemo(() => ({}), []);
+  const extensionSections = useHoverCardSections(extensionCtx ?? NO_CTX);
+  const sections = extensionCtx ? extensionSections : null;
   useEffect(() => {
     if (!fields) return;
     const copy = (value: string) =>
       void copyText(value).catch((failure: unknown) =>
         toast.show(failure instanceof Error ? failure.message : String(failure), { variant: "error" }),
       );
+    const cardStage: InfoCardStage | undefined = settings.showStage
+      ? {
+          heading: t("stage.heading", { stage: stage.stage.label, index: stage.index + 1, total: STAGES.length }),
+          note: stage.detail ?? (stage.source === "derived" ? t("stage.derived") : t(`stage.markedBy_${stage.source}`)),
+          index: stage.index,
+          labels: STAGES.map((entry) => entry.shortLabel),
+          color: stageColor(theme, indicator),
+        }
+      : undefined;
     showInfoCard(
       owner,
       anchor.current,
-      { title: fields.label, rows: buildRows(fields, descriptor, shows, settings, hostLabel, now, theme, t, copy) },
+      {
+        title: fields.label,
+        stage: cardStage,
+        sections: (sections ?? []).map((section) => cardSection(section, theme, copy)),
+        rows: buildRows(fields, descriptor, shows, settings, hostLabel, now, theme, t, copy),
+        onMenu,
+        menuLabel: t("a11y.workspaceActions", { name: fields.label }),
+      },
       {
         background: theme.colors.surface1,
         border: theme.colors.border,
@@ -225,7 +320,7 @@ export function WorkspaceHoverCard({
         muted: theme.colors.foregroundMuted,
       },
     );
-  }, [owner, anchor, fields, descriptor, shows, settings, hostLabel, now, theme, t, toast]);
+  }, [owner, anchor, fields, descriptor, shows, settings, hostLabel, now, theme, t, toast, stage, indicator, sections, onMenu]);
   useEffect(() => () => hideInfoCard(owner), [owner]);
   return null;
 }

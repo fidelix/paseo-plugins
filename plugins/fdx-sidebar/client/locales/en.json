@@ -47,7 +47,10 @@
     "archive": "Archive {{name}}",
     "archiveConfirm": "Archive?",
     "archiveConfirmA11y": "Press again to archive {{name}}",
-    "archiveFailed": "Could not archive: {{error}}"
+    "archiveFailed": "Could not archive: {{error}}",
+    "pin": "Pin {{name}}",
+    "unpin": "Unpin {{name}}",
+    "pinFailed": "Could not pin: {{error}}"
   },
   "card": {
     "status": "Status",
@@ -356,7 +359,9 @@
     "roomy": "Roomy",
     "collapseByDefault": "Collapse sections by default",
     "sectionRows": "Rows per section",
-    "sectionAge": "Hide older than (days)"
+    "sectionAge": "Hide older than (days)",
+    "focus": "One project",
+    "showStage": "Stage track on line 2"
   },
   "bulkArchive": {
     "title": "Archive workspaces in {{name}}",
@@ -405,5 +410,59 @@
     "markRead": "Mark as read ({{count}})",
     "markUnread": "Mark as unread ({{count}})",
     "markFailed": "{{count}} could not be marked unread"
+  },
+  "switcher": {
+    "a11y": "Switch project, current: {{name}}",
+    "choose": "Choose a project",
+    "menu": "Project actions",
+    "openProject": "Open {{name}}",
+    "search": "Switch project…",
+    "shortcuts": "Shortcuts",
+    "others": "Other projects",
+    "projects": "Projects",
+    "noMatches": "No projects match.",
+    "workspaces_one": "{{count}} workspace",
+    "workspaces_other": "{{count}} workspaces",
+    "pin": "Add {{name}} to shortcuts",
+    "unpin": "Remove {{name}} from shortcuts",
+    "hintShortcut": "shortcut",
+    "hintPrevious": "last project",
+    "hintPin": "pin"
+  },
+  "domains": {
+    "new": "New domain…",
+    "newTitle": "New domain",
+    "edit": "Edit domain…",
+    "editTitle": "Edit {{name}}",
+    "moveTitle": "Move {{name}} to",
+    "moveTo": "Move to domain…",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "delete": "Delete domain",
+    "deleteConfirm": "Press again to delete",
+    "deleteHint": "Workspaces in it move to Unassigned. Workspaces an agent placed in it keep the domain and show it again.",
+    "name": "Name",
+    "icon": "Icon (emoji)",
+    "branchPrefixes": "Branch prefixes",
+    "branchPrefixesHint": "Comma separated. Unassigned workspaces whose branch starts with one land here.",
+    "unassigned": "Unassigned",
+    "actions": "{{name}} actions",
+    "expand": "Expand {{name}}",
+    "collapse": "Collapse {{name}}",
+    "stale_one": "{{count}} idle for over 5 days",
+    "stale_other": "{{count}} idle for over 5 days",
+    "assignFailed": "Could not move the workspace: {{error}}"
+  },
+  "stage": {
+    "heading": "{{stage}} · {{index}} of {{total}}",
+    "derived": "from pull request",
+    "markedBy_user": "set by you",
+    "markedBy_agent": "set by an agent",
+    "markedBy_workflow": "set by a workflow",
+    "markedBy_auto": "set automatically",
+    "set": "Set stage…",
+    "setTitle": "Stage of {{name}}",
+    "auto": "Automatic (from pull request)",
+    "setFailed": "Could not set the stage: {{error}}"
   }
 }

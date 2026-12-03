@@ -36,7 +36,12 @@ interface DomDragEvent extends DomEvent {
 }
 interface DomKeyEvent extends DomEvent {
   key: string;
+  code?: string;
   defaultPrevented: boolean;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  shiftKey?: boolean;
 }
 interface DomNode extends DomElement {
   type: string;
@@ -255,7 +260,8 @@ export function reactFiberOf(node: unknown): unknown {
   return key ? (node as Record<string, unknown>)[key] : null;
 }
 
-const IS_MAC = IS_WEB && /Mac|iPhone|iPad/.test(navigator.platform ?? navigator.userAgent);
+/** macOS shows ⌘ for the primary modifier; elsewhere it is Ctrl. */
+export const IS_MAC = IS_WEB && /Mac|iPhone|iPad/.test(navigator.platform ?? navigator.userAgent);
 /** Modifier keys held down, for presses whose event does not carry the flags. */
 const held = new Set<string>();
 let watchingKeys = false;
@@ -302,6 +308,43 @@ export function useEscapeKey(enabled: boolean, onEscape: () => void): void {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [enabled, onEscape]);
+}
+
+/** A key press as `useKeyDown` reports it. */
+export interface KeyPress {
+  readonly key: string;
+  /** Physical key ("Digit1"), so Ctrl+digit still reads on layouts whose digit row types other characters. */
+  readonly code: string;
+  readonly meta: boolean;
+  readonly ctrl: boolean;
+  readonly alt: boolean;
+  readonly shift: boolean;
+}
+
+/**
+ * Web and desktop: `handler` sees each key press before the app does, while `enabled`; returning true
+ * stops the press there. Not available on mobile, which has no keyboard shortcuts.
+ */
+export function useKeyDown(enabled: boolean, handler: (press: KeyPress) => boolean): void {
+  useEffect(() => {
+    if (!IS_WEB || !enabled) return;
+    const onKey = (event: DomKeyEvent) => {
+      if (event.defaultPrevented) return;
+      const handled = handler({
+        key: event.key,
+        code: event.code ?? "",
+        meta: Boolean(event.metaKey),
+        ctrl: Boolean(event.ctrlKey),
+        alt: Boolean(event.altKey),
+        shift: Boolean(event.shiftKey),
+      });
+      if (!handled) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [enabled, handler]);
 }
 
 /** Web: the browser's own tooltip on the element behind `ref`, for icon-only buttons. */
@@ -401,9 +444,37 @@ export interface InfoCardRow {
   readonly divided?: boolean;
 }
 
+/** The stage track drawn under the card title: stations, the current one in `color`, and its name. */
+export interface InfoCardStage {
+  /** "CI · 4 of 5". */
+  readonly heading: string;
+  /** Who marked the stage or its sub-label ("soak 9/15"), muted after the heading. */
+  readonly note: string | null;
+  readonly index: number;
+  readonly labels: readonly string[];
+  readonly color: string;
+}
+
+/** A block of the card between the stage and the detail rows, as extensions describe them. */
+export interface InfoCardSection {
+  readonly title?: string;
+  readonly callout?: { readonly title?: string; readonly body: string; readonly color: string };
+  readonly lines?: readonly { readonly text: string; readonly color?: string }[];
+  readonly rows?: readonly InfoCardRow[];
+  readonly actions?: readonly { readonly label: string; readonly color?: string; readonly onPress: () => void }[];
+}
+
 export interface InfoCard {
   readonly title: string;
+  readonly stage?: InfoCardStage;
+  readonly sections?: readonly InfoCardSection[];
   readonly rows: readonly InfoCardRow[];
+  /**
+   * A ⋯ button beside the title. `event` carries the button as `currentTarget`, measurable like a press event,
+   * so a menu can drop from it.
+   */
+  readonly onMenu?: (event: unknown) => void;
+  readonly menuLabel?: string;
 }
 
 export interface InfoCardColors {
@@ -416,7 +487,7 @@ export interface InfoCardColors {
 /** Whether `showInfoCard` can show a card beside the sidebar. */
 export const CAN_SHOW_INFO_CARD = IS_WEB;
 
-const CARD_WIDTH = 260;
+const CARD_WIDTH = 280;
 const CARD_GAP = 6;
 const CARD_MARGIN = 8;
 const SHOW_DELAY_MS = 450;
@@ -553,6 +624,167 @@ function cardRow(row: InfoCardRow, colors: InfoCardColors): DomNode {
   return line;
 }
 
+/** A press on `target` shaped like a React Native press event, so `anchorOf` can measure it. */
+function pressEventOf(target: DomNode): unknown {
+  return {
+    currentTarget: {
+      measureInWindow(done: (x: number, y: number, width: number, height: number) => void) {
+        const rect = target.getBoundingClientRect();
+        done(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+      },
+    },
+  };
+}
+
+function hoverable(node: DomNode, rest: string, hover: string): void {
+  node.style.background = rest;
+  node.addEventListener("mouseenter", () => {
+    node.style.background = hover;
+  });
+  node.addEventListener("mouseleave", () => {
+    node.style.background = rest;
+  });
+}
+
+function menuButton(onMenu: (event: unknown) => void, label: string, colors: InfoCardColors): DomNode {
+  const button = element(
+    "div",
+    {
+      flexShrink: "0",
+      width: "24px",
+      height: "20px",
+      borderRadius: "6px",
+      border: `1px solid ${colors.border}`,
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      cursor: "pointer",
+      color: colors.muted,
+      fontSize: "13px",
+      lineHeight: "13px",
+      letterSpacing: "1px",
+    },
+    "···",
+  );
+  button.title = label;
+  hoverable(button, "transparent", colors.border);
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    onMenu(pressEventOf(button));
+  });
+  return button;
+}
+
+const STATION = 6;
+const CURRENT_STATION = 9;
+
+function stageBlock(stage: InfoCardStage, colors: InfoCardColors): DomNode {
+  const block = element("div", { padding: "0 12px 10px" });
+  const heading = element("div", { marginBottom: "8px", fontWeight: "600", color: colors.foreground });
+  heading.appendChild(element("span", {}, stage.heading));
+  if (stage.note) heading.appendChild(element("span", { fontWeight: "400", color: colors.muted }, ` · ${stage.note}`));
+  block.appendChild(heading);
+  const count = stage.labels.length;
+  const track = element("div", { position: "relative", height: `${CURRENT_STATION}px`, margin: "0 4px" });
+  const at = (index: number) => (count <= 1 ? "0%" : `${(index / (count - 1)) * 100}%`);
+  // Travelled line up to the current station, dashed after it.
+  track.appendChild(
+    element("div", { position: "absolute", top: "3.5px", left: "0", width: at(stage.index), height: "2px", background: colors.muted, opacity: "0.6" }),
+  );
+  track.appendChild(
+    element("div", {
+      position: "absolute",
+      top: "4px",
+      left: at(stage.index),
+      right: "0",
+      height: "0",
+      borderTop: `1px dashed ${colors.border}`,
+    }),
+  );
+  for (let index = 0; index < count; index += 1) {
+    const current = index === stage.index;
+    const size = current ? CURRENT_STATION : STATION;
+    track.appendChild(
+      element("div", {
+        position: "absolute",
+        top: `${(CURRENT_STATION - size) / 2}px`,
+        left: at(index),
+        width: `${size}px`,
+        height: `${size}px`,
+        marginLeft: `${-size / 2}px`,
+        borderRadius: "50%",
+        boxSizing: "border-box",
+        background: current ? stage.color : index < stage.index ? colors.muted : colors.background,
+        border: index > stage.index ? `1.5px solid ${colors.border}` : "none",
+        boxShadow: current ? `0 0 0 3px ${stage.color}33` : "none",
+      }),
+    );
+  }
+  block.appendChild(track);
+  const labels = element("div", { display: "flex", justifyContent: "space-between", marginTop: "6px", fontSize: "10.5px", lineHeight: "14px" });
+  stage.labels.forEach((label, index) => {
+    labels.appendChild(
+      element(
+        "span",
+        { color: index === stage.index ? colors.foreground : colors.muted, fontWeight: index === stage.index ? "600" : "400" },
+        label,
+      ),
+    );
+  });
+  block.appendChild(labels);
+  return block;
+}
+
+function sectionBlock(section: InfoCardSection, colors: InfoCardColors): DomNode {
+  const block = element("div", { padding: "0 0 2px" });
+  if (section.title) {
+    block.appendChild(element("div", { padding: "0 12px 6px", fontSize: "11px", color: colors.muted, fontWeight: "600" }, section.title));
+  }
+  if (section.callout) {
+    const { color } = section.callout;
+    const callout = element("div", {
+      margin: "0 12px 8px",
+      padding: "7px 9px",
+      borderRadius: "7px",
+      border: `1px solid ${color}55`,
+      background: `${color}1a`,
+      color,
+    });
+    if (section.callout.title) callout.appendChild(element("div", { fontWeight: "600" }, section.callout.title));
+    callout.appendChild(element("div", {}, section.callout.body));
+    block.appendChild(callout);
+  }
+  for (const line of section.lines ?? []) {
+    block.appendChild(element("div", { padding: "0 12px 6px", color: line.color ?? colors.muted }, line.text));
+  }
+  for (const row of section.rows ?? []) block.appendChild(cardRow(row, colors));
+  if (section.actions && section.actions.length > 0) {
+    const bar = element("div", { display: "flex", flexWrap: "wrap", gap: "6px", padding: "0 12px 10px" });
+    for (const action of section.actions) {
+      const button = element(
+        "div",
+        {
+          padding: "3px 8px",
+          borderRadius: "6px",
+          border: `1px solid ${colors.border}`,
+          color: action.color ?? colors.foreground,
+          cursor: "pointer",
+          fontSize: "11.5px",
+        },
+        action.label,
+      );
+      hoverable(button, "transparent", colors.border);
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        action.onPress();
+      });
+      bar.appendChild(button);
+    }
+    block.appendChild(bar);
+  }
+  return block;
+}
+
 function renderCard({ owner, anchor, content, colors }: CardRequest): void {
   if (!anchor.isConnected) return;
   if (!cardNode) {
@@ -591,13 +823,21 @@ function renderCard({ owner, anchor, content, colors }: CardRequest): void {
     fontFamily: window.getComputedStyle(anchor).fontFamily,
   });
   node.replaceChildren();
-  node.appendChild(
+  const header = element("div", { display: "flex", alignItems: "flex-start", gap: "8px", padding: "0 12px 8px" });
+  header.appendChild(
     element(
       "div",
-      { padding: "0 12px 8px", fontSize: "14px", lineHeight: "20px", overflowWrap: "anywhere", color: colors.foreground },
+      { flex: "1", minWidth: "0", fontSize: "14px", lineHeight: "20px", overflowWrap: "anywhere", color: colors.foreground },
       content.title,
     ),
   );
+  if (content.onMenu) header.appendChild(menuButton(content.onMenu, content.menuLabel ?? "", colors));
+  node.appendChild(header);
+  if (content.stage) node.appendChild(stageBlock(content.stage, colors));
+  for (const section of content.sections ?? []) node.appendChild(sectionBlock(section, colors));
+  if ((content.stage || (content.sections?.length ?? 0) > 0) && content.rows.length > 0) {
+    node.appendChild(element("div", { height: "1px", margin: "0 0 8px", background: colors.border }));
+  }
   for (const row of content.rows) {
     if (row.divided) node.appendChild(element("div", { height: "1px", margin: "0 0 8px", background: colors.border }));
     node.appendChild(cardRow(row, colors));

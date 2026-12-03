@@ -2,7 +2,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginSidebarViewProps, WorkspaceRef } from "@getpaseo/plugin/client";
 import { usePaseo, useWorkspace } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
-import { Fragment, memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Platform, Pressable, Text, View } from "react-native";
 import {
   type DensityMetrics,
@@ -31,6 +31,7 @@ import { useServiceFieldValues } from "./service-fields";
 import { lastActivityText, selectSnapshotFields, snapshotFieldText, useMinuteNow } from "./snapshot-fields";
 import { STATUS_SLOT_SIZE, StatusIndicator } from "./status-indicator";
 import { type SidebarForestNode, buildExtensionContext } from "./use-project-forest";
+import { StageTrack, stageColor, useWorkspaceStage } from "./stage";
 import { CAN_SHOW_INFO_CARD, pressModifiers } from "./web";
 
 type Navigation = PluginSidebarViewProps["navigation"];
@@ -202,6 +203,7 @@ function ExtensionMetaPills({
 function FieldLine({
   fields,
   values,
+  track,
   leading,
   badges,
   theme,
@@ -209,6 +211,8 @@ function FieldLine({
 }: {
   fields: RowField[];
   values: RowFieldValues;
+  /** The stage track, which starts under the status dot instead of under the title. */
+  track?: ReactNode;
   leading?: ReactNode;
   badges: ReactNode;
   theme: PluginTheme;
@@ -217,7 +221,7 @@ function FieldLine({
   const present = fields.filter(
     (field) => values[field] != null && values[field] !== false && values[field] !== "",
   );
-  if (present.length === 0 && !leading && !badges) return null;
+  if (present.length === 0 && !leading && !badges && !track) return null;
   const text = {
     color: theme.colors.foregroundMuted,
     fontSize: metrics.secondaryFontSize,
@@ -229,10 +233,11 @@ function FieldLine({
         flexDirection: "row",
         alignItems: "center",
         overflow: "hidden",
-        paddingLeft: STATUS_SLOT_SIZE + DOT_GAP,
+        paddingLeft: track ? 0 : STATUS_SLOT_SIZE + DOT_GAP,
         gap: leading ? 6 : 0,
       }}
     >
+      {track ? <View style={{ marginRight: leading ? 2 : 8, justifyContent: "center" }}>{track}</View> : null}
       {leading ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 }}>
           {leading}
@@ -454,6 +459,7 @@ function ActionButton({
 function HoverActions({
   reference,
   name,
+  pinned,
   requiresSafeArchive,
   onRequestSafeArchive,
   onMenu,
@@ -463,6 +469,8 @@ function HoverActions({
 }: {
   reference: WorkspaceRef;
   name: string;
+  /** Whether the workspace is pinned now; the Pin button toggles it. */
+  pinned: boolean;
   requiresSafeArchive: boolean;
   onRequestSafeArchive?: (reference: WorkspaceRef, event: unknown) => void;
   /** `event` is the ⋯ press, to place the menu under the button. */
@@ -519,6 +527,35 @@ function HoverActions({
         transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [ACTION_SIZE * 2, 0] }) }],
       }}
     >
+      {CAN_SHOW_INFO_CARD ? (
+        // The ⋯ menu lives in the hover card on web and desktop, so the row keeps Pin and Archive.
+        <ActionButton
+          icon={pinned ? "PinOff" : "Pin"}
+          label={t(pinned ? "row.unpin" : "row.pin", { name })}
+          color={theme.colors.foregroundMuted}
+          onPress={() =>
+            void paseo.workspaces
+              .ref(reference)
+              .setPinned(!pinned)
+              .catch((failure: unknown) =>
+                toast.show(t("row.pinFailed", { error: failure instanceof Error ? failure.message : String(failure) }), {
+                  variant: "error",
+                }),
+              )
+          }
+          hover={hover}
+          theme={theme}
+        />
+      ) : (
+        <ActionButton
+          icon="Ellipsis"
+          label={t("a11y.workspaceActions", { name })}
+          color={theme.colors.foregroundMuted}
+          onPress={(event) => onMenu(reference, event)}
+          hover={hover}
+          theme={theme}
+        />
+      )}
       <ActionButton
         icon="Archive"
         label={confirming ? t("row.archiveConfirmA11y", { name }) : t("row.archive", { name })}
@@ -539,14 +576,6 @@ function HoverActions({
           </Text>
         ) : null}
       </ActionButton>
-      <ActionButton
-        icon="Ellipsis"
-        label={t("a11y.workspaceActions", { name })}
-        color={theme.colors.foregroundMuted}
-        onPress={(event) => onMenu(reference, event)}
-        hover={hover}
-        theme={theme}
-      />
     </Animated.View>
   );
 }
@@ -664,7 +693,10 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     additions: item.diffStat?.additions ?? 0,
     deletions: item.diffStat?.deletions ?? 0,
     archiving: item.archivingAt !== null,
+    pinnedNow: item.pinnedAt !== null,
   }));
+  const stage = useWorkspaceStage(reference);
+  const openMenuFromCard = useCallback((event: unknown) => onMenu(reference, event), [onMenu, reference]);
   const snapshot = useWorkspace(reference, selectSnapshotFields);
   const metrics = useMemo(() => densityMetrics(settings), [settings]);
   const fieldFont = useMemo(
@@ -898,7 +930,17 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         />
       ) : null}
       {CAN_SHOW_INFO_CARD && hovered && !archiving && !selecting ? (
-        <WorkspaceHoverCard reference={reference} anchor={rowRef} shows={shows} settings={settings} theme={theme} />
+        <WorkspaceHoverCard
+          reference={reference}
+          anchor={rowRef}
+          shows={shows}
+          settings={settings}
+          theme={theme}
+          stage={stage}
+          indicator={workspace.indicator}
+          extensionCtx={forestNode ? extensionCtx : null}
+          onMenu={openMenuFromCard}
+        />
       ) : null}
       {rowDisclosure && !selecting ? (
         <DisclosureButton
@@ -1004,6 +1046,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
           <HoverActions
             reference={reference}
             name={workspace.label}
+            pinned={workspace.pinnedNow}
             requiresSafeArchive={descendantCount > 0}
             onRequestSafeArchive={onRequestSafeArchive}
             onMenu={onMenu}
@@ -1054,6 +1097,11 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       <FieldLine
         fields={line2}
         values={values}
+        track={
+          settings.showStage && !simple ? (
+            <StageTrack index={stage.index} color={stageColor(theme, workspace.indicator)} theme={theme} />
+          ) : undefined
+        }
         leading={hierarchyPills}
         badges={line2Badges}
         theme={theme}

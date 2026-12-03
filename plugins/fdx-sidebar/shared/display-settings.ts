@@ -54,8 +54,9 @@ export type ChecksDisplay = (typeof CHECKS_DISPLAYS)[number];
 /**
  * Sidebar sections, as in Paseo's sidebar grouping: by project (with plugin groups), by status bucket,
  * or one section per label (plus Unlabelled). Pinned workspaces keep their own section in every mode.
+ * "focus": one project owns the sidebar, picked in the project switcher, its workspaces grouped by domain.
  */
-export const GROUPINGS = ["project", "status", "label"] as const;
+export const GROUPINGS = ["focus", "project", "status", "label"] as const;
 export type Grouping = (typeof GROUPINGS)[number];
 
 /** Workspace order within a project. */
@@ -167,6 +168,8 @@ export const displaySettings = defineSyncedSettings({
     nestSubAgents: z.boolean().default(true),
     /** Maximum total hierarchy levels (3: Root -> Child -> Grandchild; 4 adds Great-grandchild). */
     maxHierarchyDepth: z.union([z.literal(3), z.literal(4)]).default(3),
+    /** The five-stage track at the start of line 2 (Ideation, Implementation, Review, CI, Post). */
+    showStage: z.boolean().default(true),
     /** Show the dedicated "N children" rollup chip below line 2 on parent workspaces. */
     showChildrenChip: z.boolean().default(true),
     /** Start child workspace subtrees collapsed by default. */

@@ -66,6 +66,7 @@ export function ProjectMenu({
   onMove,
   onArchiveMany,
   onOpenSettings,
+  onNewDomain,
   onClose,
   theme,
 }: {
@@ -80,6 +81,8 @@ export function ProjectMenu({
   onMove(project: ProjectTarget): void;
   /** Opens the bulk archive sheet; nothing archives from the menu itself. */
   onArchiveMany(project: ProjectTarget): void;
+  /** Project mode: opens the new domain editor for the project. Absent elsewhere. */
+  onNewDomain?(project: ProjectTarget): void;
   onClose(): void;
   theme: PluginTheme;
 }) {
@@ -138,6 +141,15 @@ export function ProjectMenu({
             ) : null}
             {project.ref ? (
               <View style={{ height: 1, backgroundColor: theme.colors.border, marginVertical: 4 }} />
+            ) : null}
+            {onNewDomain ? (
+              <MenuItem
+                label={t("domains.new")}
+                icon="Layers"
+                disabled={busy}
+                onPress={() => onNewDomain({ key: project.key, title: project.title })}
+                theme={theme}
+              />
             ) : null}
             <MenuItem
               label={t("projectMenu.editProject")}

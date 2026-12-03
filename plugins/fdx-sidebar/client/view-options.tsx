@@ -64,7 +64,11 @@ const TITLE_OPTIONS: readonly Option<TitleSource>[] = [
   { label: "options.branch", value: "branch" },
 ];
 
+/** Project and focus modes list workspaces as project trees, so tree options apply to both. */
+const isProjectTree = (grouping: Grouping) => grouping === "project" || grouping === "focus";
+
 const GROUPING_OPTIONS: readonly Option<Grouping>[] = [
+  { label: "options.focus", value: "focus" },
   { label: "options.project", value: "project" },
   { label: "options.status", value: "status" },
   { label: "options.labels", value: "label" },
@@ -955,7 +959,7 @@ export function ViewOptionsModal({
               value={settings.nestSubAgents}
               onChange={(value) => void setOption("nestSubAgents", value)}
               // Nesting happens inside projects, so it applies in project grouping only.
-              disabled={disabled || settings.grouping !== "project"}
+              disabled={disabled || !isProjectTree(settings.grouping)}
               theme={theme}
             />
             <OptionRow label={t("options.maxHierarchyDepth")} theme={theme}>
@@ -964,7 +968,7 @@ export function ViewOptionsModal({
                 options={MAX_DEPTH_OPTIONS}
                 value={String(settings.maxHierarchyDepth) as "3" | "4"}
                 onChange={(value) => void setOption("maxHierarchyDepth", value === "4" ? 4 : 3)}
-                disabled={disabled || settings.grouping !== "project"}
+                disabled={disabled || !isProjectTree(settings.grouping)}
                 theme={theme}
               />
             </OptionRow>
@@ -972,21 +976,28 @@ export function ViewOptionsModal({
               label={t("options.showChildrenChip")}
               value={settings.showChildrenChip}
               onChange={(value) => void setOption("showChildrenChip", value)}
-              disabled={disabled || settings.grouping !== "project"}
+              disabled={disabled || !isProjectTree(settings.grouping)}
               theme={theme}
             />
             <SwitchRow
               label={t("options.childrenCollapsedByDefault")}
               value={settings.childrenCollapsedByDefault}
               onChange={(value) => void setOption("childrenCollapsedByDefault", value)}
-              disabled={disabled || settings.grouping !== "project"}
+              disabled={disabled || !isProjectTree(settings.grouping)}
               theme={theme}
             />
             <SwitchRow
               label={t("options.fullNestedRows")}
               value={settings.fullNestedRows}
               onChange={(value) => void setOption("fullNestedRows", value)}
-              disabled={disabled || settings.grouping !== "project"}
+              disabled={disabled || !isProjectTree(settings.grouping)}
+              theme={theme}
+            />
+            <SwitchRow
+              label={t("options.showStage")}
+              value={settings.showStage}
+              onChange={(value) => void setOption("showStage", value)}
+              disabled={disabled}
               theme={theme}
             />
             <SwitchRow
@@ -1008,7 +1019,7 @@ export function ViewOptionsModal({
               value={settings.manualOrder}
               onChange={(value) => void setOption("manualOrder", value)}
               // Saved orders are per project, so they apply in project grouping only.
-              disabled={disabled || settings.grouping !== "project"}
+              disabled={disabled || !isProjectTree(settings.grouping)}
               theme={theme}
             />
             {/* Manual order replaces the sort; it still places workspaces not yet dragged. Status sections sort by time in status, as in Paseo. */}
@@ -1019,7 +1030,7 @@ export function ViewOptionsModal({
                 value={settings.sort}
                 onChange={(value) => void setOption("sort", value)}
                 disabled={
-                  disabled || settings.grouping === "status" || (settings.grouping === "project" && settings.manualOrder)
+                  disabled || settings.grouping === "status" || (isProjectTree(settings.grouping) && settings.manualOrder)
                 }
                 theme={theme}
               />
@@ -1061,7 +1072,7 @@ export function ViewOptionsModal({
               min={1}
               max={99}
               onChange={(value) => void setOption("sectionRowLimit", value)}
-              disabled={disabled || settings.grouping === "status"}
+              disabled={disabled || settings.grouping === "status" || settings.grouping === "focus"}
               theme={theme}
             />
             <NumberRow
@@ -1070,7 +1081,7 @@ export function ViewOptionsModal({
               min={0}
               max={365}
               onChange={(value) => void setOption("sectionAgeLimitDays", value)}
-              disabled={disabled || settings.grouping === "status"}
+              disabled={disabled || settings.grouping === "status" || settings.grouping === "focus"}
               theme={theme}
             />
           </View>

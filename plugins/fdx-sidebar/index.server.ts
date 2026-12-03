@@ -2,6 +2,8 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { migrateLegacyHostSettingsSync } from "./server/migrate-legacy";
 import { appearanceSettings } from "./shared/appearance";
 import { displaySettings } from "./shared/display-settings";
+import { domainSettings } from "./shared/domains";
+import { projectShortcutSettings } from "./shared/focus";
 import { groupsSettings } from "./shared/groups";
 import { hierarchySettings } from "./shared/hierarchy";
 import { dismissalSettings } from "./shared/needs-you";
@@ -19,5 +21,7 @@ export default function contribute(server: PluginServerContext) {
   server.registerSettings(pinnedOrderSettings.host);
   server.registerSettings(dismissalSettings.host);
   server.registerSettings(hierarchySettings.host);
+  server.registerSettings(domainSettings.host);
+  server.registerSettings(projectShortcutSettings.host);
   return () => {};
 }
