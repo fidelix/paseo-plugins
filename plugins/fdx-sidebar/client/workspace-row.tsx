@@ -203,7 +203,6 @@ function FieldLine({
   fields,
   values,
   track,
-  indentTrack = false,
   leading,
   badges,
   theme,
@@ -211,9 +210,8 @@ function FieldLine({
 }: {
   fields: RowField[];
   values: RowFieldValues;
-  /** The stage track, which starts under the status dot unless `indentTrack` clears a downward tree stem. */
+  /** The stage track, right-aligned on line 2 beneath the line-1 timestamp. */
   track?: ReactNode;
-  indentTrack?: boolean;
   leading?: ReactNode;
   badges: ReactNode;
   theme: PluginTheme;
@@ -228,54 +226,72 @@ function FieldLine({
     fontSize: metrics.secondaryFontSize,
     lineHeight: metrics.secondaryLineHeight,
   };
+  const hasLeft = present.length > 0 || Boolean(leading) || Boolean(badges);
   return (
     <View
       style={{
         flexDirection: "row",
         alignItems: "center",
         overflow: "hidden",
-        paddingLeft: track && !indentTrack ? 0 : STATUS_SLOT_SIZE + DOT_GAP,
-        gap: leading ? 6 : 0,
+        paddingLeft: STATUS_SLOT_SIZE + DOT_GAP,
+        gap: 8,
       }}
     >
-      {track ? <View style={{ marginRight: leading ? 2 : 8, justifyContent: "center" }}>{track}</View> : null}
-      {leading ? (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 }}>
-          {leading}
-        </View>
-      ) : null}
-      {present.length > 0 ? (
-        <View style={{ flexDirection: "row", alignItems: "center", overflow: "hidden", flexShrink: 1, minWidth: 0 }}>
-          {present.map((field, index) => {
-            const value = values[field];
-            const shrink = index === present.length - 1 ? 1 : 0;
-            return (
-              <Fragment key={field}>
-                {index > 0 ? <Text style={[text, { flexShrink: 0 }]}>{" · "}</Text> : null}
-                {typeof value === "string" || typeof value === "number" ? (
-                  <Text numberOfLines={1} style={[text, { flexShrink: shrink, minWidth: 0 }]}>
-                    {value}
-                  </Text>
-                ) : (
-                  <View style={{ flexShrink: shrink, minWidth: 0 }}>{value}</View>
-                )}
-              </Fragment>
-            );
-          })}
-        </View>
-      ) : null}
-      {badges ? (
+      {hasLeft ? (
         <View
           style={{
+            flex: 1,
+            minWidth: 0,
             flexDirection: "row",
             alignItems: "center",
-            gap: 6,
-            marginLeft: present.length > 0 && !leading ? 6 : 0,
-            flexShrink: 1,
-            minWidth: 0,
+            overflow: "hidden",
+            gap: leading ? 6 : 0,
           }}
         >
-          {badges}
+          {leading ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 }}>
+              {leading}
+            </View>
+          ) : null}
+          {present.length > 0 ? (
+            <View style={{ flexDirection: "row", alignItems: "center", overflow: "hidden", flexShrink: 1, minWidth: 0 }}>
+              {present.map((field, index) => {
+                const value = values[field];
+                const shrink = index === present.length - 1 ? 1 : 0;
+                return (
+                  <Fragment key={field}>
+                    {index > 0 ? <Text style={[text, { flexShrink: 0 }]}>{" · "}</Text> : null}
+                    {typeof value === "string" || typeof value === "number" ? (
+                      <Text numberOfLines={1} style={[text, { flexShrink: shrink, minWidth: 0 }]}>
+                        {value}
+                      </Text>
+                    ) : (
+                      <View style={{ flexShrink: shrink, minWidth: 0 }}>{value}</View>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </View>
+          ) : null}
+          {badges ? (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                marginLeft: present.length > 0 && !leading ? 6 : 0,
+                flexShrink: 1,
+                minWidth: 0,
+              }}
+            >
+              {badges}
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+      {track ? (
+        <View style={{ marginLeft: hasLeft ? 0 : "auto", flexShrink: 0, justifyContent: "center" }}>
+          {track}
         </View>
       ) : null}
     </View>
@@ -1120,7 +1136,6 @@ export const WorkspaceRow = memo(function WorkspaceRow({
             <StageTrack index={stage.index} color={stageColor(theme, workspace.indicator)} theme={theme} />
           ) : undefined
         }
-        indentTrack={Boolean(forestNode?.guides.hasDownwardStem)}
         leading={hierarchyPills}
         badges={line2Badges}
         theme={theme}

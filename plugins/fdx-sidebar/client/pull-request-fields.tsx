@@ -111,9 +111,16 @@ function IconLabel({
   font: FieldFont;
 }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minWidth: 0 }}>
       {icon}
-      {label !== null ? <Text style={{ color, fontSize: font.fontSize, lineHeight: font.lineHeight }}>{label}</Text> : null}
+      {label !== null ? (
+        <Text
+          numberOfLines={1}
+          style={{ color, fontSize: font.fontSize, lineHeight: font.lineHeight, flexShrink: 1, minWidth: 0 }}
+        >
+          {label}
+        </Text>
+      ) : null}
     </View>
   );
 }
