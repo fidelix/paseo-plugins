@@ -301,7 +301,9 @@ export function buildProjectForest<TWorkspace extends ForestWorkspaceInput>(
             : null;
 
         const crossDomainBadge: CrossDomainBadge | null =
-          child.fdx.domain !== null && child.fdx.domain !== trueParent.fdx.domain
+          trueParent.fdx.domain !== null &&
+          child.fdx.domain !== null &&
+          child.fdx.domain !== trueParent.fdx.domain
             ? { domainId: child.fdx.domain }
             : null;
 

@@ -39,8 +39,9 @@ export const LineageGuidesOverlay = memo(function LineageGuidesOverlay({
     baseIndent + level * TREE_STEP + Math.floor(STATUS_SLOT_SIZE / 2);
 
   const parentX = depth > 0 ? columnX(depth - 1) : 0;
-  const childEdgeX = baseIndent + depth * TREE_STEP - 2;
-  const armWidth = Math.max(4, childEdgeX - parentX);
+  // Reach cleanly to the left edge of the child's status dot (centered inside STATUS_SLOT_SIZE).
+  const childEdgeX = baseIndent + depth * TREE_STEP + 2;
+  const armWidth = Math.max(6, childEdgeX - parentX);
   const ownX = columnX(depth);
   const stemTop = centerY + Math.ceil(STATUS_SLOT_SIZE / 2) + 1;
 
@@ -67,7 +68,6 @@ export const LineageGuidesOverlay = memo(function LineageGuidesOverlay({
               bottom: 0,
               width: GUIDE_WIDTH,
               backgroundColor: color,
-              opacity: 0.7,
             }}
           />
         ) : null,
@@ -84,7 +84,6 @@ export const LineageGuidesOverlay = memo(function LineageGuidesOverlay({
               bottom: 0,
               width: GUIDE_WIDTH,
               backgroundColor: color,
-              opacity: 0.7,
             }}
           />
           <View
@@ -95,7 +94,6 @@ export const LineageGuidesOverlay = memo(function LineageGuidesOverlay({
               width: armWidth,
               height: GUIDE_WIDTH,
               backgroundColor: color,
-              opacity: 0.7,
             }}
           />
         </>
@@ -114,7 +112,6 @@ export const LineageGuidesOverlay = memo(function LineageGuidesOverlay({
             borderBottomWidth: GUIDE_WIDTH,
             borderBottomLeftRadius: ELBOW_RADIUS,
             borderColor: color,
-            opacity: 0.7,
           }}
         />
       ) : null}
@@ -129,7 +126,6 @@ export const LineageGuidesOverlay = memo(function LineageGuidesOverlay({
             bottom: 0,
             width: GUIDE_WIDTH,
             backgroundColor: color,
-            opacity: 0.7,
           }}
         />
       ) : null}
@@ -185,7 +181,6 @@ export const LineageRailsContinuation = memo(function LineageRailsContinuation({
             bottom: 0,
             width: GUIDE_WIDTH,
             backgroundColor: color,
-            opacity: 0.7,
           }}
         />
       ))}

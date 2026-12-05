@@ -29,7 +29,7 @@ import { useT } from "./i18n";
 import { LineageRailsContinuation } from "./lineage-guides";
 import { formatRelativeTime, useMinuteNow } from "./snapshot-fields";
 import { StatusIndicator } from "./status-indicator";
-import { DisclosureButton, TITLE_DIM, TREE_STEP, WorkspaceRow, workspaceRowPadding } from "./workspace-row";
+import { DisclosureButton, TREE_STEP, WorkspaceRow, workspaceRowPadding } from "./workspace-row";
 
 export interface LocalAgentSummary {
   /** Total live non-background agents living directly inside this workspace (strictly local). */
@@ -314,14 +314,6 @@ export function TreeWorkspaceRow(props: ComponentProps<typeof WorkspaceRow>) {
       />
       {expanded ? (
         <View>
-          {props.forestNode ? (
-            <LineageRailsContinuation
-              guides={props.forestNode.guides}
-              depth={depth}
-              baseIndent={baseIndent}
-              theme={props.theme}
-            />
-          ) : null}
           {displayedRoots.map((agent) => (
             <AgentRow
               key={agent.key}
@@ -332,6 +324,14 @@ export function TreeWorkspaceRow(props: ComponentProps<typeof WorkspaceRow>) {
               metrics={metrics}
             />
           ))}
+          {props.forestNode ? (
+            <LineageRailsContinuation
+              guides={props.forestNode.guides}
+              depth={depth}
+              baseIndent={baseIndent}
+              theme={props.theme}
+            />
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -454,7 +454,7 @@ const AgentRow = memo(function AgentRow({
             theme={theme}
           />
         ) : null}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <View style={{ opacity: subAgents.length > 0 && HAS_HOVER && hovered ? 0 : 1 }}>
             <StatusIndicator
               indicator={agentIndicator(agent)}
@@ -463,15 +463,19 @@ const AgentRow = memo(function AgentRow({
               height={metrics.primaryLineHeight}
             />
           </View>
+          <Icon
+            name="MessageSquare"
+            size={11}
+            color={theme.colors.foregroundMuted}
+          />
           <Text
             numberOfLines={1}
             style={{
               flex: 1,
               minWidth: 0,
-              color: theme.colors.foreground,
-              fontSize: metrics.secondaryFontSize + 1,
+              color: hovered || active ? theme.colors.foreground : theme.colors.foregroundMuted,
+              fontSize: metrics.secondaryFontSize,
               lineHeight: metrics.primaryLineHeight,
-              opacity: hovered || active ? 1 : TITLE_DIM,
             }}
           >
             {title}

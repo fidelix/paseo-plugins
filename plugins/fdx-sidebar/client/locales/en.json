@@ -98,6 +98,7 @@
     "openParent": "Open parent workspace {{name}}",
     "clampedVia": "via {{name}}",
     "childActivity": "Child workspace: {{status}}",
+    "detachedToProject": "Detached — moved to project {{project}}",
     "setParent": "Set parent…",
     "setParentTitle": "Set parent workspace",
     "setParentSearch": "Search workspaces",

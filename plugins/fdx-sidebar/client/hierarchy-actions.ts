@@ -102,6 +102,7 @@ export async function archiveWorkspaceWithDescendants(
 export interface HierarchyActionCallbacks {
   readonly paseo: PluginPaseoApi;
   readonly localAgentSummaries: ReadonlyMap<string, LocalAgentSummary>;
+  readonly getParentProjectKey?: (parentWorkspaceKey: string) => string | null;
   readonly onOpenSetParentPicker: (workspaceKey: string) => void;
   readonly onNotify: (message: string, variant?: "success" | "error") => void;
   readonly onClearLegacyParent?: (workspaceKey: string) => void;
@@ -151,7 +152,14 @@ export function useRegisterHierarchyActions(callbacks: HierarchyActionCallbacks)
           };
           await detachWorkspaceToRoot(latest.current.paseo, ref);
           latest.current.onClearLegacyParent?.(ctx.workspaceKey);
-          latest.current.onNotify("Detached to root", "success");
+          const parentProjectKey = ctx.parentWorkspaceKey
+            ? latest.current.getParentProjectKey?.(ctx.parentWorkspaceKey)
+            : null;
+          if (parentProjectKey && parentProjectKey !== ctx.projectKey) {
+            latest.current.onNotify(`Detached — moved to project ${ctx.projectName}`, "success");
+          } else {
+            latest.current.onNotify("Detached to root", "success");
+          }
         },
       }),
       api.registerWorkspaceAction({

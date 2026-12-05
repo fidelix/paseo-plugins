@@ -203,6 +203,7 @@ function FieldLine({
   fields,
   values,
   track,
+  indentTrack = false,
   leading,
   badges,
   theme,
@@ -210,8 +211,9 @@ function FieldLine({
 }: {
   fields: RowField[];
   values: RowFieldValues;
-  /** The stage track, which starts under the status dot instead of under the title. */
+  /** The stage track, which starts under the status dot unless `indentTrack` clears a downward tree stem. */
   track?: ReactNode;
+  indentTrack?: boolean;
   leading?: ReactNode;
   badges: ReactNode;
   theme: PluginTheme;
@@ -232,7 +234,7 @@ function FieldLine({
         flexDirection: "row",
         alignItems: "center",
         overflow: "hidden",
-        paddingLeft: track ? 0 : STATUS_SLOT_SIZE + DOT_GAP,
+        paddingLeft: track && !indentTrack ? 0 : STATUS_SLOT_SIZE + DOT_GAP,
         gap: leading ? 6 : 0,
       }}
     >
@@ -805,7 +807,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       forestNode &&
         descendantCount > 0 &&
         onToggleChildren &&
-        (!settings.showChildrenChip || (childrenCollapsed && forestNode.familyUrgent !== "idle")),
+        !settings.showChildrenChip,
     );
 
   // Orca lineage metadata pills (cross-project, cross-domain, adoptedFrom, clampedVia).
@@ -832,7 +834,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         <MetaPill
           label={forestNode.crossDomainBadge.domainId}
           icon="Layers"
-          color={theme.colors.accent}
+          color={theme.colors.foregroundMuted}
           theme={theme}
           fontSize={metrics.secondaryFontSize}
         />
@@ -1102,6 +1104,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
             <StageTrack index={stage.index} color={stageColor(theme, workspace.indicator)} theme={theme} />
           ) : undefined
         }
+        indentTrack={Boolean(forestNode?.guides.hasDownwardStem)}
         leading={hierarchyPills}
         badges={line2Badges}
         theme={theme}

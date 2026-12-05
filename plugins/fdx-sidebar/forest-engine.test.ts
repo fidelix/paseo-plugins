@@ -197,6 +197,18 @@ test("cross-domain badge shows only when nested child domain differs from parent
   assert.deepEqual(forest.nodeByKey.get(otherDomain.key)?.crossDomainBadge, {
     domainId: "onboarding",
   });
+
+  // Unassigned parent should not spam cross-domain badges on children that carry a domain.
+  const unassignedParent = ws("unassigned");
+  const childWithDomain = ws("childWithDomain", {
+    nativeParentWorkspaceId: "unassigned",
+    metadata: { "fdx.domain": "gear-parallel-operation" },
+  });
+  const unassignedForest = buildProjectForest({
+    activeProjectKey: "proj_a",
+    allWorkspaces: [unassignedParent, childWithDomain],
+  });
+  assert.equal(unassignedForest.nodeByKey.get(childWithDomain.key)?.crossDomainBadge, null);
 });
 
 test("pinned parent brings descendants along and does not duplicate in roots", () => {

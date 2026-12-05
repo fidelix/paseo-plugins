@@ -89,12 +89,18 @@ export const ChildrenSummaryChip = memo(function ChildrenSummaryChip({
           flexDirection: "row",
           alignItems: "center",
           gap: 5,
-          paddingHorizontal: 6,
-          paddingVertical: 1.5,
+          paddingHorizontal: collapsed ? 6 : 4,
+          paddingVertical: collapsed ? 1.5 : 1,
+          marginLeft: collapsed ? 0 : -4,
           borderRadius: 5,
-          borderWidth: 1,
-          borderColor: theme.colors.border,
-          backgroundColor: pressed || hovered ? theme.colors.surface2 : theme.colors.surface1,
+          borderWidth: collapsed ? 1 : 0,
+          borderColor: collapsed ? theme.colors.border : "transparent",
+          backgroundColor:
+            pressed || hovered
+              ? theme.colors.surface2
+              : collapsed
+                ? theme.colors.surface1
+                : "transparent",
         })}
       >
         <Icon

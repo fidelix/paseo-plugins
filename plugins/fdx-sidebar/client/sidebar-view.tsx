@@ -1063,6 +1063,8 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
   useRegisterHierarchyActions({
     paseo,
     localAgentSummaries,
+    getParentProjectKey: (parentWorkspaceKey) =>
+      globalForest.nodeByKey.get(parentWorkspaceKey)?.workspace.projectKey ?? null,
     onOpenSetParentPicker: (workspaceKey) => {
       const node = globalForest.nodeByKey.get(workspaceKey);
       if (node) setMenuState({ ref: node.workspace.reference, page: "set-parent" });
@@ -1373,9 +1375,22 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         if (!childNode) return;
         if (parentKey === null) {
           if (childNode.parentKey !== null) {
-            void detachWorkspaceToRoot(paseo, childNode.workspace.reference).catch((error: unknown) =>
-              toast.show(error instanceof Error ? error.message : String(error), { variant: "error" }),
-            );
+            const parentProjectKey = globalForest.nodeByKey.get(childNode.parentKey)?.workspace.projectKey;
+            const movedToOtherProject =
+              (parentProjectKey && parentProjectKey !== childNode.workspace.projectKey) ||
+              (focusMode && focusKey !== null && childNode.workspace.projectKey !== focusKey);
+            void detachWorkspaceToRoot(paseo, childNode.workspace.reference)
+              .then(() => {
+                if (movedToOtherProject) {
+                  toast.show(
+                    t("hierarchy.detachedToProject", { project: childNode.workspace.projectName }),
+                    { variant: "info" },
+                  );
+                }
+              })
+              .catch((error: unknown) =>
+                toast.show(error instanceof Error ? error.message : String(error), { variant: "error" }),
+              );
           }
           return;
         }
