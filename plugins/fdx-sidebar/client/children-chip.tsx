@@ -7,7 +7,7 @@ import type { DescendantStatusCounts, ForestUrgency } from "../shared/forest";
 import { useT } from "./i18n";
 import { STATUS_SLOT_SIZE, indicatorColor } from "./status-indicator";
 
-const DOT_GAP = 8;
+const DOT_GAP = 6;
 
 function StatusCountPip({
   count,

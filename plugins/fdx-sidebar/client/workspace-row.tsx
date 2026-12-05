@@ -43,13 +43,13 @@ export type RowFieldValues = Partial<Record<RowField, ReactNode | null>>;
 
 const EMPTY_VALUES: RowFieldValues = {};
 const EMPTY_META_ITEMS: readonly WorkspaceMetaItem[] = [];
-const DOT_GAP = 8;
+const DOT_GAP = 6;
 /** Opacity of a quiet row title, as in Paseo's sidebar. */
 export const TITLE_DIM = 0.76;
 const PADDING = 8;
 /** Touch has no hover: the ⋯ button always shows there, and archiving stays in its menu. */
 const HAS_HOVER = Platform.OS === "web";
-const ACTION_SIZE = 28;
+const ACTION_SIZE = 24;
 /** How long the archive button waits for the confirming second press. */
 const ARCHIVE_CONFIRM_MS = 3000;
 
@@ -301,8 +301,8 @@ export interface Disclosure {
 
 /** Width of the chevron in the gutter left of a row's status slot. */
 export const DISCLOSURE_WIDTH = 14;
-/** Indentation per tree level: the status slot plus its gap, so a child's dot sits under its parent's title. */
-export const TREE_STEP = STATUS_SLOT_SIZE + DOT_GAP;
+/** Indentation per tree level (16px keeps deep hierarchies compact while leaving room for lineage guides). */
+export const TREE_STEP = 16;
 
 /** Left padding of a workspace row, which local agent rows under it build on. */
 export function workspaceRowPadding(
@@ -431,7 +431,7 @@ function ActionButton({
       style={({ pressed }) => ({
         minWidth: ACTION_SIZE,
         height: ACTION_SIZE,
-        marginVertical: -5,
+        marginVertical: -3,
         paddingHorizontal: children ? 6 : 0,
         borderRadius: 6,
         flexDirection: "row",
@@ -893,6 +893,22 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       </>
     ) : null;
 
+  const hasLine2Field = line2.some(
+    (field) => values[field] != null && values[field] !== false && values[field] !== "",
+  );
+  const hasLine2 = hasLine2Field || (settings.showStage && !simple) || Boolean(hierarchyPills) || Boolean(line2Badges);
+  const hasLine3Field = line3.some(
+    (field) => values[field] != null && values[field] !== false && values[field] !== "",
+  );
+  const hasLine3Badges = Boolean(PluginRowBadges && hasPluginBadges && line3.includes("pluginBadges"));
+  const hasExtraLines = hasLine2 || hasLine3Field || hasLine3Badges || showDedicatedChildrenChip;
+  const rowPaddingVertical = hasExtraLines
+    ? metrics.rowPaddingVertical
+    : Math.min(metrics.rowPaddingVertical, 3);
+  const rowMinHeight = hasExtraLines
+    ? metrics.rowMinHeight
+    : Math.min(metrics.rowMinHeight, metrics.primaryLineHeight + rowPaddingVertical * 2);
+
   return (
     <Pressable
       ref={rowRef}
@@ -916,8 +932,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       onHoverOut={hover.leave}
       {...pressProps}
       style={{
-        minHeight: metrics.rowMinHeight,
-        paddingVertical: metrics.rowPaddingVertical,
+        minHeight: rowMinHeight,
+        paddingVertical: rowPaddingVertical,
         paddingRight: PADDING,
         paddingLeft,
         justifyContent: "center",
@@ -936,7 +952,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
           guides={forestNode.guides}
           depth={depth}
           baseIndent={baseIndent}
-          rowPaddingVertical={metrics.rowPaddingVertical}
+          rowPaddingVertical={rowPaddingVertical}
           primaryLineHeight={metrics.primaryLineHeight}
           theme={theme}
         />
@@ -959,7 +975,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
           disclosure={rowDisclosure}
           name={workspace.label}
           left={paddingLeft}
-          top={metrics.rowPaddingVertical}
+          top={rowPaddingVertical}
           height={metrics.primaryLineHeight}
           rowHovered={hovered}
           hover={hover}
@@ -1084,7 +1100,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
               width: ACTION_SIZE,
               height: ACTION_SIZE,
               marginRight: -4,
-              marginVertical: -5,
+              marginVertical: -3,
               borderRadius: 6,
               alignItems: "center",
               justifyContent: "center",
