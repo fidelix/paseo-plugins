@@ -1,0 +1,12 @@
+{
+  "worktree": {
+    "setup": "npm ci"
+  },
+  "scripts": {
+    "typecheck": { "command": "npm run typecheck" },
+    "plugin-install": { "command": "paseo plugin install \"$PWD\" --id fdx-sidebar" },
+    "plugin-reload": { "command": "paseo plugin reload fdx-sidebar" },
+    "plugin-status": { "command": "paseo plugin ls" },
+    "plugin-logs": { "command": "paseo plugin logs fdx-sidebar" }
+  }
+}

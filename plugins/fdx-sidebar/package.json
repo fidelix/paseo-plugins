@@ -1,0 +1,46 @@
+{
+  "name": "paseo-fdx-sidebar",
+  "version": "0.2.0",
+  "description": "Project switcher, domains, 5-stage workspace track, Orca-style workspace hierarchy, and hover details across all your Paseo hosts.",
+  "keywords": [
+    "paseo",
+    "paseo-plugin",
+    "sidebar",
+    "workspaces"
+  ],
+  "author": "fidelix",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fidelix/paseo-plugins.git",
+    "directory": "plugins/fdx-sidebar"
+  },
+  "homepage": "https://github.com/fidelix/paseo-plugins/tree/main/plugins/fdx-sidebar#readme",
+  "bugs": "https://github.com/fidelix/paseo-plugins/issues",
+  "private": true,
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "index.client.ts",
+    "index.client.tsx",
+    "index.server.ts",
+    "index.server.tsx",
+    "client/",
+    "server/",
+    "shared/",
+    "assets/"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test *.test.ts"
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "0.18.0",
+    "@tanstack/react-query": "^5.90.11",
+    "@types/react": "~19.2.0",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "typescript": "^5.9.3",
+    "zod": "^4.4.3"
+  }
+}

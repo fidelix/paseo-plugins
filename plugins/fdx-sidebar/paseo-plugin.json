@@ -1,0 +1,20 @@
+{
+  "id": "fdx-sidebar",
+  "name": "FDX Sidebar",
+  "description": "Project switcher, domains, 5-stage workspace track, Orca-style workspace hierarchy, and hover details across all your Paseo hosts.",
+  "icon": "assets/icon.png",
+  "media": [
+    "assets/01-hero.png",
+    "assets/02-collapsed.png",
+    "assets/03-group-editor.png",
+    "assets/04-display-preferences.png",
+    "assets/05-group-by-status.png",
+    "assets/06-search.png",
+    "assets/07-workspace-menu.png",
+    "assets/08-labels-picker.png",
+    "assets/09-bulk-archive.png"
+  ],
+  "requirements": {
+    "paseo": ">=0.18.0"
+  }
+}
