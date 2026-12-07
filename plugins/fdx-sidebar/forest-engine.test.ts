@@ -7,6 +7,7 @@ import {
   collectDescendantNodesPostOrder,
   flattenForestNodes,
   getAncestorKeys,
+  planArchiveWithDescendants,
 } from "./shared/forest-engine";
 import { FDX_METADATA_KEYS } from "./shared/metadata-keys";
 
@@ -355,4 +356,116 @@ test("helpers: getAncestorKeys, post-order descendants, and canReparentWorkspace
   assert.equal(canReparentWorkspace(forest, standalone.key, otherHost.key, 3), false);
   // Detach to root always allowed.
   assert.equal(canReparentWorkspace(forest, g.key, null, 3), true);
+});
+
+test("planArchiveWithDescendants skips running workspaces, promotes survivors, and respects sidebar hierarchy", () => {
+  // Parent P (idle) has:
+  // - childA (idle) -> grandchildA1 (running)
+  // - childB (running) -> grandchildB1 (idle)
+  // - childC (idle)
+  // - draggedOut (idle, native parent = P, but detached via fdx.detached = true)
+  // - reparentedOut (idle, native parent = P, but moved under otherRoot via fdx.parentWorkspaceId)
+  // - pinnedOut (idle, native parent = P, but pinned into Pinned section)
+  const parent = ws("p");
+  const childA = ws("a", { nativeParentWorkspaceId: "p" });
+  const grandchildA1 = ws("a1", { nativeParentWorkspaceId: "a", urgency: "running" });
+  const childB = ws("b", { nativeParentWorkspaceId: "p", urgency: "running" });
+  const grandchildB1 = ws("b1", { nativeParentWorkspaceId: "b" });
+  const childC = ws("c", { nativeParentWorkspaceId: "p" });
+  const draggedOut = ws("dragged", {
+    nativeParentWorkspaceId: "p",
+    metadata: { [FDX_METADATA_KEYS.detached]: true },
+  });
+  const otherRoot = ws("other");
+  const reparentedOut = ws("reparented", {
+    nativeParentWorkspaceId: "p",
+    metadata: { [FDX_METADATA_KEYS.parentWorkspaceId]: "other" },
+  });
+  const pinnedOut = ws("pinned", {
+    nativeParentWorkspaceId: "p",
+    pinned: true,
+  });
+
+  const forest = buildProjectForest({
+    activeProjectKey: "proj_a",
+    allWorkspaces: [
+      parent,
+      childA,
+      grandchildA1,
+      childB,
+      grandchildB1,
+      childC,
+      draggedOut,
+      otherRoot,
+      reparentedOut,
+      pinnedOut,
+    ],
+    maxDepth: 3,
+  });
+
+  const parentNode = forest.nodeByKey.get(parent.key)!;
+  const plan = planArchiveWithDescendants(parentNode, (n) => n.workspace.urgency === "running");
+
+  // Strictly archives non-running nodes inside P's sidebar subtree (bottom-up); NEVER touches detached/reparented/pinned.
+  assert.deepEqual(
+    plan.toArchive.map((n) => n.workspace.id),
+    ["a", "b1", "c", "p"],
+  );
+  // Running nodes are kept.
+  assert.deepEqual(
+    plan.skippedRunning.map((n) => n.workspace.id),
+    ["a1", "b"],
+  );
+  // Both surviving running descendants had their parent archived -> both promoted to root (newParent = null).
+  assert.deepEqual(
+    plan.promotions.map((entry) => ({
+      child: entry.child.workspace.id,
+      newParent: entry.newParent?.workspace.id ?? null,
+    })),
+    [
+      { child: "a1", newParent: null },
+      { child: "b", newParent: null },
+    ],
+  );
+
+  // Case 2: Running parent with idle intermediate child and running grandchild -> grandchild re-parents under running parent!
+  const runningParent = ws("rp", { urgency: "running" });
+  const idleMid = ws("mid", { nativeParentWorkspaceId: "rp" });
+  const runningGrand = ws("rg", { nativeParentWorkspaceId: "mid", urgency: "running" });
+  const idleLeaf = ws("leaf", { nativeParentWorkspaceId: "rp" });
+
+  const forest2 = buildProjectForest({
+    activeProjectKey: "proj_a",
+    allWorkspaces: [runningParent, idleMid, runningGrand, idleLeaf],
+    maxDepth: 3,
+  });
+
+  const plan2 = planArchiveWithDescendants(
+    forest2.nodeByKey.get(runningParent.key)!,
+    (n) => n.workspace.urgency === "running",
+  );
+  assert.deepEqual(
+    plan2.toArchive.map((n) => n.workspace.id),
+    ["mid", "leaf"],
+  );
+  assert.deepEqual(
+    plan2.skippedRunning.map((n) => n.workspace.id),
+    ["rg", "rp"],
+  );
+  assert.deepEqual(
+    plan2.promotions.map((entry) => ({
+      child: entry.child.workspace.id,
+      newParent: entry.newParent?.workspace.id ?? null,
+    })),
+    [{ child: "rg", newParent: "rp" }],
+  );
+
+  // Case 3: Everything running -> nothing archived, no promotions.
+  const allRunningPlan = planArchiveWithDescendants(
+    forest2.nodeByKey.get(runningParent.key)!,
+    () => true,
+  );
+  assert.deepEqual(allRunningPlan.toArchive, []);
+  assert.equal(allRunningPlan.skippedRunning.length, 4);
+  assert.deepEqual(allRunningPlan.promotions, []);
 });
