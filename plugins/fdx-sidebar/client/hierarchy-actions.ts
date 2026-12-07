@@ -1,6 +1,6 @@
 import type { AgentRef, PluginPaseoApi, WorkspaceRef } from "@getpaseo/plugin/client";
 import { useEffect, useRef } from "react";
-import { collectDescendantNodesPostOrder } from "../shared/forest-engine";
+import { planArchiveWithDescendants } from "../shared/forest-engine";
 import {
   buildDetachParentPatch,
   buildParentWorkspacePatch,
@@ -72,18 +72,47 @@ export async function archiveWorkspacePromoteChildren(
   if (result.error) throw new Error(result.error);
 }
 
+/** Returns true when a workspace or any of its live local agents is currently running/initializing. */
+export function isWorkspaceNodeRunning(
+  node: SidebarForestNode,
+  localAgentSummaries: ReadonlyMap<string, LocalAgentSummary>,
+): boolean {
+  return (
+    node.workspace.urgency === "running" ||
+    localAgentSummaries.get(node.workspace.key)?.hasRunningAgent === true
+  );
+}
+
+export interface ArchiveWithDescendantsResult {
+  readonly archived: number;
+  readonly skippedRunning: number;
+}
+
 /**
- * Safe parent archive option 2: "Archive with descendants (N)".
- * Archives descendants bottom-up (deepest children first) and then archives the parent workspace.
+ * Safe parent archive option 2: "Archive with descendants".
+ * Respects the rendered sidebar hierarchy (`node.children`) and archives only non-running
+ * workspaces bottom-up (deepest first). Running workspaces are kept alive and promoted or
+ * re-parented if their immediate sidebar parent is archived.
  */
 export async function archiveWorkspaceWithDescendants(
   paseo: PluginPaseoApi,
   node: SidebarForestNode,
   localAgentSummaries: ReadonlyMap<string, LocalAgentSummary>,
-): Promise<void> {
-  const descendants = collectDescendantNodesPostOrder(node);
-  const targets = [...descendants, node];
-  for (const target of targets) {
+): Promise<ArchiveWithDescendantsResult> {
+  const plan = planArchiveWithDescendants(node, (candidate) =>
+    isWorkspaceNodeRunning(candidate, localAgentSummaries),
+  );
+
+  // Promote/re-parent surviving running descendants first so none are orphaned when a parent archives.
+  for (const promotion of plan.promotions) {
+    const patch =
+      promotion.newParent && promotion.child.workspace.hostId === promotion.newParent.workspace.hostId
+        ? buildParentWorkspacePatch(promotion.newParent.workspace.id)
+        : buildDetachParentPatch();
+    await paseo.workspaces.ref(promotion.child.workspace.reference).setMetadata(patch);
+  }
+
+  for (const target of plan.toArchive) {
     const attached = localAgentSummaries.get(target.workspace.key)?.attachedSubAgents ?? [];
     for (const agent of attached) {
       try {
@@ -97,6 +126,11 @@ export async function archiveWorkspaceWithDescendants(
       throw new Error(`${target.workspace.title}: ${result.error}`);
     }
   }
+
+  return {
+    archived: plan.toArchive.length,
+    skippedRunning: plan.skippedRunning.length,
+  };
 }
 
 export interface HierarchyActionCallbacks {

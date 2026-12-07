@@ -1,6 +1,7 @@
 import type { PluginHostSummary, WorkspaceRef } from "@getpaseo/plugin/client";
 import { getPaseoClient } from "@getpaseo/plugin/client";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { computeProjectIdentities, normalizeProjectPath, type HostProjectEntry } from "../shared/project-identities";
 
 // Derived from the SDK so the plugin builds without @getpaseo/client installed.
 type PaseoApi = ReturnType<typeof getPaseoClient>;
@@ -26,36 +27,55 @@ export function descriptorKey(hostId: string, workspaceId: string): string {
 class DescriptorStore {
   private readonly entries = new Map<string, DescriptorEntry>();
   private readonly hostKeys = new Map<string, Set<string>>();
-  /** Per host, project id to Paseo's shared project key (`remote:github.com/org/repo`). */
-  private readonly projectKeys = new Map<string, Map<string, string>>();
+  /** Per host, project id to Paseo project entry (shared key + root path). */
+  private readonly hostProjects = new Map<string, Map<string, HostProjectEntry>>();
   private readonly listeners = new Set<() => void>();
   /** Bumped on every change, so readers of many entries can tell when to re-read. */
   version = 0;
-  /** Host-qualified project ref key to shared project key; replaced only when the mapping changes. */
+  /** Host-qualified project ref key to canonical project identity; replaced only when the mapping changes. */
   identities: ReadonlyMap<string, string> = new Map();
+  /** Host-qualified project ref keys belonging to worktree directories registered as standalone projects. */
+  worktreeProjectKeys: ReadonlySet<string> = new Set();
   private identitySignature = "";
+  private worktreeSignature = "";
 
   get(key: string): WorkspaceDescriptor | null {
     return this.entries.get(key)?.descriptor ?? null;
   }
 
   knowsProject(hostId: string, projectId: string): boolean {
-    return this.projectKeys.get(hostId)?.has(projectId) ?? false;
+    return this.hostProjects.get(hostId)?.has(projectId) ?? false;
   }
 
   replaceProjects(hostId: string, projects: readonly PaseoProject[]): void {
-    this.projectKeys.set(
+    this.hostProjects.set(
       hostId,
-      new Map(projects.map((project) => [project.projectId, project.projectKey ?? ""])),
+      new Map(
+        projects.map((project) => [
+          project.projectId,
+          {
+            projectId: project.projectId,
+            projectKey: project.projectKey ?? "",
+            rootPath: project.projectRootPath ?? "",
+          },
+        ]),
+      ),
     );
     this.emit();
   }
 
   applyProject(hostId: string, update: PaseoProjectUpdate): void {
-    const keys = this.projectKeys.get(hostId) ?? new Map<string, string>();
-    this.projectKeys.set(hostId, keys);
-    if (update.kind === "upsert") keys.set(update.project.projectId, update.project.projectKey ?? "");
-    else keys.delete(update.projectId);
+    const projects = this.hostProjects.get(hostId) ?? new Map<string, HostProjectEntry>();
+    this.hostProjects.set(hostId, projects);
+    if (update.kind === "upsert") {
+      projects.set(update.project.projectId, {
+        projectId: update.project.projectId,
+        projectKey: update.project.projectKey ?? "",
+        rootPath: update.project.projectRootPath ?? "",
+      });
+    } else {
+      projects.delete(update.projectId);
+    }
     this.emit();
   }
 
@@ -92,10 +112,10 @@ class DescriptorStore {
   }
 
   removeHost(hostId: string): void {
-    if (!this.hostKeys.has(hostId) && !this.projectKeys.has(hostId)) return;
+    if (!this.hostKeys.has(hostId) && !this.hostProjects.has(hostId)) return;
     this.dropKeys(hostId);
     this.hostKeys.delete(hostId);
-    this.projectKeys.delete(hostId);
+    this.hostProjects.delete(hostId);
     this.emit();
   }
 
@@ -109,20 +129,49 @@ class DescriptorStore {
     for (const listener of this.listeners) listener();
   }
 
-  /** As in Paseo, a shared key joins projects only while each host has a single project with it. */
+  /**
+   * Computes canonical project identities across hosts while folding stray worktree projects
+   * (e.g. `.paseo/worktrees/...` registered as standalone projects) back into their owning primary project.
+   */
   private updateIdentities(): void {
-    const next = new Map<string, string>();
-    for (const [hostId, keys] of this.projectKeys) {
-      const counts = new Map<string, number>();
-      for (const shared of keys.values()) if (shared) counts.set(shared, (counts.get(shared) ?? 0) + 1);
-      for (const [projectId, shared] of keys) {
-        if (shared && counts.get(shared) === 1) next.set(JSON.stringify([hostId, projectId]), shared);
+    const projectsByHost = new Map<string, readonly HostProjectEntry[]>();
+    for (const [hostId, entries] of this.hostProjects) {
+      projectsByHost.set(hostId, [...entries.values()]);
+    }
+
+    const worktreeMainRootsByHost = new Map<string, Map<string, string>>();
+    for (const { hostId, descriptor } of this.entries.values()) {
+      const checkout = descriptor.project?.checkout;
+      if (!checkout?.isPaseoOwnedWorktree || !checkout.mainRepoRoot) continue;
+      const projectRoot = normalizeProjectPath(descriptor.projectRootPath);
+      const mainRoot = normalizeProjectPath(checkout.mainRepoRoot);
+      if (!mainRoot || projectRoot === mainRoot) continue;
+      let byProject = worktreeMainRootsByHost.get(hostId);
+      if (!byProject) {
+        byProject = new Map<string, string>();
+        worktreeMainRootsByHost.set(hostId, byProject);
+      }
+      if (!byProject.has(descriptor.projectId)) {
+        byProject.set(descriptor.projectId, checkout.mainRepoRoot);
       }
     }
-    const signature = [...next].map(([key, shared]) => `${key}:${shared}`).sort().join("\n");
-    if (signature === this.identitySignature) return;
-    this.identitySignature = signature;
-    this.identities = next;
+
+    const { identities, worktreeProjectKeys } = computeProjectIdentities(projectsByHost, worktreeMainRootsByHost);
+
+    const signature = [...identities]
+      .map(([key, shared]) => `${key}:${shared}`)
+      .sort()
+      .join("\n");
+    if (signature !== this.identitySignature) {
+      this.identitySignature = signature;
+      this.identities = identities;
+    }
+
+    const wtSignature = [...worktreeProjectKeys].sort().join("\n");
+    if (wtSignature !== this.worktreeSignature) {
+      this.worktreeSignature = wtSignature;
+      this.worktreeProjectKeys = worktreeProjectKeys;
+    }
   }
 }
 
@@ -253,15 +302,28 @@ export function useWorkspaceDescriptor(reference: WorkspaceRef): WorkspaceDescri
 const NO_VERSION = () => 0;
 const NO_IDENTITIES: ReadonlyMap<string, string> = new Map();
 const readNoIdentities = () => NO_IDENTITIES;
+const NO_WORKTREE_KEYS: ReadonlySet<string> = new Set();
+const readNoWorktreeKeys = () => NO_WORKTREE_KEYS;
 
 /**
- * Host-qualified project ref key (`JSON.stringify([hostId, projectId])`) to Paseo's shared project key,
+ * Host-qualified project ref key (`JSON.stringify([hostId, projectId])`) to canonical project identity,
  * from each host's project list. The map is replaced only when the mapping changes.
  */
 export function useProjectIdentities(): ReadonlyMap<string, string> {
   const store = useContext(DescriptorContext);
   const read = useCallback(() => store?.identities ?? NO_IDENTITIES, [store]);
   return useSyncExternalStore(store?.subscribe ?? NO_STORE_SUBSCRIBE, store ? read : readNoIdentities, store ? read : readNoIdentities);
+}
+
+/** Host-qualified project ref keys belonging to worktree directories registered as standalone projects. */
+export function useWorktreeProjectKeys(): ReadonlySet<string> {
+  const store = useContext(DescriptorContext);
+  const read = useCallback(() => store?.worktreeProjectKeys ?? NO_WORKTREE_KEYS, [store]);
+  return useSyncExternalStore(
+    store?.subscribe ?? NO_STORE_SUBSCRIBE,
+    store ? read : readNoWorktreeKeys,
+    store ? read : readNoWorktreeKeys,
+  );
 }
 
 /** Reads any workspace's live descriptor by `descriptorKey`; the function changes identity whenever a descriptor changes. */

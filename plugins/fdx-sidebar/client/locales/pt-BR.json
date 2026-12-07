@@ -125,10 +125,25 @@
     "clear": "Limpar filtros",
     "group": "Nenhum projeto ainda"
   },
+  "hierarchy": {
+    "archiveOnlyTitle": "Só este",
+    "archiveKeepChildren_one": "Mantém {{count}} filho",
+    "archiveKeepChildren_other": "Mantém {{count}} filhos",
+    "archiveSubtreeTitle": "Este e filhos",
+    "archiveSubtreeAll": "Arquiva todos ({{count}})",
+    "archiveIdleTitle": "Arquivar inativos",
+    "archiveAllRunning": "Todos em execução",
+    "archiveRunningKept_one": "{{count}} em execução mantido",
+    "archiveRunningKept_other": "{{count}} em execução mantidos",
+    "archiveSkippedRunningToast_one": "{{archived}} arquivados ({{count}} em execução mantido)",
+    "archiveSkippedRunningToast_other": "{{archived}} arquivados ({{count}} em execução mantidos)",
+    "archiveDetachAgents_one": "{{count}} subagente será desanexado",
+    "archiveDetachAgents_other": "{{count}} subagentes serão desanexados"
+  },
   "workspaceMenu": {
     "fallbackTitle": "Espaço de trabalho",
     "renameTitle": "Renomear espaço",
-    "archiveTitle": "Arquivar espaço",
+    "archiveTitle": "Arquivar",
     "copyBranch": "Copiar nome do branch",
     "copiedBranch": "Nome do branch copiado",
     "rename": "Renomear",
@@ -143,6 +158,7 @@
     "noLabels": "Ainda não há rótulos. Digite um nome para criar.",
     "createLabel": "Criar \"{{name}}\"",
     "archiveConfirm": "Arquivar {{name}}? Seus agentes e terminais param, e alterações não commitadas no worktree são perdidas.",
+    "archiveHint": "Para agentes e descarta alterações não commitadas do worktree.",
     "markRead": "Marcar como lido",
     "markUnread": "Marcar como não lido"
   },

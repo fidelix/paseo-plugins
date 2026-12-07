@@ -4,6 +4,38 @@ import type { ScrollView, View } from "react-native";
 /** Where a tracked row is relative to the viewport; null while it is in view or not measured. */
 export type Offscreen = "above" | "below" | null;
 
+/** Cached layout of a tracked row relative to the scroll content and viewport. */
+export interface MeasuredRow {
+  readonly top: number;
+  readonly height: number;
+  readonly viewport: number;
+}
+
+/**
+ * Classifies whether a measured row's vertical center is outside the visible scroll band
+ * `[scrollY + topInset, scrollY + viewport]`. `topInset` excludes sticky headers covering the top.
+ */
+export function computeOffscreen(spot: MeasuredRow | null, scrollY: number, topInset = 0): Offscreen {
+  if (!spot) return null;
+  const center = spot.top + spot.height / 2;
+  if (center < scrollY + topInset) return "above";
+  if (center > scrollY + spot.viewport) return "below";
+  return null;
+}
+
+/** Scroll offset that centers a measured row in the visible viewport below `topInset`. */
+export function computeCenteredScrollY(spot: MeasuredRow, topInset = 0): number {
+  const visibleHeight = Math.max(0, spot.viewport - topInset);
+  return Math.max(0, spot.top - topInset - (visibleHeight - spot.height) / 2);
+}
+
+/** On web, reads the ScrollView's live DOM `scrollTop` so measurements never use a stale scroll offset. */
+function readScrollTop(scroll: ScrollView | null): number | null {
+  if (!scroll) return null;
+  const node = (scroll as unknown as { getScrollableNode?: () => { scrollTop?: number } | null }).getScrollableNode?.();
+  return typeof node?.scrollTop === "number" ? node.scrollTop : null;
+}
+
 /** One row's jump state: its measuring handle, measured position, and scroll action. */
 export interface JumpTracker {
   readonly rowRef: RefObject<View | null>;
@@ -24,30 +56,26 @@ export function useJumpToRow(
   scrollRef: RefObject<ScrollView | null>,
   viewportRef: RefObject<View | null>,
   rowKey: string | null,
+  topInset = 0,
 ) {
   const rowRef = useRef<View>(null);
   const scrollY = useRef(0);
+  const topInsetRef = useRef(topInset);
+  topInsetRef.current = topInset;
   /** Tracked row top in content coordinates, its height, and the viewport height; null until measured. */
-  const cache = useRef<{ top: number; height: number; viewport: number } | null>(null);
-  /** Set by a jump that first expands collapsed parents: scroll once the row mounts. */
+  const cache = useRef<MeasuredRow | null>(null);
+  /** Set by a jump that first expands collapsed parents or switches focus project: scroll once the row mounts. */
   const pending = useRef(false);
   const [offscreen, setOffscreen] = useState<Offscreen>(null);
 
   const evaluate = useCallback(() => {
-    const spot = cache.current;
-    if (!spot) {
-      setOffscreen(null);
-      return;
-    }
-    const center = spot.top + spot.height / 2;
-    setOffscreen(center < scrollY.current ? "above" : center > scrollY.current + spot.viewport ? "below" : null);
+    setOffscreen(computeOffscreen(cache.current, scrollY.current, topInsetRef.current));
   }, []);
 
   const scrollToRow = useCallback(() => {
     const spot = cache.current;
     if (!spot) return;
-    const y = Math.max(0, spot.top - (spot.viewport - spot.height) / 2);
-    scrollRef.current?.scrollTo({ y, animated: true });
+    scrollRef.current?.scrollTo({ y: computeCenteredScrollY(spot, topInsetRef.current), animated: true });
   }, [scrollRef]);
 
   const measure = useCallback(() => {
@@ -61,6 +89,8 @@ export function useJumpToRow(
     viewport.measureInWindow((_vx, vy, _vw, vh) => {
       row.measureInWindow((_rx, ry, _rw, rh) => {
         if (vh <= 0 || rh <= 0) return;
+        const liveScrollY = readScrollTop(scrollRef.current);
+        if (liveScrollY !== null) scrollY.current = liveScrollY;
         cache.current = { top: scrollY.current + ry - vy, height: rh, viewport: vh };
         evaluate();
         if (pending.current) {
@@ -69,7 +99,7 @@ export function useJumpToRow(
         }
       });
     });
-  }, [evaluate, scrollToRow, viewportRef]);
+  }, [evaluate, scrollRef, scrollToRow, viewportRef]);
 
   // A new tracked row: drop the old position until its row reports layout.
   useEffect(() => {
@@ -77,6 +107,11 @@ export function useJumpToRow(
     pending.current = false;
     measure();
   }, [rowKey, measure]);
+
+  // Re-evaluate visibility when the sticky header inset changes, without cancelling an in-flight jump.
+  useEffect(() => {
+    evaluate();
+  }, [topInset, evaluate]);
 
   return useMemo((): JumpTracker => ({
     rowRef,

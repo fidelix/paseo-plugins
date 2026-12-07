@@ -789,14 +789,15 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   const descendantCount = forestNode?.descendantCount ?? 0;
   const hasChildWorkspaces = Boolean(forestNode && forestNode.children.length > 0 && onToggleChildren);
   // Leading hover chevron toggles both local agents and child workspaces together when a row
-  // has both, keeping them synchronized in a single click (collapsing both if either is open,
-  // expanding both when both are collapsed).
+  // has both: if either is still collapsed, 1 click opens both; only when both are expanded
+  // does clicking collapse both.
+  const bothExpanded = Boolean(disclosure && disclosure.expanded && !childrenCollapsed);
   const rowDisclosure: Disclosure | undefined =
     hasChildWorkspaces && onToggleChildren && disclosure
       ? {
-          expanded: disclosure.expanded || !childrenCollapsed,
+          expanded: bothExpanded,
           onToggle: () => {
-            const nextExpanded = !(disclosure.expanded || !childrenCollapsed);
+            const nextExpanded = !bothExpanded;
             if (disclosure.expanded !== nextExpanded) disclosure.onToggle();
             if (!childrenCollapsed !== nextExpanded) onToggleChildren();
           },
@@ -912,7 +913,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   const hasLine2Field = line2.some(
     (field) => values[field] != null && values[field] !== false && values[field] !== "",
   );
-  const hasLine2 = hasLine2Field || (settings.showStage && !simple) || Boolean(hierarchyPills) || Boolean(line2Badges);
+  const showStageTrack = settings.showStage && !simple && !pinned && !workspace.pinnedNow;
+  const hasLine2 = hasLine2Field || showStageTrack || Boolean(hierarchyPills) || Boolean(line2Badges);
   const hasLine3Field = line3.some(
     (field) => values[field] != null && values[field] !== false && values[field] !== "",
   );
@@ -1132,7 +1134,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         fields={line2}
         values={values}
         track={
-          settings.showStage && !simple ? (
+          showStageTrack ? (
             <StageTrack index={stage.index} color={stageColor(theme, workspace.indicator)} theme={theme} />
           ) : undefined
         }

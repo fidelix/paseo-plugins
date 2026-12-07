@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { workspaceDropTarget, type Span, type TreeRow } from "./client/drop-target";
+import { computeCenteredScrollY, computeOffscreen } from "./client/jump-to-active";
 import {
   FDX_SIDEBAR_API_SYMBOL,
   FDX_SIDEBAR_API_VERSION,
   getFdxSidebarApi,
 } from "./shared/extension-api";
+import { EMPTY_TREE, setExpanded } from "./shared/tree";
 
 test("FDX Sidebar Extension API v1 singleton is idempotent, ordered, and hot-reload safe", () => {
   // Clean slate for test isolation.
@@ -105,4 +107,36 @@ test("workspaceDropTarget enforces maxDepth=3 and respects dragged subtree heigh
   if (dropSubtreeOnRoot3?.kind === "nest") {
     assert.equal(dropSubtreeOnRoot3.parentKey, "r");
   }
+});
+
+test("computeOffscreen and computeCenteredScrollY account for sticky topInset", () => {
+  const row = { top: 160, height: 40, viewport: 600 };
+
+  // Visible right below a 100px sticky ProjectSwitcher at scrollY=0 (center=180 >= 100).
+  assert.equal(computeOffscreen(row, 0, 100), null);
+  // Scrolled just enough to slide behind the 100px sticky switcher (center=180 < 90 + 100).
+  assert.equal(computeOffscreen(row, 90, 100), "above");
+  // Same row without a sticky inset (e.g. Pinned row above the switcher) is still in view.
+  assert.equal(computeOffscreen({ top: 36, height: 40, viewport: 600 }, 0, 0), null);
+  // Row below viewport bottom.
+  assert.equal(computeOffscreen({ top: 700, height: 40, viewport: 600 }, 50, 100), "below");
+
+  // Centering places the row in the middle of the visible band below topInset.
+  assert.equal(computeCenteredScrollY({ top: 500, height: 40, viewport: 600 }, 100), 170);
+  // Clamps at 0 for rows near the top.
+  assert.equal(computeCenteredScrollY(row, 100), 0);
+});
+
+test("tree setExpanded tracks collapsedAgents and collapsedWorkspaces cleanly", () => {
+  const collapsedAgent = setExpanded(EMPTY_TREE, "agents", "ag_1", false, 100);
+  assert.equal(collapsedAgent.collapsedAgents.ag_1, 100);
+  assert.equal(collapsedAgent.agents.ag_1, undefined);
+
+  const reExpandedAgent = setExpanded(collapsedAgent, "agents", "ag_1", true, 200);
+  assert.equal(reExpandedAgent.collapsedAgents.ag_1, undefined);
+  assert.equal(reExpandedAgent.agents.ag_1, 200);
+
+  const expandedWorkspace = setExpanded(EMPTY_TREE, "workspaces", "wks_1", true, 300);
+  assert.equal(expandedWorkspace.workspaces.wks_1, 300);
+  assert.equal(expandedWorkspace.collapsedWorkspaces.wks_1, undefined);
 });
