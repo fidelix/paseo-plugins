@@ -36,6 +36,8 @@ export interface LocalAgentSummary {
   readonly count: number;
   /** Most urgent status across live local agents in this workspace. */
   readonly urgent: ForestUrgency;
+  /** True when at least one live local agent in this workspace is currently running or initializing. */
+  readonly hasRunningAgent: boolean;
   /** Live local agents in this workspace that have a parentAgent (can be detached). */
   readonly attachedSubAgents: readonly AgentRef[];
   /** True when at least one local agent has `fdx.wrapUp.status === "ready"`. */
@@ -45,6 +47,7 @@ export interface LocalAgentSummary {
 export const EMPTY_LOCAL_AGENT_SUMMARY: LocalAgentSummary = {
   count: 0,
   urgent: "idle",
+  hasRunningAgent: false,
   attachedSubAgents: [],
   hasWrapUpReady: false,
 };
@@ -63,6 +66,8 @@ interface Tree {
   isWorkspaceExpanded(workspaceKey: string, localCount: number): boolean;
   isAgentExpanded(agentKey: string): boolean;
   toggle(kind: TreeKind, key: string, currentExpanded: boolean): void;
+  /** Ensures a workspace's local agent drawer is expanded. */
+  expandWorkspace(workspaceKey: string): void;
   openAgent(reference: AgentRef): void;
   readonly activeAgentKey: string | null;
 }
@@ -75,6 +80,8 @@ const listed = (agent: PluginAgentSnapshot) => !agent.background;
 const byWorkspace = (agent: PluginAgentSnapshot) => agent.workspace.key;
 const byParent = (agent: PluginAgentSnapshot) => agent.parentAgent?.key ?? [];
 const byUrgency = (agent: PluginAgentSnapshot) => agentUrgency(agent);
+const byRunningWorkspace = (agent: PluginAgentSnapshot) =>
+  agent.status === "running" || agent.status === "initializing" ? agent.workspace.key : [];
 const byWrapUpReadyWorkspace = (agent: PluginAgentSnapshot) =>
   readFdxAgentWrapUp(agent.metadata)?.status === "ready" ? agent.workspace.key : [];
 
@@ -119,7 +126,7 @@ function useExpansion() {
   );
 
   const isAgentExpanded = useCallback(
-    (agentKey: string) => pending.agents?.[agentKey] ?? values.agents[agentKey] !== undefined,
+    (agentKey: string) => pending.agents?.[agentKey] ?? values.collapsedAgents[agentKey] === undefined,
     [pending, values],
   );
 
@@ -139,7 +146,25 @@ function useExpansion() {
     [state],
   );
 
-  return { isWorkspaceExpanded, isAgentExpanded, toggle };
+  const expandWorkspace = useCallback(
+    (workspaceKey: string) => {
+      if (state.status !== "ready") return;
+      if (state.values.workspaces[workspaceKey] !== undefined && state.values.collapsedWorkspaces[workspaceKey] === undefined) {
+        return;
+      }
+      setPending((current) => ({ ...current, workspaces: { ...current.workspaces, [workspaceKey]: true } }));
+      void state.save(setExpanded(state.values, "workspaces", workspaceKey, true, Date.now()), state.revision).finally(() =>
+        setPending((current) => {
+          const forKind = { ...current.workspaces };
+          delete forKind[workspaceKey];
+          return { ...current, workspaces: forKind };
+        }),
+      );
+    },
+    [state],
+  );
+
+  return { isWorkspaceExpanded, isAgentExpanded, toggle, expandWorkspace };
 }
 
 /**
@@ -162,9 +187,10 @@ export function AgentTreeProvider({
   const workspaceGroups = useAgents({ where: listed, orderBy: ["createdAt", "asc"], groupBy: byWorkspace });
   const parentGroups = useAgents({ where: listed, orderBy: ["createdAt", "asc"], groupBy: byParent });
   const urgencyGroups = useAgents({ where: listed, groupBy: byUrgency });
+  const runningGroups = useAgents({ where: listed, groupBy: byRunningWorkspace });
   const wrapUpReadyGroups = useAgents({ where: listed, groupBy: byWrapUpReadyWorkspace });
 
-  const { isWorkspaceExpanded, isAgentExpanded, toggle } = useExpansion();
+  const { isWorkspaceExpanded, isAgentExpanded, toggle, expandWorkspace } = useExpansion();
 
   const structure = useMemo(() => {
     const workspaceKeyOf = new Map<string, string>();
@@ -179,6 +205,9 @@ export function AgentTreeProvider({
       for (const agent of group.items) urgencyOf.set(agent.key, urgency);
     }
 
+    const runningWorkspaces = new Set<string>(
+      runningGroups.map((group) => String(group.key)),
+    );
     const wrapUpReadyWorkspaces = new Set<string>(
       wrapUpReadyGroups.map((group) => String(group.key)),
     );
@@ -226,13 +255,14 @@ export function AgentTreeProvider({
       summaryByWorkspace.set(workspaceKey, {
         count: group.items.length,
         urgent,
+        hasRunningAgent: runningWorkspaces.has(workspaceKey),
         attachedSubAgents,
         hasWrapUpReady: wrapUpReadyWorkspaces.has(workspaceKey),
       });
     }
 
     return { roots, localChildren, summaryByWorkspace };
-  }, [workspaceGroups, parentGroups, urgencyGroups, wrapUpReadyGroups]);
+  }, [workspaceGroups, parentGroups, urgencyGroups, runningGroups, wrapUpReadyGroups]);
 
   const openAgent = useCallback((reference: AgentRef) => navigation.openAgent(reference), [navigation]);
 
@@ -250,13 +280,29 @@ export function AgentTreeProvider({
       isWorkspaceExpanded: isWorkspaceExpandedBound,
       isAgentExpanded,
       toggle,
+      expandWorkspace,
       openAgent,
       activeAgentKey: active.agent?.key ?? null,
     }),
-    [showAgents, autoExpandMultiAgent, structure, isWorkspaceExpandedBound, isAgentExpanded, toggle, openAgent, active.agent?.key],
+    [showAgents, autoExpandMultiAgent, structure, isWorkspaceExpandedBound, isAgentExpanded, toggle, expandWorkspace, openAgent, active.agent?.key],
   );
 
   return <TreeContext.Provider value={tree}>{children}</TreeContext.Provider>;
+}
+
+/** Returns a callback that expands a workspace's local agent drawer when it has >1 live local agent. */
+export function useExpandWorkspaceAgents(): (workspaceKey: string) => void {
+  const tree = useContext(TreeContext);
+  return useCallback(
+    (workspaceKey: string) => {
+      if (!tree || !tree.showAgents) return;
+      const summary = tree.summaryByWorkspace.get(workspaceKey);
+      if (summary && summary.count > 1) {
+        tree.expandWorkspace(workspaceKey);
+      }
+    },
+    [tree],
+  );
 }
 
 /** Returns live per-workspace local agent summaries for `buildProjectForest` and workspace menus. */

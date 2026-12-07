@@ -4,7 +4,14 @@ import { type WorkspaceRef, useHosts, usePaseo, useProjects, useWorkspaces } fro
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
-import { type DisplaySettings, LIST_INSET, type SortOrder, densityMetrics, displaySettings } from "../shared/display-settings";
+import {
+  DEFAULT_HOST_COLOR,
+  type DisplaySettings,
+  LIST_INSET,
+  type SortOrder,
+  densityMetrics,
+  displaySettings,
+} from "../shared/display-settings";
 import {
   type Filters,
   hasActiveFilters,
@@ -79,8 +86,8 @@ import { useBadgeBridge } from "./badge-bridge";
 import { SelectionBar, useWorkspaceSelection } from "./selection";
 import { TOOLBAR_CLEARANCE, type ToolbarAction, ViewToolbar } from "./view-toolbar";
 import { WorkspaceActionsMenu, type WorkspaceMenuPage } from "./workspace-actions";
-import { useProjectIdentities, WorkspaceDescriptorFeed } from "./workspace-descriptors";
-import { TreeWorkspaceRow, useLocalAgentSummaries } from "./agent-tree";
+import { useProjectIdentities, useWorktreeProjectKeys, WorkspaceDescriptorFeed } from "./workspace-descriptors";
+import { TreeWorkspaceRow, useExpandWorkspaceAgents, useLocalAgentSummaries } from "./agent-tree";
 import { ProjectIcon } from "./project-icon";
 import { TREE_STEP } from "./workspace-row";
 import { SearchBox } from "./search-box";
@@ -91,7 +98,7 @@ import { type Domain, projectDomains, resolveDomainId } from "../shared/domains"
 import { buildDomainMetadataPatch, readFdxMetadata } from "../shared/metadata-keys";
 import { ensureFdxSidebarApi } from "./extension-api";
 import { moreUrgent } from "../shared/forest";
-import { type JumpTracker, useJumpToRow } from "./jump-to-active";
+import { useJumpToRow } from "./jump-to-active";
 import { OFFICIAL_ROW_BADGES, projectSettingsOpener } from "./paseo-compat";
 import { stickyStyle, useContextMenu, useSurfaceBehind } from "./web";
 
@@ -773,6 +780,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
    * that shared key, falling back to the ref key until the project lists arrive.
    */
   const identityByProjectKey = useProjectIdentities();
+  const worktreeProjectKeys = useWorktreeProjectKeys();
   const identityOfKey = useCallback((key: string) => identityByProjectKey.get(key) ?? key, [identityByProjectKey]);
   const identityOf = useCallback((workspace: Snapshot) => identityOfKey(workspace.project.key), [identityOfKey]);
   /** Every host-qualified key that maps to a shared project key, for reading settings saved before the switch. */
@@ -785,9 +793,28 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
     }
     return map;
   }, [identityByProjectKey]);
+  /** Every project Paseo lists, with its name, preferring primary projects over stray worktree project entries. */
+  const projectNames = useProjects({ groupBy: byProjectName });
+  const titleByIdentity = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const group of projectNames) {
+      const rawKey = String(group.key);
+      if (worktreeProjectKeys.has(rawKey)) continue;
+      const key = identityOfKey(rawKey);
+      if (!map.has(key) && group.title) map.set(key, group.title);
+    }
+    for (const group of projectNames) {
+      const key = identityOfKey(String(group.key));
+      if (!map.has(key) && group.title) map.set(key, group.title);
+    }
+    return map;
+  }, [projectNames, identityOfKey, worktreeProjectKeys]);
   const groupByProject = useCallback(
-    (workspace: Snapshot) => ({ key: identityOf(workspace), title: workspace.projectDisplayName }),
-    [identityOf],
+    (workspace: Snapshot) => {
+      const key = identityOf(workspace);
+      return { key, title: titleByIdentity.get(key) ?? workspace.projectDisplayName };
+    },
+    [identityOf, titleByIdentity],
   );
   const { groups: groupsDoc, moveProject, reorderGroup, setProjectOrder: setProjectsOrder } = useGroups(identityOfKey);
   const collapse = useCollapse(identityOfKey);
@@ -1073,27 +1100,26 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
   });
 
   const allProjects = useProjects();
-  /** One host's project ref is enough to start a workspace or open the menu for the merged heading. */
+  /** One host's project ref is enough to start a workspace or open the menu for the merged heading; never prefer a stray worktree project over a primary one. */
   const projectRefs = useMemo(() => {
     const map = new Map<string, (typeof allProjects)[number]>();
     for (const reference of allProjects) {
       const key = identityOfKey(reference.key);
-      if (!map.has(key) || reference.hostId === active.workspace?.hostId) map.set(key, reference);
+      const current = map.get(key);
+      const isWorktree = worktreeProjectKeys.has(reference.key);
+      const currentIsWorktree = current ? worktreeProjectKeys.has(current.key) : true;
+      if (!current) {
+        map.set(key, reference);
+      } else if (currentIsWorktree && !isWorktree) {
+        map.set(key, reference);
+      } else if (isWorktree === currentIsWorktree && reference.hostId === active.workspace?.hostId) {
+        map.set(key, reference);
+      }
     }
     return map;
-  }, [allProjects, identityOfKey, active.workspace?.hostId]);
-  /** Every project Paseo lists, with its name, so the switcher can pick one that has no workspaces yet. */
-  const projectNames = useProjects({ groupBy: byProjectName });
-  const titleByIdentity = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const group of projectNames) {
-      const key = identityOfKey(String(group.key));
-      if (!map.has(key) && group.title) map.set(key, group.title);
-    }
-    return map;
-  }, [projectNames, identityOfKey]);
+  }, [allProjects, identityOfKey, worktreeProjectKeys, active.workspace?.hostId]);
 
-  const focus = useFocus();
+  const focus = useFocus(identityOfKey);
   /** The project of the open workspace, pinned ones included. */
   const activeProjectKey = useMemo(() => {
     const key = active.workspace?.key;
@@ -1532,10 +1558,16 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         if (!key) return null;
         if (pinnedSubtreeKeys.has(key)) return { kind: "pinned" };
         if (projectTree) {
+          // In Focus mode, prefer the focused project when it renders this row (e.g. a cross-project child).
+          if (focusMode && focusKey && forestByProject.get(focusKey)?.nodeByKey.has(key)) {
+            return { kind: "project", projectKey: focusKey, groupIds: [] };
+          }
           const project = projects.find((entry) => entry.items.some((reference) => reference.key === key));
-          if (!project) return null;
-          const projectKey = String(project.key);
-          if (focusMode) return projectKey === focusKey ? { kind: "project", projectKey, groupIds: [] } : null;
+          const projectKey = project
+            ? String(project.key)
+            : (globalForest.nodeByKey.get(key)?.workspace.projectKey ?? null);
+          if (!projectKey) return null;
+          if (focusMode) return { kind: "project", projectKey, groupIds: [] };
           // The project's group and, for a subgroup, its parent group.
           const group = groupOfProject(groupsDoc, projectKey);
           const parent = group ? parentOf(groupsDoc, group) : null;
@@ -1544,21 +1576,18 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         const section = flatSections.find((entry) => entry.items.some((reference) => reference.key === key));
         return section ? { kind: "section", sectionKey: section.key } : null;
       },
-    [pinnedSubtreeKeys, projectTree, focusMode, focusKey, projects, groupsDoc, flatSections],
+    [pinnedSubtreeKeys, projectTree, focusMode, focusKey, forestByProject, projects, globalForest, groupsDoc, flatSections],
   );
   const activeSpot = spotOf(activeKey);
-  /** The most recently prompted workspace on display. */
-  const latestRef = latestOrder[0]?.items[0] ?? null;
-  const latestKey = latestRef?.key ?? null;
-  const latestSpot = spotOf(latestKey);
   /** Collapsed parents hiding a spot's row. */
   const collapsedParents = (spot: WorkspaceSpot | null, workspaceKey: string | null): CollapsedParents | null => {
     if (!spot) return null;
-    const collapsedChildAncestors = workspaceKey
-      ? getAncestorKeys(globalForest, workspaceKey).filter((ancestorKey) =>
-          isChildrenCollapsed(ancestorKey, childrenCollapsedByDefault),
-        )
-      : [];
+    const spotForest =
+      spot.kind === "project" ? (forestByProject.get(spot.projectKey) ?? globalForest) : globalForest;
+    const ancestors = workspaceKey ? getAncestorKeys(spotForest, workspaceKey) : [];
+    const collapsedChildAncestors = ancestors.filter((ancestorKey) =>
+      isChildrenCollapsed(ancestorKey, childrenCollapsedByDefault),
+    );
     if (spot.kind === "pinned") {
       return pinnedCollapsed || collapsedChildAncestors.length > 0
         ? {
@@ -1571,14 +1600,19 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
       return isCollapsed("sections", spot.sectionKey) ? { sections: [spot.sectionKey] } : null;
     const groups = spot.groupIds.filter((id) => isCollapsed("groups", id));
     const projectIds = !focusMode && isCollapsed("projects", spot.projectKey) ? [spot.projectKey] : [];
-    // Project mode: the domain section holding the row's root.
-    const rootKey = workspaceKey ? (getAncestorKeys(globalForest, workspaceKey).at(-1) ?? workspaceKey) : null;
-    const domainSection =
-      focusMode && rootKey && domainOfRootKey.has(rootKey)
-        ? domainSectionKey(spot.projectKey, domainOfRootKey.get(rootKey) ?? null)
+    // Focus mode: the domain section holding the row's root in `spot.projectKey` (works across projects too).
+    const rootKey = workspaceKey ? (ancestors.at(-1) ?? workspaceKey) : null;
+    const rootNode = rootKey ? spotForest.nodeByKey.get(rootKey) : undefined;
+    const rootDomainId =
+      focusMode && rootNode
+        ? resolveDomainId(
+            readFdxMetadata(rootNode.workspace.metadata).domain,
+            rootNode.workspace.branch,
+            domainsOf(spot.projectKey),
+          )
         : null;
-    const sectionIds =
-      domainSection && domainOfRootKey.get(rootKey ?? "") !== null && isCollapsed("sections", domainSection) ? [domainSection] : [];
+    const domainSection = rootDomainId ? domainSectionKey(spot.projectKey, rootDomainId) : null;
+    const sectionIds = domainSection && isCollapsed("sections", domainSection) ? [domainSection] : [];
     return groups.length > 0 || projectIds.length > 0 || sectionIds.length > 0 || collapsedChildAncestors.length > 0
       ? {
           groups: groups.length > 0 ? groups : undefined,
@@ -1589,11 +1623,28 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
       : null;
   };
   const activeCollapsed = collapsedParents(activeSpot, activeKey);
-  const latestCollapsed = collapsedParents(latestSpot, latestKey);
+  const expandWorkspaceAgents = useExpandWorkspaceAgents();
+  const [pingKey, setPingKey] = useState<string | null>(null);
+  const pingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (pingTimerRef.current) clearTimeout(pingTimerRef.current);
+    };
+  }, []);
+  const triggerPing = useCallback((key: string) => {
+    if (pingTimerRef.current) clearTimeout(pingTimerRef.current);
+    setPingKey(key);
+    pingTimerRef.current = setTimeout(() => {
+      setPingKey(null);
+      pingTimerRef.current = null;
+    }, 1400);
+  }, []);
   const viewportRef = useRef<View>(null);
   useBadgeBridge(viewportRef, !OFFICIAL_ROW_BADGES);
-  const jump = useJumpToRow(drag.scrollRef, viewportRef, activeKey);
-  const latestJump = useJumpToRow(drag.scrollRef, viewportRef, latestKey);
+  /** Height of the sticky ProjectSwitcher header in Focus mode, so rows covered by it count as offscreen. */
+  const [switcherHeight, setSwitcherHeight] = useState(0);
+  const activeTopInset = focusMode && activeSpot?.kind === "project" ? switcherHeight : 0;
+  const jump = useJumpToRow(drag.scrollRef, viewportRef, activeKey, activeTopInset);
   /** Stuck headings take the sidebar's own background so rows scroll out of sight under them. */
   const surface = useSurfaceBehind(viewportRef, theme);
   /** Project headings inside a group stick just below the stuck group heading. */
@@ -1601,19 +1652,40 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
   /** Scroll view and content widths; the difference is the scrollbar gutter (web, when scrollbars take space). */
   const [listWidths, setListWidths] = useState({ view: 0, content: 0 });
   const scrollbarGutter = listWidths.content > 0 ? Math.max(0, listWidths.view - listWidths.content) : 0;
+  const activeInOtherProject =
+    focusMode && activeSpot?.kind === "project" && activeSpot.projectKey !== focusKey;
+  const activeInUnfiltered =
+    activeKey !== null &&
+    (unfilteredPinned.some((ref) => ref.key === activeKey) ||
+      unfiltered.some((group) => group.items.some((ref) => ref.key === activeKey)));
   const showActiveJump =
-    activeSpot !== null && drag.dragging === null && (activeCollapsed !== null || jump.offscreen !== null);
-  const showLatestJump =
-    latestKey !== null &&
-    latestKey !== activeKey &&
-    latestSpot !== null &&
-    drag.dragging === null &&
-    (latestCollapsed !== null || latestJump.offscreen !== null);
-  const jumpTo = (tracker: JumpTracker, collapsed: CollapsedParents | null) => {
-    if (collapsed) {
-      tracker.jump(true);
-      void viewCollapse.expand(collapsed);
-    } else tracker.jump(false);
+    activeKey !== null && drag.dragging === null && (activeSpot !== null || activeInUnfiltered);
+  const pendingRevealRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pendingRevealRef.current || pendingRevealRef.current !== activeKey || !activeSpot) return;
+    pendingRevealRef.current = null;
+    if (activeInOtherProject && activeSpot.kind === "project") focus.setFocus(activeSpot.projectKey);
+    if (activeCollapsed) void viewCollapse.expand(activeCollapsed);
+  }, [activeKey, activeSpot, activeInOtherProject, activeCollapsed, focus, viewCollapse]);
+  const jumpToActive = () => {
+    if (!activeKey) return;
+    triggerPing(activeKey);
+    expandWorkspaceAgents(activeKey);
+    if (activeSpot === null && activeInUnfiltered) {
+      pendingRevealRef.current = activeKey;
+      jump.jump(true);
+      if (query) setQuery("");
+      if (filtersActive) void clearFilters();
+      if (focusMode && activeProjectKey && activeProjectKey !== focusKey) {
+        focus.setFocus(activeProjectKey);
+      }
+      return;
+    }
+    if (activeInOtherProject || activeCollapsed) {
+      jump.jump(true);
+      if (activeInOtherProject && activeSpot?.kind === "project") focus.setFocus(activeSpot.projectKey);
+      if (activeCollapsed) void viewCollapse.expand(activeCollapsed);
+    } else jump.jump(false);
   };
   /** Every heading on display that can collapse, for Collapse all and Expand all. */
   const collapseTargets = {
@@ -1634,10 +1706,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
     collapseTargets.pinned;
   const toolbarActions: ToolbarAction[] = [
     ...(showActiveJump
-      ? [{ id: "active", icon: "LocateFixed", label: t("jump.a11y"), onPress: () => jumpTo(jump, activeCollapsed) }]
-      : []),
-    ...(showLatestJump
-      ? [{ id: "latest", icon: "History", label: t("jump.latestA11y"), onPress: () => jumpTo(latestJump, latestCollapsed) }]
+      ? [{ id: "active", icon: "LocateFixed", label: t("jump.a11y"), onPress: jumpToActive }]
       : []),
     ...(hasCollapsible
       ? [
@@ -1667,24 +1736,37 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
       onPress: () => setOptionsOpen(true),
     },
   ];
-  /** Wraps a tracked workspace row so its position can be measured for a jump. */
-  const trackRow = (node: ReactNode, key: string, tracked: { active: boolean; latest: boolean }, pinnedRow = false) => {
+  /** Wraps the active workspace row so its position can be measured for a jump and highlighted on locate. */
+  const trackRow = (node: ReactNode, key: string, isActive: boolean, pinnedRow = false) => {
     (pinnedRow ? rowOrder.current.pinned : rowOrder.current.rest).push(key);
-    if (!tracked.active && !tracked.latest) return node;
-    let content: ReactNode = node;
-    if (tracked.latest)
-      content = (
-        <View ref={latestJump.rowRef} collapsable={false} onLayout={latestJump.remeasure}>
-          {content}
-        </View>
-      );
-    if (tracked.active)
-      content = (
-        <View ref={jump.rowRef} collapsable={false} onLayout={jump.remeasure}>
-          {content}
-        </View>
-      );
-    return <View key={key}>{content}</View>;
+    if (!isActive) return node;
+    const pinged = pingKey === key;
+    return (
+      <View
+        key={key}
+        ref={jump.rowRef}
+        collapsable={false}
+        onLayout={jump.remeasure}
+        style={pinged ? { backgroundColor: withAlpha(theme.colors.accent, 0.16), borderRadius: 6 } : undefined}
+      >
+        {node}
+        {pinged ? (
+          <View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              top: 0,
+              right: 2,
+              bottom: 0,
+              left: 2,
+              borderRadius: 6,
+              borderWidth: 1.5,
+              borderColor: withAlpha(theme.colors.accent, 0.7),
+            }}
+          />
+        ) : null}
+      </View>
+    );
   };
   /** Reads a shared project's appearance, falling back to settings saved under a host-qualified key. */
   const appearanceOf = useCallback(
@@ -1715,7 +1797,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         hostShowLabel: paseo.display === "name",
       };
     }
-    const color = settings.hostColors[reference.hostId] ?? "accent";
+    const color = settings.hostColors[reference.hostId] ?? DEFAULT_HOST_COLOR;
     return {
       hostTag: hostLabel(reference.hostId),
       hostColor: hostColorValue(color, theme),
@@ -1764,16 +1846,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
               onSelectPress={onSelectPress}
             />,
             rowRef.key,
-            {
-              active:
-                activeSpot?.kind === "project" &&
-                activeSpot.projectKey === key &&
-                rowRef.key === activeKey,
-              latest:
-                latestSpot?.kind === "project" &&
-                latestSpot.projectKey === key &&
-                rowRef.key === latestKey,
-            },
+            activeSpot?.kind === "project" && activeSpot.projectKey === key && rowRef.key === activeKey,
           )}
         </DragHandle>
         {hasChildren && !childrenCollapsed ? node.children.map((child) => renderTreeNode(child, key, groupId)) : null}
@@ -1782,7 +1855,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
   };
   const renderProject = (project: (typeof projects)[number], index: number, groupId: string | null) => {
     const key = String(project.key);
-    const title = project.title ?? key;
+    const title = titleByIdentity.get(key) ?? project.title ?? key;
     const collapsed = isCollapsed("projects", key);
     const item: DragItem = { kind: "project", key, groupId };
     const projectRef = projectRefs.get(key) ?? null;
@@ -2070,19 +2143,16 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
             drag.onScroll(event);
             const offset = event.nativeEvent.contentOffset.y;
             jump.onScroll(offset);
-            latestJump.onScroll(offset);
           }}
           onLayout={(event) => {
             drag.onViewportLayout(event);
             jump.remeasure();
-            latestJump.remeasure();
             const view = event.nativeEvent.layout.width;
             setListWidths((current) => (current.view === view ? current : { ...current, view }));
           }}
           onContentSizeChange={(width, height) => {
             drag.onContentSizeChange(width, height);
             jump.remeasure();
-            latestJump.remeasure();
           }}
         >
           {/* Measures the content width, which excludes the scrollbar gutter. */}
@@ -2155,10 +2225,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
                             onSelectPress={onSelectPress}
                           />,
                           reference.key,
-                          {
-                            active: activeSpot?.kind === "pinned" && reference.key === activeKey,
-                            latest: latestSpot?.kind === "pinned" && reference.key === latestKey,
-                          },
+                          activeSpot?.kind === "pinned" && reference.key === activeKey,
                           true,
                         );
                         if (node.depth === 0) {
@@ -2198,6 +2265,10 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
           ) : null}
           {focusMode ? (
             <View
+              onLayout={(event) => {
+                const height = event.nativeEvent.layout.height;
+                setSwitcherHeight((current) => (current === height ? current : height));
+              }}
               style={[
                 drag.dragging ? undefined : stickyStyle(0, surface, STICKY_SECTION_Z),
                 {
@@ -2278,16 +2349,9 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
                           onSelectPress={onSelectPress}
                         />,
                         reference.key,
-                        {
-                          active:
-                            activeSpot?.kind === "section" &&
-                            activeSpot.sectionKey === section.key &&
-                            reference.key === activeKey,
-                          latest:
-                            latestSpot?.kind === "section" &&
-                            latestSpot.sectionKey === section.key &&
-                            reference.key === latestKey,
-                        },
+                        activeSpot?.kind === "section" &&
+                          activeSpot.sectionKey === section.key &&
+                          reference.key === activeKey,
                       ),
                     )}
                     {(cappedSections.get(section.key)?.hidden ?? 0) > 0 ? (
@@ -2511,7 +2575,20 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
       <WorkspaceActionsMenu
         reference={menuState?.ref ?? null}
         initialPage={menuState?.page ?? "menu"}
-        forest={globalForest}
+        forest={(() => {
+          const menuKey = menuState?.ref.key;
+          if (!menuKey || pinnedSubtreeKeys.has(menuKey) || !projectTree) return globalForest;
+          if (focusMode && focusKey) {
+            const focused = forestByProject.get(focusKey);
+            if (focused?.nodeByKey.has(menuKey)) return focused;
+          }
+          const projectKey = globalForest.nodeByKey.get(menuKey)?.workspace.projectKey;
+          if (projectKey) {
+            const perProject = forestByProject.get(projectKey);
+            if (perProject?.nodeByKey.has(menuKey)) return perProject;
+          }
+          return globalForest;
+        })()}
         maxDepth={settings.maxHierarchyDepth}
         anchor={menuAnchor}
         onClose={() => setMenuState(null)}

@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, Easing, Platform, Pressable, Text, View } from "react-native";
 import {
   type ChecksDisplay,
+  DEFAULT_HOST_COLOR,
   type DisplaySettings,
   type FieldPlacement,
   type Grouping,
@@ -875,7 +876,7 @@ export function ViewOptionsModal({
                 {hostColorsExpanded ? (
                   <View style={{ paddingLeft: SECTION_INDENT, paddingBottom: 4 }}>
                     {hosts.map((host) => {
-                      const value = settings.hostColors[host.serverId] ?? "accent";
+                      const value = settings.hostColors[host.serverId] ?? DEFAULT_HOST_COLOR;
                       const customOpen = customHost === host.serverId && settings.showHosts;
                       return (
                         <View key={host.serverId}>

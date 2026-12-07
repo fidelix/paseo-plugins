@@ -39,6 +39,7 @@ interface CardFields {
   readonly labels: string;
   readonly additions: number;
   readonly deletions: number;
+  readonly pinned: boolean;
 }
 
 function selectCard(titleSource: DisplaySettings["title"]) {
@@ -62,6 +63,7 @@ function selectCard(titleSource: DisplaySettings["title"]) {
     labels: workspace.labels.join(", "),
     additions: workspace.diffStat?.additions ?? 0,
     deletions: workspace.diffStat?.deletions ?? 0,
+    pinned: workspace.pinnedAt !== null,
   });
 }
 
@@ -293,15 +295,16 @@ export function WorkspaceHoverCard({
       void copyText(value).catch((failure: unknown) =>
         toast.show(failure instanceof Error ? failure.message : String(failure), { variant: "error" }),
       );
-    const cardStage: InfoCardStage | undefined = settings.showStage
-      ? {
-          heading: t("stage.heading", { stage: stage.stage.label, index: stage.index + 1, total: STAGES.length }),
-          note: stage.detail ?? (stage.source === "derived" ? t("stage.derived") : t(`stage.markedBy_${stage.source}`)),
-          index: stage.index,
-          labels: STAGES.map((entry) => entry.shortLabel),
-          color: stageColor(theme, indicator),
-        }
-      : undefined;
+    const cardStage: InfoCardStage | undefined =
+      settings.showStage && !fields.pinned
+        ? {
+            heading: t("stage.heading", { stage: stage.stage.label, index: stage.index + 1, total: STAGES.length }),
+            note: stage.detail ?? (stage.source === "derived" ? t("stage.derived") : t(`stage.markedBy_${stage.source}`)),
+            index: stage.index,
+            labels: STAGES.map((entry) => entry.shortLabel),
+            color: stageColor(theme, indicator),
+          }
+        : undefined;
     showInfoCard(
       owner,
       anchor.current,

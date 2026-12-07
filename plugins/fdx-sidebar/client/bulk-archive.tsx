@@ -12,7 +12,7 @@ import { Checkbox } from "./selection";
 import { useMinuteNow } from "./snapshot-fields";
 import { StatusIndicator } from "./status-indicator";
 import { BackButton } from "./workspace-actions";
-import { descriptorKey, useDescriptorLookup } from "./workspace-descriptors";
+import { descriptorKey, useDescriptorLookup, useProjectIdentities } from "./workspace-descriptors";
 
 type Snapshot = PluginWorkspaceSnapshot;
 
@@ -214,6 +214,7 @@ function BulkArchiveBody({
   const toast = useToast();
   const now = useMinuteNow();
   const lookup = useDescriptorLookup();
+  const identityByProjectKey = useProjectIdentities();
   const [query, setQuery] = useState("");
   const [manual, setManual] = useState<Set<string> | null>(null);
   const [run, setRun] = useState<Run | null>(null);
@@ -221,8 +222,10 @@ function BulkArchiveBody({
 
   const inProject = useCallback(
     (workspace: Snapshot) =>
-      workspace.project.key === project.key && workspace.archivingAt === null && (includeBackground || !workspace.background),
-    [project.key, includeBackground],
+      (identityByProjectKey.get(workspace.project.key) ?? workspace.project.key) === project.key &&
+      workspace.archivingAt === null &&
+      (includeBackground || !workspace.background),
+    [identityByProjectKey, project.key, includeBackground],
   );
   const workspaces = useWorkspaces({ where: inProject, orderBy: byStatusTime, groupBy: perWorkspace });
   const byStatus = useWorkspaces({ where: inProject, orderBy: byStatusTime, groupBy: byIndicator });

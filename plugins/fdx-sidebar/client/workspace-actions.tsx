@@ -5,7 +5,7 @@ import { Icon, TextInput, copyText, useToast } from "@getpaseo/plugin/client/ui"
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import type { MaxHierarchyDepth } from "../shared/forest";
-import { canReparentWorkspace } from "../shared/forest-engine";
+import { canReparentWorkspace, planArchiveWithDescendants } from "../shared/forest-engine";
 import { EMPTY_FDX_METADATA } from "../shared/metadata-keys";
 import { useLocalAgentSummaries } from "./agent-tree";
 import { type Anchor, Dropdown } from "./dropdown";
@@ -15,6 +15,7 @@ import {
   archiveWorkspacePromoteChildren,
   archiveWorkspaceWithDescendants,
   detachLocalSubAgents,
+  isWorkspaceNodeRunning,
   setWorkspaceParentMetadata,
 } from "./hierarchy-actions";
 import { useT } from "./i18n";
@@ -142,6 +143,75 @@ export function MenuItem({
         {label}
       </Text>
       {trailing}
+    </Pressable>
+  );
+}
+
+/** Two-line selectable row for the compact Archive popover (matching the Dropdown menu language). */
+function ArchiveChoiceRow({
+  icon,
+  label,
+  detail,
+  count,
+  danger = false,
+  disabled = false,
+  onPress,
+  theme,
+}: {
+  icon: string;
+  label: string;
+  detail: string;
+  count?: number;
+  danger?: boolean;
+  disabled?: boolean;
+  onPress(): void;
+  theme: PluginTheme;
+}) {
+  const accent = danger && !disabled ? theme.colors.statusDanger : theme.colors.foreground;
+  const iconColor = danger && !disabled ? theme.colors.statusDanger : theme.colors.foregroundMuted;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label}. ${detail}`}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        paddingHorizontal: 10,
+        paddingVertical: 7,
+        borderRadius: 8,
+        backgroundColor: pressed || hovered ? theme.colors.surface2 : "transparent",
+        opacity: disabled ? 0.45 : 1,
+      })}
+    >
+      <View style={{ width: 18, alignItems: "center" }}>
+        <Icon name={icon} color={iconColor} size={15} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+        <Text numberOfLines={1} style={{ color: accent, fontSize: 13, lineHeight: 17, fontWeight: "500" }}>
+          {label}
+        </Text>
+        <Text numberOfLines={1} style={{ color: theme.colors.foregroundMuted, fontSize: 11, lineHeight: 15 }}>
+          {detail}
+        </Text>
+      </View>
+      {count !== undefined ? (
+        <Text
+          style={{
+            color: danger && !disabled ? theme.colors.statusDanger : theme.colors.foregroundMuted,
+            fontSize: 11,
+            lineHeight: 15,
+            fontWeight: "600",
+            fontVariant: ["tabular-nums"],
+            paddingLeft: 4,
+          }}
+        >
+          {count}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -280,6 +350,15 @@ export function WorkspaceActionsMenu({
     ? (localAgentSummaries.get(reference.key)?.attachedSubAgents ?? [])
     : [];
   const descendantCount = forestNode?.descendantCount ?? 0;
+  const archivePlan = useMemo(
+    () =>
+      forestNode && descendantCount > 0
+        ? planArchiveWithDescendants(forestNode, (candidate) =>
+            isWorkspaceNodeRunning(candidate, localAgentSummaries),
+          )
+        : null,
+    [forestNode, descendantCount, localAgentSummaries],
+  );
 
   const open = reference !== null && target !== null;
   const readable = readStateAvailable();
@@ -363,7 +442,7 @@ export function WorkspaceActionsMenu({
       anchor={anchor}
       onClose={onClose}
       title={title}
-      onBack={page === "menu" ? undefined : () => goTo("menu")}
+      onBack={page === "menu" || page === initialPage ? undefined : () => goTo("menu")}
       theme={theme}
     >
       {target && page === "menu" ? (
@@ -468,10 +547,11 @@ export function WorkspaceActionsMenu({
           ) : null}
           <View style={{ height: 1, backgroundColor: theme.colors.border, marginVertical: 4 }} />
           <MenuItem
-            label={t("workspaceMenu.archiveEllipsis")}
+            label={t("workspaceMenu.archive")}
             icon="Archive"
             danger
             disabled={busy}
+            trailing={<Icon name="ChevronRight" color={theme.colors.statusDanger} size={14} />}
             onPress={() => goTo("archive")}
             theme={theme}
           />
@@ -620,49 +700,100 @@ export function WorkspaceActionsMenu({
       ) : null}
 
       {target && page === "archive" ? (
-        <View style={{ gap: 10, padding: 6 }}>
-          <Text style={{ color: theme.colors.foreground, fontSize: 13, lineHeight: 18 }}>
-            {descendantCount > 0
-              ? t("hierarchy.archiveWithChildrenHint", { name: target.title, count: descendantCount })
-              : t("workspaceMenu.archiveConfirm", { name: target.title })}
-          </Text>
-          {attachedSubAgents.length > 0 ? (
-            <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 16 }}>
-              {t("hierarchy.archiveDetachAgentsHint", { count: attachedSubAgents.length })}
-            </Text>
-          ) : null}
-          {descendantCount > 0 && forestNode ? (
-            <View style={{ gap: 8 }}>
-              <Button
-                label={t("hierarchy.archiveOnlyPromote", { count: descendantCount })}
-                disabled={busy}
-                onPress={() =>
-                  void run(
-                    () => archiveWorkspacePromoteChildren(paseo, forestNode, attachedSubAgents),
-                    true,
-                  )
-                }
-                theme={theme}
-              />
-              <Button
-                label={t("hierarchy.archiveWithDescendants", { count: descendantCount })}
-                tone="danger"
-                disabled={busy}
-                onPress={() =>
-                  void run(
-                    () => archiveWorkspaceWithDescendants(paseo, forestNode, localAgentSummaries),
-                    true,
-                  )
-                }
-                theme={theme}
-              />
-              <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-                <Button label={t("common.cancel")} onPress={() => goTo("menu")} theme={theme} />
+        descendantCount > 0 && forestNode && archivePlan ? (
+          <View style={{ gap: 2 }}>
+            <ArchiveChoiceRow
+              icon="Archive"
+              label={t("hierarchy.archiveOnlyTitle")}
+              detail={t("hierarchy.archiveKeepChildren", { count: descendantCount })}
+              count={1}
+              disabled={busy}
+              onPress={() =>
+                void run(
+                  () => archiveWorkspacePromoteChildren(paseo, forestNode, attachedSubAgents),
+                  true,
+                )
+              }
+              theme={theme}
+            />
+            <ArchiveChoiceRow
+              icon="Layers"
+              label={
+                archivePlan.skippedRunning.length > 0
+                  ? t("hierarchy.archiveIdleTitle")
+                  : t("hierarchy.archiveSubtreeTitle")
+              }
+              detail={
+                archivePlan.toArchive.length === 0
+                  ? t("hierarchy.archiveAllRunning")
+                  : archivePlan.skippedRunning.length > 0
+                    ? t("hierarchy.archiveRunningKept", { count: archivePlan.skippedRunning.length })
+                    : t("hierarchy.archiveSubtreeAll", { count: archivePlan.toArchive.length })
+              }
+              count={archivePlan.toArchive.length > 0 ? archivePlan.toArchive.length : undefined}
+              danger
+              disabled={busy || archivePlan.toArchive.length === 0}
+              onPress={() =>
+                void run(async () => {
+                  const outcome = await archiveWorkspaceWithDescendants(
+                    paseo,
+                    forestNode,
+                    localAgentSummaries,
+                  );
+                  if (outcome.skippedRunning > 0) {
+                    toast.show(
+                      t("hierarchy.archiveSkippedRunningToast", {
+                        archived: outcome.archived,
+                        count: outcome.skippedRunning,
+                      }),
+                      { variant: "info" },
+                    );
+                  }
+                }, true)
+              }
+              theme={theme}
+            />
+            {attachedSubAgents.length > 0 ? (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  marginTop: 4,
+                  paddingTop: 6,
+                  paddingBottom: 2,
+                  paddingHorizontal: 10,
+                  borderTopWidth: 1,
+                  borderTopColor: theme.colors.border,
+                }}
+              >
+                <Icon name="Unlink" color={theme.colors.foregroundMuted} size={11} />
+                <Text numberOfLines={1} style={{ flex: 1, color: theme.colors.foregroundMuted, fontSize: 11, lineHeight: 14 }}>
+                  {t("hierarchy.archiveDetachAgents", { count: attachedSubAgents.length })}
+                </Text>
               </View>
+            ) : null}
+          </View>
+        ) : (
+          <View style={{ gap: 10, paddingHorizontal: 8, paddingTop: 4, paddingBottom: 6 }}>
+            <View style={{ gap: 3 }}>
+              <Text numberOfLines={1} style={{ color: theme.colors.foreground, fontSize: 13, lineHeight: 18, fontWeight: "500" }}>
+                {target.title}
+              </Text>
+              <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 16 }}>
+                {t("workspaceMenu.archiveHint")}
+              </Text>
             </View>
-          ) : (
+            {attachedSubAgents.length > 0 ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Icon name="Unlink" color={theme.colors.foregroundMuted} size={11} />
+                <Text numberOfLines={1} style={{ flex: 1, color: theme.colors.foregroundMuted, fontSize: 11, lineHeight: 14 }}>
+                  {t("hierarchy.archiveDetachAgents", { count: attachedSubAgents.length })}
+                </Text>
+              </View>
+            ) : null}
             <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
-              <Button label={t("common.cancel")} onPress={() => goTo("menu")} theme={theme} />
+              <Button label={t("common.cancel")} onPress={onClose} theme={theme} />
               <Button
                 label={t("workspaceMenu.archive")}
                 tone="danger"
@@ -679,8 +810,8 @@ export function WorkspaceActionsMenu({
                 theme={theme}
               />
             </View>
-          )}
-        </View>
+          </View>
+        )
       ) : null}
 
       {error ? (
