@@ -27,13 +27,13 @@ export type RowField = (typeof ROW_FIELDS)[number];
 
 export const DEFAULT_FIELD_PLACEMENTS: Readonly<Record<RowField, FieldPlacement>> = {
   host: "line2",
-  branch: "line2",
+  branch: "hidden",
   project: "hidden",
-  pullRequest: "line3",
-  checks: "line3",
-  services: "line3",
-  labels: "line3",
-  diffStats: "line3",
+  pullRequest: "line2",
+  checks: "line2",
+  services: "line2",
+  labels: "line2",
+  diffStats: "hidden",
   pluginBadges: "line2",
 };
 
@@ -42,6 +42,7 @@ export const HOST_COLORS = ["none", "accent", ...GROUP_COLORS] as const;
 const hostColor = z.union([z.enum(HOST_COLORS), hexColor]);
 /** A named host color or a custom `#rrggbb`. */
 export type HostColor = z.output<typeof hostColor>;
+export const DEFAULT_HOST_COLOR: HostColor = "none";
 
 /** Line 1 text: the workspace title (falling back to its name), its name, or its branch. */
 export const TITLE_SOURCES = ["title", "name", "branch"] as const;
@@ -141,15 +142,15 @@ export const displaySettings = defineSyncedSettings({
       })
       .default({ ...DEFAULT_FIELD_PLACEMENTS }),
     title: z.enum(TITLE_SOURCES).default("title"),
-    grouping: z.enum(GROUPINGS).default("project").catch("project"),
+    grouping: z.enum(GROUPINGS).default("focus").catch("focus"),
     checksDisplay: z.enum(CHECKS_DISPLAYS).default("iconAndText"),
     // `catch`: a stored "manual" value from before the Manual order switch falls back to the default.
-    sort: z.enum(SORT_ORDERS).default("created").catch("created"),
+    sort: z.enum(SORT_ORDERS).default("lastActivity").catch("lastActivity"),
     /** Drag workspaces into a saved order per project; workspaces not yet dragged keep their `sort` slot. */
-    manualOrder: z.boolean().default(false),
+    manualOrder: z.boolean().default(true),
     /** With workspaces on several hosts: split ungrouped projects by host and tag rows with their host (`fields.host`). */
     showHosts: z.boolean().default(true),
-    /** Host tag color per host, keyed by server id; unset hosts use the accent. */
+    /** Host tag color per host, keyed by server id; unset hosts use `DEFAULT_HOST_COLOR` (`"none"`). */
     hostColors: z.record(z.string(), hostColor).default({}),
     /** Show workspaces marked as background. */
     showBackground: z.boolean().default(false),
@@ -181,7 +182,7 @@ export const displaySettings = defineSyncedSettings({
     /** Workspace rows expand to their agents, and agent rows to the sub-agents they started. */
     showAgents: z.boolean().default(true),
     /** The search field in the view header. Hidden, it leaves only the header buttons and matches nothing. */
-    showSearch: z.boolean().default(true),
+    showSearch: z.boolean().default(false),
     /** The Needs you section above Pinned: agents blocked on a question, plan, or permission prompt, or after a failure. */
     showNeedsYou: z.boolean().default(true),
     updatedAt: syncStamp,

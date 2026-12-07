@@ -493,6 +493,83 @@ export function collectDescendantNodesPostOrder<TWorkspace extends ForestWorkspa
   return result;
 }
 
+export interface ArchivePromotion<TWorkspace extends ForestWorkspaceInput> {
+  /** Surviving running descendant whose immediate sidebar parent is being archived. */
+  readonly child: ForestNode<TWorkspace>;
+  /**
+   * Nearest surviving ancestor inside the archived subtree, or `null` when every ancestor
+   * up to and including the target root is being archived (promote to root).
+   */
+  readonly newParent: ForestNode<TWorkspace> | null;
+}
+
+export interface ArchiveWithDescendantsPlan<TWorkspace extends ForestWorkspaceInput> {
+  /** Non-running workspaces in this sidebar subtree to archive, ordered deepest-first (post-order). */
+  readonly toArchive: readonly ForestNode<TWorkspace>[];
+  /** Running workspaces in this sidebar subtree that must be skipped (kept alive). */
+  readonly skippedRunning: readonly ForestNode<TWorkspace>[];
+  /**
+   * Surviving running descendants whose immediate sidebar parent is in `toArchive`, so they
+   * must be re-parented or detached to root before their parent is archived.
+   */
+  readonly promotions: readonly ArchivePromotion<TWorkspace>[];
+}
+
+/**
+ * Plans "Archive with descendants" strictly from the rendered sidebar subtree (`node.children`):
+ * - Never includes workspaces detached, reparented, or pinned out of `node`'s sidebar hierarchy.
+ * - Archives only workspaces where `isRunning(candidate)` is false, ordered bottom-up.
+ * - Keeps every running workspace alive and promotes/re-parents surviving running descendants
+ *   whose immediate sidebar parent is being archived.
+ */
+export function planArchiveWithDescendants<TWorkspace extends ForestWorkspaceInput>(
+  node: ForestNode<TWorkspace>,
+  isRunning: (candidate: ForestNode<TWorkspace>) => boolean,
+): ArchiveWithDescendantsPlan<TWorkspace> {
+  const parentInSubtree = new Map<string, ForestNode<TWorkspace>>();
+  const indexParents = (current: ForestNode<TWorkspace>) => {
+    for (const child of current.children) {
+      parentInSubtree.set(child.workspace.key, current);
+      indexParents(child);
+    }
+  };
+  indexParents(node);
+
+  const subtreePostOrder = [...collectDescendantNodesPostOrder(node), node];
+  const toArchive: ForestNode<TWorkspace>[] = [];
+  const skippedRunning: ForestNode<TWorkspace>[] = [];
+  const archivedKeys = new Set<string>();
+
+  for (const candidate of subtreePostOrder) {
+    if (isRunning(candidate)) {
+      skippedRunning.push(candidate);
+    } else {
+      toArchive.push(candidate);
+      archivedKeys.add(candidate.workspace.key);
+    }
+  }
+
+  const promotions: ArchivePromotion<TWorkspace>[] = [];
+  for (const survivor of skippedRunning) {
+    if (survivor.workspace.key === node.workspace.key) continue;
+    const immediateParent = parentInSubtree.get(survivor.workspace.key);
+    if (!immediateParent || !archivedKeys.has(immediateParent.workspace.key)) continue;
+
+    let cursor: ForestNode<TWorkspace> | undefined = parentInSubtree.get(immediateParent.workspace.key);
+    let newParent: ForestNode<TWorkspace> | null = null;
+    while (cursor) {
+      if (!archivedKeys.has(cursor.workspace.key)) {
+        newParent = cursor;
+        break;
+      }
+      cursor = parentInSubtree.get(cursor.workspace.key);
+    }
+    promotions.push({ child: survivor, newParent });
+  }
+
+  return { toArchive, skippedRunning, promotions };
+}
+
 /** Returns the maximum depth height of `node`'s own subtree (`0` for a leaf). */
 export function subtreeHeight<TWorkspace extends ForestWorkspaceInput>(
   node: ForestNode<TWorkspace>,

@@ -75,30 +75,54 @@ export function useDomainSettings() {
   return { ready: state.status === "ready", domainsOf, addDomain, updateDomain, removeDomain, moveDomain };
 }
 
+const IDENTITY = (key: string) => key;
+
 /** The project shown in project mode on this device, and the synced shortcut tiles. */
-export function useFocus() {
+export function useFocus(identityOfKey: (key: string) => string = IDENTITY) {
   const focus = useSettings(focusSettings);
   const shortcutsState = useSyncedSettings(projectShortcutSettings);
-  const shortcuts = shortcutsState.status === "ready" ? shortcutsState.values.projects : EMPTY_PROJECT_SHORTCUTS.projects;
-  const stored = focus.status === "ready" ? focus.values.project : null;
-  const previous = focus.status === "ready" ? focus.values.previous : null;
+  const rawShortcuts =
+    shortcutsState.status === "ready" ? shortcutsState.values.projects : EMPTY_PROJECT_SHORTCUTS.projects;
+  const shortcuts = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const key of rawShortcuts) {
+      const canonical = identityOfKey(key);
+      if (!seen.has(canonical)) {
+        seen.add(canonical);
+        out.push(canonical);
+      }
+    }
+    return out;
+  }, [rawShortcuts, identityOfKey]);
+  const stored = focus.status === "ready" && focus.values.project ? identityOfKey(focus.values.project) : null;
+  const previous = focus.status === "ready" && focus.values.previous ? identityOfKey(focus.values.previous) : null;
   const setFocus = useCallback(
     (projectKey: string) => {
-      if (focus.status !== "ready" || focus.values.project === projectKey) return;
-      void focus.save({ project: projectKey, previous: focus.values.project }, focus.revision);
+      const canonical = identityOfKey(projectKey);
+      if (focus.status !== "ready") return;
+      const current = focus.values.project ? identityOfKey(focus.values.project) : null;
+      if (current === canonical && focus.values.project === canonical) return;
+      void focus.save({ project: canonical, previous: current }, focus.revision);
     },
-    [focus],
+    [focus, identityOfKey],
   );
   const toggleShortcut = useCallback(
     (projectKey: string) => {
       if (shortcutsState.status !== "ready") return;
+      const canonical = identityOfKey(projectKey);
       const current = shortcutsState.values.projects;
-      const next = current.includes(projectKey)
-        ? current.filter((key) => key !== projectKey)
-        : [...current, projectKey].slice(0, MAX_PROJECT_SHORTCUTS);
+      const canonicalCurrent: string[] = [];
+      for (const key of current) {
+        const mapped = identityOfKey(key);
+        if (!canonicalCurrent.includes(mapped)) canonicalCurrent.push(mapped);
+      }
+      const next = canonicalCurrent.includes(canonical)
+        ? canonicalCurrent.filter((key) => key !== canonical)
+        : [...canonicalCurrent, canonical].slice(0, MAX_PROJECT_SHORTCUTS);
       void shortcutsState.save({ ...shortcutsState.values, projects: next }, shortcutsState.revision);
     },
-    [shortcutsState],
+    [shortcutsState, identityOfKey],
   );
   return useMemo(
     () => ({ stored, previous, shortcuts, setFocus, toggleShortcut }),

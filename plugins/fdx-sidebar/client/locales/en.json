@@ -26,8 +26,7 @@
     "clear": "Clear search"
   },
   "jump": {
-    "a11y": "Jump to current workspace",
-    "latestA11y": "Jump to latest workspace"
+    "a11y": "Jump to current workspace"
   },
   "toolbar": {
     "collapseAll": "Collapse all",
@@ -112,13 +111,19 @@
     "parentUpdated": "Moved under {{name}}",
     "detachedToRoot": "Detached to root",
     "parentReset": "Reset parent to automatic",
-    "archiveOnlyPromote_one": "Archive only this (promote {{count}} child)",
-    "archiveOnlyPromote_other": "Archive only this (promote {{count}} children)",
-    "archiveWithDescendants": "Archive with descendants ({{count}})",
-    "archiveWithChildrenHint_one": "{{name}} has {{count}} nested child workspace. Promote it to root or archive the entire subtree.",
-    "archiveWithChildrenHint_other": "{{name}} has {{count}} nested child workspaces. Promote them to root or archive the entire subtree.",
-    "archiveDetachAgentsHint_one": "{{count}} attached local subagent will be detached before archiving.",
-    "archiveDetachAgentsHint_other": "{{count}} attached local subagents will be detached before archiving."
+    "archiveOnlyTitle": "Only this",
+    "archiveKeepChildren_one": "Keep {{count}} child",
+    "archiveKeepChildren_other": "Keep {{count}} children",
+    "archiveSubtreeTitle": "This & children",
+    "archiveSubtreeAll": "Archive all {{count}}",
+    "archiveIdleTitle": "Archive idle",
+    "archiveAllRunning": "All running",
+    "archiveRunningKept_one": "{{count}} running kept",
+    "archiveRunningKept_other": "{{count}} running kept",
+    "archiveSkippedRunningToast_one": "Archived {{archived}} ({{count}} running kept)",
+    "archiveSkippedRunningToast_other": "Archived {{archived}} ({{count}} running kept)",
+    "archiveDetachAgents_one": "{{count}} subagent will detach",
+    "archiveDetachAgents_other": "{{count}} subagents will detach"
   },
   "status": {
     "needs_input": "needs input",
@@ -217,7 +222,7 @@
   "workspaceMenu": {
     "fallbackTitle": "Workspace",
     "renameTitle": "Rename workspace",
-    "archiveTitle": "Archive workspace",
+    "archiveTitle": "Archive",
     "copyBranch": "Copy branch name",
     "copiedBranch": "Copied branch name",
     "rename": "Rename",
@@ -232,6 +237,7 @@
     "noLabels": "No labels yet. Type a name to create one.",
     "createLabel": "Create \"{{name}}\"",
     "archiveConfirm": "Archive {{name}}? Its agents and terminals stop, and uncommitted changes in a worktree are lost.",
+    "archiveHint": "Stops agents and discards uncommitted worktree changes.",
     "markRead": "Mark as read",
     "markUnread": "Mark as unread"
   },

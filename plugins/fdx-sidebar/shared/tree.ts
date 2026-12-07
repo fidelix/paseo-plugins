@@ -18,6 +18,7 @@ export const treeSettings = defineSettings({
     workspaces: timestampMap,
     agents: timestampMap,
     collapsedWorkspaces: timestampMap,
+    collapsedAgents: timestampMap,
   }),
 });
 
@@ -57,5 +58,12 @@ export function setExpanded(
     };
   }
 
-  return { ...state, [kind]: prune(next) };
+  const collapsedAgents = { ...state.collapsedAgents };
+  if (value) delete collapsedAgents[key];
+  else collapsedAgents[key] = at;
+  return {
+    ...state,
+    agents: prune(next),
+    collapsedAgents: prune(collapsedAgents),
+  };
 }

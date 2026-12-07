@@ -32,7 +32,7 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test *.test.ts"
+    "test": "tsx --test *.test.ts shared/*.test.ts"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.18.0",
