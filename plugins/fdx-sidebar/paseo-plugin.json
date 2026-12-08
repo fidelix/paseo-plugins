@@ -5,14 +5,9 @@
   "icon": "assets/icon.png",
   "media": [
     "assets/01-hero.png",
-    "assets/02-collapsed.png",
-    "assets/03-group-editor.png",
-    "assets/04-display-preferences.png",
-    "assets/05-group-by-status.png",
-    "assets/06-search.png",
-    "assets/07-workspace-menu.png",
-    "assets/08-labels-picker.png",
-    "assets/09-bulk-archive.png"
+    "assets/02-hover-card.png",
+    "assets/03-project-switcher.png",
+    "assets/04-display-preferences.png"
   ],
   "requirements": {
     "paseo": ">=0.18.0"

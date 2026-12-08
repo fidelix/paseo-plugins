@@ -4,7 +4,7 @@ A Paseo sidebar view built for multi-host agent workflows: project switcher, dom
 
 <sub>Originally forked from [Sidebar+](https://github.com/finly/paseo-sidebar-plus) by finly, with ideas from [Project groups](https://github.com/topar12/paseo-project-groups), [Recent projects](https://github.com/gengjiawen/paseo-recent-projects), and [Needs you](https://github.com/multiplehats/paseo-needs-you).</sub>
 
-![FDX Sidebar grouped by project, with Pinned, status, pull requests, checks, and services](assets/01-hero.png)
+![FDX Sidebar in Project mode with Needs you, Pinned, Project Switcher, Domains, nested child workspaces, and 2-line rows](assets/01-hero.png)
 
 ## Get started
 
