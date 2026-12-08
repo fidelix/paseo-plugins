@@ -169,8 +169,8 @@ export const displaySettings = defineSyncedSettings({
     nestSubAgents: z.boolean().default(true),
     /** Maximum total hierarchy levels (3: Root -> Child -> Grandchild; 4 adds Great-grandchild). */
     maxHierarchyDepth: z.union([z.literal(3), z.literal(4)]).default(3),
-    /** The five-stage track at the start of line 2 (Ideation, Implementation, Review, CI, Post). */
-    showStage: z.boolean().default(true),
+    /** The five-stage track at the right of line 2 (Ideation, Implementation, Review, CI, Post). */
+    showStage: z.boolean().default(false),
     /** Show the dedicated "N children" rollup chip below line 2 on parent workspaces. */
     showChildrenChip: z.boolean().default(true),
     /** Start child workspace subtrees collapsed by default. */

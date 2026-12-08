@@ -32,7 +32,7 @@ It is built for setups with more than one host: your layout stays the same when 
 
 ## Workspace rows and actions
 
-- Default rows use a compact two-line layout: line 1 shows the status dot, title, and last activity; line 2 shows host tag, pull request, checks, services, labels, other plugins' row badges, and the 5-stage workspace track (Ideation, Implementation, Review, CI, Post) on the right.
+- Default rows use a compact two-line layout: line 1 shows the status dot, title, and last activity; line 2 shows host tag, pull request, checks, services, labels, and other plugins' row badges. An optional 5-stage workspace track (Ideation, Implementation, Review, CI, Post) can be turned on in Display preferences.
 - Branch, project, pull request, checks, diff stats, running services, labels, and plugin badges can each be placed on line 2 or line 3, or hidden. Empty lines collapse.
 - On desktop and web, hovering a row shows quick Archive and actions buttons, plus a hover card with details not shown on the row (path, branch, diff stats, review decision, failing checks, and stage). Right-click opens context menus on rows, headers, and hover cards.
 - **Jump to active** brings the open workspace back into view (switching project and expanding collapsed parents if needed).
