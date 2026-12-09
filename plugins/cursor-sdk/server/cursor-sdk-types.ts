@@ -45,12 +45,15 @@ export type CursorToolName =
  * `Record<string, unknown>` so the daemon never walks the SDK's own .d.ts.
  * Note `tools` is create/resume-only: it is not persisted and `send()` does
  * not accept it, so restrictions must be re-passed on every resume.
+ * `systemPrompt` is intentionally omitted: SDK `AgentOptions.systemPrompt`
+ * replaces Cursor's built-in harness prompt and is server-gated per account,
+ * so Paseo's additive `config.systemPrompt` is carried on the first user
+ * turn instead (see `system-prompt.ts`).
  */
 export interface CursorAgentCreateShape {
   apiKey?: string;
   model?: CursorModelSelection;
   tools?: CursorToolName[];
-  systemPrompt?: string;
 }
 
 export interface CursorModelListItem {
