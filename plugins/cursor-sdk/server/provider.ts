@@ -94,6 +94,11 @@ import { readAgentContextWindow } from "./context-window.js";
 import { cancelRun } from "./run-cancel.js";
 import { sessionResourceProviderOptions } from "./session-env.js";
 import {
+  normalizeSystemPrompt,
+  prependSystemPrompt,
+  stripInjectedSystemPrompt,
+} from "./system-prompt.js";
+import {
   classifyCursorError,
   DEFAULT_RETRY_POLICY,
   isCapacityError,
@@ -180,6 +185,11 @@ interface SessionState {
   reconnect: { turnId: string; timer: ReturnType<typeof setTimeout> } | null;
   /** Window size from the last checkpoint read, for mid-turn fill updates. */
   contextMaxTokens: number | null;
+  /**
+   * Paseo's additive system instructions waiting to ride on the first user
+   * message of a fresh conversation. Cleared once Cursor accepts a turn.
+   */
+  pendingSystemPrompt: string | null;
 }
 
 interface CompactionState {
@@ -829,6 +839,7 @@ function createConnection(
           autoCompaction: null,
           reconnect: null,
           contextMaxTokens: null,
+          pendingSystemPrompt: null,
         };
         sessions.set(input.sessionId, state);
         try {
@@ -998,6 +1009,20 @@ function createConnection(
     state.runtimeAutoReview = autoReview;
   }
 
+  async function hasSavedTurns(
+    store: CursorLocalAgentStore,
+    agentId: string,
+  ): Promise<boolean> {
+    try {
+      const agent = await store.agents.get({ agentId });
+      return Boolean(
+        agent?.latestCheckpoint?.rootBlobId ?? agent?.latestCheckpoint?.blobId,
+      );
+    } catch {
+      return false;
+    }
+  }
+
   async function openSession(
     state: SessionState,
     config: ProviderSessionConfig,
@@ -1014,6 +1039,9 @@ function createConnection(
       ? persistenceSchema.parse(persistence).data.agentId
       : undefined;
     if (persistedAgentId) await settleOrphan(store, persistedAgentId);
+    const hasExistingTurns = persistedAgentId
+      ? await hasSavedTurns(store, persistedAgentId)
+      : false;
     const tools = sessionTools(state);
     const autoReview = isAutoReviewMode(config.mode);
     const agent = (
@@ -1029,14 +1057,14 @@ function createConnection(
             local: cursorLocalOptions(config, store, autoReview, (change) =>
               acceptConnectionState(state, change),
             ),
-            ...(config.systemPrompt
-              ? { systemPrompt: config.systemPrompt }
-              : {}),
             mcpServers: toMcpServers(config),
           })
     ) as CursorAgent;
     state.agent = agent;
     state.runtimeAutoReview = autoReview;
+    state.pendingSystemPrompt = hasExistingTurns
+      ? null
+      : normalizeSystemPrompt(config.systemPrompt);
     if (config.persist) {
       const value = {
         version: 1,
@@ -1353,14 +1381,25 @@ function createConnection(
     });
     state.turnDiag = turnDiag;
     let outcome: TurnOutcome = { status: "canceled" };
+    const carriedSystemPrompt = compact ? null : state.pendingSystemPrompt;
+    const wireText = carriedSystemPrompt
+      ? prependSystemPrompt(text, carriedSystemPrompt)
+      : text;
     try {
       await syncReviewRuntime(state);
       const result = await sendWithRetry(
         state,
-        compact ? null : { text, images },
+        compact ? null : { text: wireText, images },
         turnId,
         turnAbort.signal,
         turnDiag,
+        carriedSystemPrompt
+          ? () => {
+              if (state.pendingSystemPrompt === carriedSystemPrompt) {
+                state.pendingSystemPrompt = null;
+              }
+            }
+          : undefined,
       );
       if (result.status === "error")
         outcome = { status: "failed", error: result.error };
@@ -1460,6 +1499,7 @@ function createConnection(
     turnId: string,
     signal: AbortSignal,
     turnDiag: TurnDiagnostics,
+    onAccepted?: () => void,
   ): Promise<
     | { status: "finished" | "cancelled" }
     | { status: "error"; error: { message: string; code?: string } }
@@ -1470,7 +1510,12 @@ function createConnection(
         return { status: "cancelled" };
       attempt += 1;
       turnDiag.attempt(attempt);
-      const delivery = { usage: false };
+      const delivery = { usage: false, accepted: false };
+      const markAccepted = (): void => {
+        if (delivery.accepted) return;
+        delivery.accepted = true;
+        onAccepted?.();
+      };
       const attemptStartedAt = Date.now();
       try {
         await waitForPriorCancel(state);
@@ -1507,7 +1552,7 @@ function createConnection(
           return { status: "cancelled" };
         }
         state.activeRun = run;
-        await drainRun(state, run, turnId, delivery, turnDiag);
+        await drainRun(state, run, turnId, delivery, turnDiag, markAccepted);
         const result = await run.wait();
         if (result.status !== "finished") {
           turnDiag.note("run_result", {
@@ -1525,7 +1570,10 @@ function createConnection(
           ...(await contextUsage(state, run.id)),
         });
         if (state.activeTurnId !== turnId) return { status: "cancelled" };
-        if (result.status === "finished") return { status: "finished" };
+        if (result.status === "finished") {
+          markAccepted();
+          return { status: "finished" };
+        }
         if (result.status === "cancelled") return { status: "cancelled" };
         // The answer already arrived (`usage` is the SDK's turnEnded). A
         // following error is the checkpoint/resume race, not a missing reply.
@@ -1729,6 +1777,7 @@ function createConnection(
     turnId: string,
     delivery: { usage: boolean },
     turnDiag: TurnDiagnostics,
+    markAccepted?: () => void,
   ): Promise<void> {
     let assistantText = "";
     let assistantId: string | null = null;
@@ -1736,6 +1785,14 @@ function createConnection(
     for await (const event of run.stream()) {
       turnDiag.event(event);
       if (state.closed || state.activeTurnId !== turnId) break;
+      if (
+        event.type === "usage" ||
+        event.type === "assistant" ||
+        event.type === "thinking" ||
+        event.type === "tool_call"
+      ) {
+        markAccepted?.();
+      }
       if (event.type === "summary") {
         acceptSummary(state, turnId, event);
         continue;
@@ -2214,7 +2271,9 @@ function createConnection(
     if (user === null || typeof user !== "object" || Array.isArray(user))
       return null;
     const text = Reflect.get(user, "text");
-    return typeof text === "string" && text.length > 0 ? text : null;
+    if (typeof text !== "string" || text.length === 0) return null;
+    const stripped = stripInjectedSystemPrompt(text);
+    return stripped.length > 0 ? stripped : null;
   }
 
   /** Image attachments on a stored user message surface as text path hints. */
@@ -2313,12 +2372,10 @@ function createConnection(
         isAutoReviewMode(state.config.mode),
         (change) => acceptConnectionState(state, change),
       ),
-      ...(state.config.systemPrompt
-        ? { systemPrompt: state.config.systemPrompt }
-        : {}),
       mcpServers: toMcpServers(state.config),
     })) as CursorAgent;
     state.runtimeAutoReview = isAutoReviewMode(state.config.mode);
+    state.pendingSystemPrompt = normalizeSystemPrompt(state.config.systemPrompt);
     if (state.config.persist) {
       emit({
         type: "session.persistence",

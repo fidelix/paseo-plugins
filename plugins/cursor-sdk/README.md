@@ -302,8 +302,13 @@ jq -cs 'map(select(.kind=="loop_stall")) | sort_by(-.ms) | .[:10][] | {at,ms,sql
   prompted.** The tool is synchronous and takes no background flag, and the
   SDK has no handle for messaging a running subagent, so that child session is
   read-only. This is why Paseo agents replace it by default.
-- **`systemPrompt` replaces Cursor's whole harness prompt** (SDK
-  `AgentOptions.systemPrompt`, server-gated).
+- **Additive `systemPrompt` / `appendSystemPrompt` rides on the first user turn.**
+  Cursor SDK's `AgentOptions.systemPrompt` replaces Cursor's entire built-in
+  harness prompt and is server-gated per account, so Paseo's additive
+  instructions (agent `systemPrompt`, daemon `appendSystemPrompt`, and plugin
+  `agent.open.before` `appendSystemPrompt`) are wrapped in a leading
+  `<system_instructions source="paseo">` block on the first prompt of a fresh
+  conversation and stripped on history replay.
 
 ## Parity vs the built-in `cursor` provider
 
