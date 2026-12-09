@@ -1,0 +1,48 @@
+{
+  "name": "paseo-fdx-grill",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Rich interactive cards for grill rounds: check off agreed recommendations, pick options, type inline notes, and send ultra-compact answers or JSON with your next prompt.",
+  "keywords": [
+    "paseo",
+    "paseo-plugin",
+    "grill",
+    "questions",
+    "timeline"
+  ],
+  "author": "fidelix",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fidelix/paseo-plugins.git",
+    "directory": "plugins/fdx-grill"
+  },
+  "homepage": "https://github.com/fidelix/paseo-plugins/tree/main/plugins/fdx-grill#readme",
+  "bugs": "https://github.com/fidelix/paseo-plugins/issues",
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "OVERVIEW.*.md",
+    "index.client.ts",
+    "index.client.tsx",
+    "index.server.ts",
+    "index.server.tsx",
+    "client/",
+    "server/",
+    "shared/",
+    "assets/"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test shared/*.test.ts"
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "0.20.0",
+    "@tanstack/react-query": "^5.90.11",
+    "@types/react": "~19.2.0",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "typescript": "^5.9.3",
+    "zod": "^4.4.3"
+  }
+}
