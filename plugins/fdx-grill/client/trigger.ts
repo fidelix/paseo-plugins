@@ -1,27 +1,22 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { GRILL_TOOL } from "../shared/contract";
 
 type PaseoClient = PluginClientContext["paseo"];
 
 /**
- * Builds a concise prompt that triggers a grill round in the exact format FDX Grill
- * turns into interactive cards, while respecting existing numbering and conversation language.
+ * Builds a concise prompt that triggers a grill round using the `grill_round` tool directly.
  */
 export function buildGrillPrompt(rawTopic?: string): string {
   const topic = rawTopic?.trim() ?? "";
   const intro = topic
-    ? `Open a grill round focused on: ${topic}.`
-    : "Open a grill round for the remaining open decisions in this task.";
+    ? `Start a grill round focused on: ${topic}.`
+    : "Start a grill round for the remaining open decisions in this task.";
 
   return [
     intro,
-    "Reply in the conversation's language and continue numbering from the last Q<n> in this thread (or start at Q1).",
-    "Format each question as:",
-    "",
-    "❓ **Q<n> - Short title**: concise context",
-    "- (A) Option A (only when there are discrete choices)",
-    "- (B) Option B",
-    "➡️ Concrete recommendation and brief rationale.",
-  ].join("\n");
+    `Call the \`${GRILL_TOOL}\` tool to present the questions (do not write the questions as Markdown prose).`,
+    "Match the conversation language, continue numbering from earlier Q<n> questions (or start at Q1), put discrete choices in `options`, and include a concrete `recommendation` for every question.",
+  ].join(" ");
 }
 
 /**

@@ -8,14 +8,14 @@ import {
 import { GrillComposerPill } from "./client/composer-pill";
 import { GrillCardView } from "./client/grill-card";
 import { GrillSettingsScreen } from "./client/settings-screen";
-import { transformGrillAssistantMessage } from "./client/transform";
+import { transformGrillToolCall } from "./client/transform";
 import { sendGrillPrompt } from "./client/trigger";
 
 export default function contribute(client: PluginClientContext) {
   const offTransform = client.addTimelineTransformer({
     id: "grill-round",
-    query: { itemType: "assistant_message" },
-    transform: transformGrillAssistantMessage,
+    query: { itemType: "tool_call" },
+    transform: transformGrillToolCall,
   });
 
   const offRenderer = client.addTimelineRenderer({
