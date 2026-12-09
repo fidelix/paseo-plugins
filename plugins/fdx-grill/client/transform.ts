@@ -1,19 +1,26 @@
 import type { PluginTimelineTransformerContribution } from "@getpaseo/plugin/client";
-import { GRILL_CARD_KIND, GRILL_CARD_VERSION } from "../shared/contract";
-import { parseGrillMessage } from "../shared/parser";
+import {
+  GRILL_CARD_KIND,
+  GRILL_CARD_VERSION,
+  buildGrillCardFromTool,
+  findGrillReceipt,
+  isGrillToolName,
+} from "../shared/contract";
 
-type AssistantTransform = PluginTimelineTransformerContribution<"assistant_message">["transform"];
+type ToolCallTransform = PluginTimelineTransformerContribution<"tool_call">["transform"];
 
 /**
- * Recognizes grill rounds in assistant messages (both streaming and complete) and replaces them
- * with the interactive `grill-round` timeline item while preserving intro and outro prose.
+ * Swaps a completed `grill_round` tool call for the interactive grill card.
+ * Running or failed calls keep Paseo's native tool row so validation retries stay readable.
  */
-export const transformGrillAssistantMessage: AssistantTransform = ({ item, phase }) => {
-  const parsed = parseGrillMessage(item.text, {
-    streaming: phase === "streaming",
-    messageId: item.messageId,
-  });
-  if (!parsed) return;
+export const transformGrillToolCall: ToolCallTransform = ({ item }) => {
+  if (item.status !== "completed" || !isGrillToolName(item.name)) return;
+  const detail = (item.detail ?? {}) as { input?: unknown; output?: unknown };
+  const receipt = findGrillReceipt(detail.output ?? item.output) ?? findGrillReceipt(item);
+  if (!receipt) return;
+
+  const card = buildGrillCardFromTool(detail.input ?? item.input, receipt);
+  if (!card) return;
 
   return {
     items: [
@@ -21,7 +28,7 @@ export const transformGrillAssistantMessage: AssistantTransform = ({ item, phase
         type: "plugin",
         kind: GRILL_CARD_KIND,
         version: GRILL_CARD_VERSION,
-        data: parsed,
+        data: JSON.parse(JSON.stringify(card)),
       },
     ],
   };
