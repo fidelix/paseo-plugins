@@ -353,7 +353,6 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
 
   const agentMeta = useAgent(agentId, (agent) => agent.metadata);
   const agentStatus = useAgent(agentId, (agent) => agent.status);
-  const agentLastActivityAt = useAgent(agentId, (agent) => agent.lastActivityAt);
   const [composer] = useComposers({ agentId });
 
   const grillState = useAgentGrillState(host.id, agentId);
@@ -381,19 +380,12 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
   const activeMeta = readActiveGrill(agentMeta);
   const submittedMeta = readSubmittedRound(agentMeta, card.roundId);
   const isNewestSeen = !grillState.newestRoundId || grillState.newestRoundId === card.roundId;
-  const lastActivityMs = agentLastActivityAt ? Date.parse(agentLastActivityAt) : NaN;
-  const looksCurrentWithoutMeta =
-    !activeMeta &&
-    isNewestSeen &&
-    (card.streaming ||
-      Number.isNaN(lastActivityMs) ||
-      Math.abs(lastActivityMs - timestampMs) < 15 * 60_000);
 
   const isSubmitted = Boolean(localSubmitted || submittedMeta?.status === "submitted");
   const isSuperseded = !isSubmitted && submittedMeta?.status === "superseded";
   const isExplicitActive = activeMeta?.roundId === card.roundId;
-  const isNaturallyActive =
-    !isSubmitted && !isSuperseded && (card.streaming || isExplicitActive || looksCurrentWithoutMeta);
+  const isLatestUnsettled = !activeMeta && !isSubmitted && !isSuperseded && isNewestSeen;
+  const isNaturallyActive = !isSubmitted && !isSuperseded && (isExplicitActive || isLatestUnsettled);
   const active = isNaturallyActive || reopened;
 
   const totalCount = card.questions.length;
@@ -439,14 +431,35 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
 
     if (agentStatus === "running" && answeredCount > 0 && payload) {
       lastSyncedRef.current = null;
+      const at = new Date().toISOString();
       markRoundSubmittedInStore(host.id, agentId, card.roundId, {
-        at: new Date().toISOString(),
+        at,
         answeredCount,
         totalCount,
         preview: shortPreview,
         payload,
       });
       setReopened(false);
+      const rawSubmitted = agentMeta?.[GRILL_SUBMITTED_METADATA_KEY];
+      const nextSubmitted = {
+        ...(rawSubmitted && typeof rawSubmitted === "object" && !Array.isArray(rawSubmitted)
+          ? (rawSubmitted as Record<string, unknown>)
+          : {}),
+        [card.roundId]: {
+          status: "submitted",
+          at,
+          answeredCount,
+          totalCount,
+          preview: shortPreview,
+        },
+      };
+      void paseo.agents
+        .ref(agentId)
+        .setMetadata({
+          [GRILL_ACTIVE_METADATA_KEY]: null,
+          [GRILL_SUBMITTED_METADATA_KEY]: nextSubmitted as Record<string, never>,
+        })
+        .catch(() => undefined);
     } else if (agentStatus !== "running" && answeredCount > 0 && autoAttachEnabled && !detached && !sending) {
       // User explicitly clicked × on the attachment chip in the composer while idle.
       lastSyncedRef.current = null;
@@ -465,6 +478,8 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
     host.id,
     agentId,
     card.roundId,
+    agentMeta,
+    paseo,
   ]);
 
   // Synchronize current answers to the composer attachment cleanly (remove + add so updates never get dropped).

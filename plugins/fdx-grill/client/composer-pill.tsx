@@ -18,6 +18,7 @@ import {
   isQuestionAnswered,
 } from "../shared/answers";
 import {
+  GRILL_ACTIVE_METADATA_KEY,
   GRILL_ATTACHMENT_SOURCE_ID,
   grillSettings,
   type GrillOutputFormat,
@@ -109,12 +110,22 @@ function GrillPillPopover({ theme, host, agentId, close }: PluginComposerPillPop
         });
         if (extra) composer.setPrompt("");
       }
-      await paseo.agents.ref(agentId).send(full);
+      const at = new Date().toISOString();
+      const preview = formatShortPreview(summary.questions, summary.answers, 3);
+      const agentRef = paseo.agents.ref(agentId);
+      await Promise.all([
+        agentRef
+          .setMetadata({
+            [GRILL_ACTIVE_METADATA_KEY]: null,
+          })
+          .catch(() => undefined),
+        agentRef.send(full),
+      ]);
       markRoundSubmittedInStore(host.id, agentId, summary.roundId, {
-        at: new Date().toISOString(),
+        at,
         answeredCount: summary.answeredCount,
         totalCount: summary.questions.length,
-        preview: formatShortPreview(summary.questions, summary.answers, 3),
+        preview,
         payload,
       });
       close();
