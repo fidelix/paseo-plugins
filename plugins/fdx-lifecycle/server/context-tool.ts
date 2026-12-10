@@ -21,7 +21,13 @@ import {
 export const CONTEXT_TOOL = "set_workspace_context";
 
 /** The description, with the project's known domains so agents reuse them. */
-export function contextDescription(known: string): string {
+export function contextDescription(known: string, trackStage = true): string {
+  if (!trackStage) {
+    return `Tags your workspace with a domain for the user's sidebar. Call it once you know what the task is about.
+- domain: the product or system area, as a kebab-case id. Reuse a known one when it fits. Known: ${known}.
+- workspaceId: a workspace below yours, to classify a sub-task.
+Values the user or a workflow set stay; the result says so. Call with no fields to read the current values.`;
+  }
   return `Tags your workspace with a domain and stage for the user's sidebar. Call it once you know what the task is about, and again when the stage changes.
 - domain: the product or system area, as a kebab-case id. Reuse a known one when it fits. Known: ${known}.
 - stage: ideation, implementation, review (PR open), ci (waiting on CI or QA). wrap_up sets post.
@@ -31,7 +37,13 @@ Values the user or a workflow set stay; the result says so. Call with no fields 
 }
 
 /** Claude Code shows deferred tools by name only, so its agents need a pointer to the description. */
-export const CONTEXT_POINTER = `Once you know what the task is about, call ${CONTEXT_TOOL} to tag your workspace's domain and stage.`;
+export function contextPointer(trackStage = true): string {
+  return trackStage
+    ? `Once you know what the task is about, call ${CONTEXT_TOOL} to tag your workspace's domain and stage.`
+    : `Once you know what the task is about, call ${CONTEXT_TOOL} to tag your workspace's domain.`;
+}
+
+export const CONTEXT_POINTER = contextPointer(true);
 
 export const contextInputSchema = z.object({
   workspaceId: z.string().min(1).optional(),
@@ -58,7 +70,9 @@ export function planContextUpdate(
   target: WorkspaceEntry,
   context: Pick<ProjectContext, "declaredDomains" | "stages">,
   at = new Date().toISOString(),
+  options: { trackStage?: boolean } = {},
 ): ContextPlan {
+  const trackStage = options.trackStage ?? true;
   const current = readFdxMetadata(target.metadata);
   const patch: FdxMetadataPatch = {};
   const lines: string[] = [];
@@ -86,6 +100,10 @@ export function planContextUpdate(
   }
 
   if (input.stage !== undefined || input.stageDetail !== undefined) {
+    if (!trackStage) {
+      lines.push("Stage tracking is disabled in FDX Lifecycle settings.");
+      return { patch, lines };
+    }
     const stage = input.stage?.trim().toLowerCase() ?? current.stage;
     if (!stage) {
       return { patch, lines, error: "stageDetail needs a stage. Pass stage too." };
@@ -105,9 +123,15 @@ export function planContextUpdate(
   return { patch, lines };
 }
 
-function describe(target: WorkspaceEntry, context: ProjectContext): string[] {
+function describe(target: WorkspaceEntry, context: ProjectContext, trackStage = true): string[] {
   const fdx = readFdxMetadata(target.metadata);
   const name = target.title || target.name;
+  if (!trackStage) {
+    return [
+      `Workspace ${target.id} (${name}): domain ${fdx.domain ?? "unassigned"}${fdx.domainSource ? ` [${fdx.domainSource}]` : ""}.`,
+      `Known domains: ${domainList(context)}.`,
+    ];
+  }
   return [
     `Workspace ${target.id} (${name}): domain ${fdx.domain ?? "unassigned"}${fdx.domainSource ? ` [${fdx.domainSource}]` : ""}, stage ${fdx.stage ?? "unset"}${fdx.stageDetail ? ` (${fdx.stageDetail})` : ""}${fdx.stageSource ? ` [${fdx.stageSource}]` : ""}.`,
     `Known domains: ${domainList(context)}.`,
@@ -115,11 +139,14 @@ function describe(target: WorkspaceEntry, context: ProjectContext): string[] {
   ];
 }
 
-export const contextToolFor = (context: Pick<ProjectContext, "declaredDomains" | "usedDomains">) =>
+export const contextToolFor = (
+  context: Pick<ProjectContext, "declaredDomains" | "usedDomains">,
+  options: { trackStage?: boolean; isStageTrackingEnabled?: () => boolean | Promise<boolean> } = {},
+) =>
   defineAgentTool({
   name: CONTEXT_TOOL,
   title: "Set workspace context",
-  description: contextDescription(domainList(context)),
+  description: contextDescription(domainList(context), options.trackStage ?? true),
   input: contextInputSchema,
   async execute(input, { agent, paseo }) {
     if (!agent.workspaceId) return { isError: true, text: "This agent is not in a workspace." };
@@ -135,12 +162,15 @@ export const contextToolFor = (context: Pick<ProjectContext, "declaredDomains" |
       return { isError: true, text: `Workspace ${targetId} is not below yours (${own.id}); you can only classify your own workspace and the ones under it.` };
     }
 
-    const plan = planContextUpdate(input, target, context);
-    if (plan.error) return { isError: true, text: [plan.error, ...describe(target, context)].join("\n") };
+    const trackStage = options.isStageTrackingEnabled
+      ? await options.isStageTrackingEnabled()
+      : (options.trackStage ?? true);
+    const plan = planContextUpdate(input, target, context, new Date().toISOString(), { trackStage });
+    if (plan.error) return { isError: true, text: [plan.error, ...describe(target, context, trackStage)].join("\n") };
     if (Object.keys(plan.patch).length > 0) {
       await paseo.workspaces.ref(target.id).setMetadata(plan.patch);
       target.metadata = { ...target.metadata, ...plan.patch };
     }
-    return { text: [...plan.lines, ...describe(target, context)].join("\n") };
+    return { text: [...plan.lines, ...describe(target, context, trackStage)].join("\n") };
   },
   });

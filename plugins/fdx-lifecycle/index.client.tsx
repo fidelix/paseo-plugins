@@ -1,4 +1,5 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { LifecycleSettingsScreen } from "./client/settings-screen";
 import { transformWrapUpCall } from "./client/transform";
 import { WrapUpCardView } from "./client/wrap-up-card";
 import { WRAP_UP_KIND, WRAP_UP_VERSION, wrapUpCardSchema } from "./shared/wrap-up";
@@ -15,7 +16,14 @@ export default function contribute(client: PluginClientContext) {
     schema: wrapUpCardSchema,
     Component: WrapUpCardView,
   });
+  const offSettings = client.addSettingsScreen({
+    id: "preferences",
+    title: "FDX Lifecycle",
+    icon: "CheckCheck",
+    Component: LifecycleSettingsScreen,
+  });
   return () => {
+    offSettings();
     offTransform();
     offRenderer();
   };
