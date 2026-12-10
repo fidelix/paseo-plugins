@@ -368,7 +368,7 @@
     "sectionRows": "Rows per section",
     "sectionAge": "Hide older than (days)",
     "focus": "One project",
-    "showStage": "Stage track on line 2"
+    "showStage": "Lifecycle progress bar"
   },
   "bulkArchive": {
     "title": "Archive workspaces in {{name}}",

@@ -269,7 +269,8 @@
     "compact": "Compacta",
     "roomy": "Espaçosa",
     "sectionRows": "Linhas por seção",
-    "sectionAge": "Ocultar mais antigos que (dias)"
+    "sectionAge": "Ocultar mais antigos que (dias)",
+    "showStage": "Barra de progresso do lifecycle"
   },
   "bulkArchive": {
     "title": "Arquivar workspaces em {{name}}",
