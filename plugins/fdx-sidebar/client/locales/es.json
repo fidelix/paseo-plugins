@@ -253,7 +253,8 @@
     "compact": "Compacta",
     "roomy": "Amplia",
     "sectionRows": "Filas por sección",
-    "sectionAge": "Ocultar más antiguos que (días)"
+    "sectionAge": "Ocultar más antiguos que (días)",
+    "showStage": "Barra de progreso del ciclo de vida"
   },
   "bulkArchive": {
     "title": "Archivar espacios de trabajo en {{name}}",

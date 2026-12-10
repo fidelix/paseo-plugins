@@ -949,6 +949,13 @@ export function ViewOptionsModal({
               theme={theme}
             />
             <SwitchRow
+              label={t("options.showStage")}
+              value={settings.showStage}
+              onChange={(value) => void setOption("showStage", value)}
+              disabled={disabled}
+              theme={theme}
+            />
+            <SwitchRow
               label={t("options.collapseByDefault")}
               value={collapseByDefault}
               onChange={onCollapseByDefaultChange}
@@ -992,13 +999,6 @@ export function ViewOptionsModal({
               value={settings.fullNestedRows}
               onChange={(value) => void setOption("fullNestedRows", value)}
               disabled={disabled || !isProjectTree(settings.grouping)}
-              theme={theme}
-            />
-            <SwitchRow
-              label={t("options.showStage")}
-              value={settings.showStage}
-              onChange={(value) => void setOption("showStage", value)}
-              disabled={disabled}
               theme={theme}
             />
             <SwitchRow

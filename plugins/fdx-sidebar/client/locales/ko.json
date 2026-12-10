@@ -253,7 +253,8 @@
     "compact": "좁게",
     "roomy": "넓게",
     "sectionRows": "섹션당 행 수",
-    "sectionAge": "다음보다 오래된 항목 숨기기(일)"
+    "sectionAge": "다음보다 오래된 항목 숨기기(일)",
+    "showStage": "라이프사이클 진행률 표시줄"
   },
   "bulkArchive": {
     "title": "{{name}}의 워크스페이스 보관",
