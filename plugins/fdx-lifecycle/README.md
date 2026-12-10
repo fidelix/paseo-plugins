@@ -8,14 +8,17 @@ Lets agents report where their work stands, for the FDX Sidebar and for you:
 ## Domain and stage
 
 Agents in a workspace get `set_workspace_context`. They call it once they know what the task is
-about, and again when the stage changes:
+about:
 
 - `domain`: the product or system area, as a kebab-case id (`billing`, `e2e-ci`). Agents are
   told the domains already in use in the project so they reuse them.
-- `stage`: `ideation`, `implementation`, `review`, `ci` or `post`. `wrap_up` sets `post`.
-- `stageDetail`: up to 24 characters shown beside the stage, like `CI 3/4`.
 - `workspaceId`: lets an agent classify a workspace below its own, for example to put a
   sub-task in another domain.
+
+Stage tracking (`stage` and `stageDetail`, plus `wrap_up` moving the workspace to `post`) is
+optional and **off by default**. Enable **Track lifecycle stage** in **Settings > Plugins > FDX
+Lifecycle** if you want agents to update the 5-stage progress bar (`ideation`, `implementation`,
+`review`, `ci`, `post`).
 
 A new child workspace starts in its parent's domain, with source `derived`, so the parent agent,
 the child's agent, a workflow or you can move it.

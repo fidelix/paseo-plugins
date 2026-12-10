@@ -61,7 +61,8 @@ function readBaseline(metadata: Readonly<Record<string, unknown>>): GitBaseline 
   return { root: value.root, head: typeof value.head === "string" ? value.head : null, dirty: value.dirty.map(String) };
 }
 
-export const wrapUpTool = defineAgentTool({
+export function wrapUpToolFor(isStageTrackingEnabled: () => boolean | Promise<boolean> = () => true) {
+  return defineAgentTool({
   name: WRAP_UP_TOOL,
   title: "Wrap up",
   description: WRAP_UP_DESCRIPTION,
@@ -98,7 +99,7 @@ export const wrapUpTool = defineAgentTool({
     } catch {
       // The card still renders; it just cannot tell an older wrap-up from the latest.
     }
-    if (agent.workspaceId) {
+    if (agent.workspaceId && (await isStageTrackingEnabled())) {
       try {
         const workspace = await findWorkspace(paseo, agent.workspaceId);
         const patch = wrapUpWorkspacePatch(workspace?.metadata, at);
@@ -113,4 +114,7 @@ export const wrapUpTool = defineAgentTool({
       ),
     };
   },
-});
+  });
+}
+
+export const wrapUpTool = wrapUpToolFor();

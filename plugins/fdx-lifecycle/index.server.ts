@@ -1,9 +1,10 @@
 import type { PluginHookContext, PluginServerContext } from "@getpaseo/plugin/server";
+import { DEFAULT_LIFECYCLE_SETTINGS, lifecycleSettings } from "./shared/settings.js";
 import { WRAP_UP_METADATA_KEY, readWrapUpState, type WrapUpState } from "./shared/wrap-up.js";
-import { CONTEXT_POINTER, contextToolFor } from "./server/context-tool.js";
+import { contextPointer, contextToolFor } from "./server/context-tool.js";
 import { effectiveParent, findWorkspace, inheritedDomainPatch, loadProjectContext, type ProjectContext } from "./server/context.js";
 import { captureBaseline } from "./server/git.js";
-import { GIT_BASELINE_KEY, WRAP_UP_POINTER, wrapUpTool } from "./server/wrap-up-tool.js";
+import { GIT_BASELINE_KEY, WRAP_UP_POINTER, wrapUpToolFor } from "./server/wrap-up-tool.js";
 
 type PaseoApi = PluginHookContext["paseo"];
 
@@ -34,13 +35,29 @@ async function domainsFor(paseo: PaseoApi, workspaceId: string) {
 }
 
 export default function contribute(server: PluginServerContext) {
+  const settings = server.registerSettings(lifecycleSettings);
+  const readTrackStage = async (): Promise<boolean> => {
+    try {
+      const state = await settings.read();
+      return state.status === "ready" ? state.values.trackStage : DEFAULT_LIFECYCLE_SETTINGS.trackStage;
+    } catch {
+      return DEFAULT_LIFECYCLE_SETTINGS.trackStage;
+    }
+  };
+
   const offOpen = server.addHook("agent.open.before", async ({ request }, { paseo }) => {
     if (request.background || request.purpose === "history") return;
-    const tools = [...request.tools, wrapUpTool];
+    const trackStage = await readTrackStage();
+    const tools = [...request.tools, wrapUpToolFor(readTrackStage)];
     const pointers = [WRAP_UP_POINTER];
     if (request.workspaceId) {
-      tools.push(contextToolFor(await domainsFor(paseo, request.workspaceId)));
-      pointers.push(CONTEXT_POINTER);
+      tools.push(
+        contextToolFor(await domainsFor(paseo, request.workspaceId), {
+          trackStage,
+          isStageTrackingEnabled: readTrackStage,
+        }),
+      );
+      pointers.push(contextPointer(trackStage));
     }
     if (!defersTools(request.provider)) return { ...request, tools };
     return { ...request, tools, appendSystemPrompt: [...(request.appendSystemPrompt ?? []), pointers.join("\n")] };

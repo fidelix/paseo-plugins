@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { planContextUpdate } from "./server/context-tool";
+import { contextDescription, contextPointer, planContextUpdate } from "./server/context-tool";
 import { domainList, effectiveParent, inheritedDomainPatch, isWithin, summarizeDomains, type WorkspaceEntry } from "./server/context";
 import { wrapUpWorkspacePatch } from "./server/wrap-up-tool";
 import { DEFAULT_FDX_STAGES } from "./shared/fdx-contract";
+import { DEFAULT_LIFECYCLE_SETTINGS, lifecycleSettings } from "./shared/settings";
 
 const AT = "2026-12-02T15:00:00.000Z";
 const stages = DEFAULT_FDX_STAGES.map(({ id, label }) => ({ id, label }));
@@ -135,4 +136,28 @@ test("a child workspace inherits its parent's domain as derived, so anyone can m
   assert.equal(inheritedDomainPatch(ws("c"), null, AT), null);
   const derived = planContextUpdate({ domain: "e2e-ci" }, ws("c", { "fdx.domain": "billing", "fdx.domainSource": "derived" }), open, AT);
   assert.equal(derived.patch["fdx.domain"], "e2e-ci");
+});
+
+test("stage tracking defaults to off and leaves domain tagging intact when disabled", () => {
+  assert.equal(DEFAULT_LIFECYCLE_SETTINGS.trackStage, false);
+  assert.equal(lifecycleSettings.schema.parse({}).trackStage, false);
+  assert.doesNotMatch(contextPointer(false), /stage/i);
+  assert.match(contextPointer(true), /domain and stage/);
+  assert.doesNotMatch(contextDescription("billing", false), /stageDetail|ideation/);
+  assert.match(contextDescription("billing", true), /ideation/);
+
+  const plan = planContextUpdate(
+    { domain: "billing", stage: "review", stageDetail: "PR #1" },
+    ws("a"),
+    open,
+    AT,
+    { trackStage: false },
+  );
+  assert.equal(plan.error, undefined);
+  assert.deepEqual(plan.patch, {
+    "fdx.domain": "billing",
+    "fdx.domainSource": "agent",
+    "fdx.domainSetAt": AT,
+  });
+  assert.match(plan.lines.join("\n"), /Stage tracking is disabled/);
 });
