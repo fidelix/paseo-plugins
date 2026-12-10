@@ -253,7 +253,8 @@
     "compact": "コンパクト",
     "roomy": "ゆったり",
     "sectionRows": "セクションごとの行数",
-    "sectionAge": "これより古いものを隠す（日）"
+    "sectionAge": "これより古いものを隠す（日）",
+    "showStage": "ライフサイクル進行状況バー"
   },
   "bulkArchive": {
     "title": "{{name}} のワークスペースをアーカイブ",

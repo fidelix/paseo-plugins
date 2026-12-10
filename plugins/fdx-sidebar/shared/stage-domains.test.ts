@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { domainIdFor, humanizeDomainId, projectDomains, resolveDomainId } from "./domains";
+import { domainIdFor, humanizeDomainId, projectDomains, resolveDomainId, visibleDomainSections } from "./domains";
 import { EMPTY_FDX_METADATA } from "./metadata-keys";
 import { deriveStageId, resolveStage } from "./stage";
 
@@ -49,4 +49,22 @@ test("domain of a workspace: metadata, then branch prefix, else unassigned", () 
   assert.equal(resolveDomainId(null, "ASF-2979-home", domains), "boxes");
   assert.equal(resolveDomainId(null, "main", domains), null);
   assert.equal(resolveDomainId(null, null, domains), null);
+});
+
+test("empty domain sections are hidden automatically while stale-only domains stay visible", () => {
+  const sections = [
+    { key: "unassigned", domain: null, roots: [], visible: [], hidden: 0 },
+    { key: "empty-saved", domain: { id: "empty", label: "Empty" }, roots: [], visible: [], hidden: 0 },
+    { key: "active", domain: { id: "active", label: "Active" }, roots: ["w1"], visible: ["w1"], hidden: 0 },
+    { key: "stale-only", domain: { id: "stale", label: "Stale" }, roots: ["w2"], visible: [], hidden: 1 },
+  ];
+  assert.deepEqual(
+    visibleDomainSections(sections).map((section) => section.key),
+    ["active", "stale-only"],
+  );
+  const withUnassigned = [{ ...sections[0], roots: ["w0"], visible: ["w0"] }, ...sections.slice(1)];
+  assert.deepEqual(
+    visibleDomainSections(withUnassigned).map((section) => section.key),
+    ["unassigned", "active", "stale-only"],
+  );
 });

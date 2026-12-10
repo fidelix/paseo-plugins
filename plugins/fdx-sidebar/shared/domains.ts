@@ -74,3 +74,13 @@ export function resolveDomainId(
   }
   return null;
 }
+
+/**
+ * Keeps only domain (and Unassigned) sections that currently contain at least one workspace root,
+ * automatically hiding empty domains from the sidebar while preserving stale-only domains.
+ */
+export function visibleDomainSections<Section extends { readonly roots: readonly unknown[] }>(
+  sections: readonly Section[],
+): Section[] {
+  return sections.filter((section) => section.roots.length > 0);
+}

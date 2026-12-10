@@ -94,7 +94,7 @@ import { SearchBox } from "./search-box";
 import { ProjectSwitcher, type SwitcherProject } from "./project-switcher";
 import { useDomainSettings, useFocus } from "./domains";
 import { DomainDropdown, type DomainUi } from "./domain-menu";
-import { type Domain, projectDomains, resolveDomainId } from "../shared/domains";
+import { type Domain, projectDomains, resolveDomainId, visibleDomainSections } from "../shared/domains";
 import { buildDomainMetadataPatch, readFdxMetadata } from "../shared/metadata-keys";
 import { ensureFdxSidebarApi } from "./extension-api";
 import { moreUrgent } from "../shared/forest";
@@ -1164,7 +1164,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
       (buckets.get(id) ?? buckets.get(null))?.push(root);
     }
     const alwaysVisible = capOptions.alwaysVisible;
-    const sections = [null, ...shownDomains.map((domain) => domain.id)].map((domainId) => {
+    const allSections = [null, ...shownDomains.map((domain) => domain.id)].map((domainId) => {
       const key = domainSectionKey(focusKey ?? "", domainId);
       const roots = buckets.get(domainId) ?? [];
       const revealed = filtered || reveal.has(key);
@@ -1186,6 +1186,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         ),
       };
     });
+    const sections = visibleDomainSections(allSections);
     const shownRoots = sections.flatMap((section) =>
       section.domain && isCollapsed("sections", section.key) ? [] : section.visible,
     );
@@ -1920,15 +1921,14 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
       </DragBlock>
     );
   };
-  /** Project mode: the focused project's rows, Unassigned first, then a section per domain. */
+  /** Project mode: the focused project's rows, Unassigned first, then a section per non-empty domain. */
   const renderFocus = () => {
     if (!focusKey) return null;
     const projectRef = projectRefs.get(focusKey) ?? null;
     const project = projects.find((entry) => String(entry.key) === focusKey);
-    const empty = focusLayout.sections.every((section) => section.roots.length === 0);
+    const empty = focusLayout.sections.length === 0;
     const sections = focusLayout.sections.map((section) => {
       const collapsed = section.domain !== null && isCollapsed("sections", section.key);
-      if (section.domain === null && section.roots.length === 0) return null;
       return (
         <Fragment key={section.key}>
           {section.domain ? (

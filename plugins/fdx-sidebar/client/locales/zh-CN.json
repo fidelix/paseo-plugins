@@ -253,7 +253,8 @@
     "compact": "紧凑",
     "roomy": "宽松",
     "sectionRows": "每节行数",
-    "sectionAge": "隐藏早于（天）"
+    "sectionAge": "隐藏早于（天）",
+    "showStage": "生命周期进度条"
   },
   "bulkArchive": {
     "title": "归档 {{name}} 中的工作区",
