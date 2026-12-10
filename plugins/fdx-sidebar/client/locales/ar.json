@@ -269,7 +269,8 @@
     "compact": "مضغوط",
     "roomy": "واسع",
     "sectionRows": "الصفوف لكل قسم",
-    "sectionAge": "إخفاء الأقدم من (أيام)"
+    "sectionAge": "إخفاء الأقدم من (أيام)",
+    "showStage": "شريط تقدم دورة الحياة"
   },
   "bulkArchive": {
     "title": "أرشفة مساحات العمل في {{name}}",
