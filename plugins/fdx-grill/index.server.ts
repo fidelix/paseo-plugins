@@ -1,7 +1,7 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { searchGrillAnswersRpc } from "./shared/contract";
 import { GRILL_SYSTEM_PROMPT, grillRoundTool } from "./server/grill-tool";
-import { handleTurnBefore } from "./server/hooks";
+import { handleTurnAfter, handleTurnBefore } from "./server/hooks";
 
 export default function contribute(server: PluginServerContext) {
   server.handle(searchGrillAnswersRpc, async () => ({ items: [] }));
@@ -16,8 +16,10 @@ export default function contribute(server: PluginServerContext) {
   });
 
   const offTurnBefore = server.addHook("agent.turn.before", handleTurnBefore);
+  const offTurnAfter = server.addHook("agent.turn.after", handleTurnAfter);
 
   return () => {
+    offTurnAfter();
     offTurnBefore();
     offOpen();
   };

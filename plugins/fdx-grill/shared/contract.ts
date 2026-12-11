@@ -4,6 +4,12 @@ import { z } from "zod";
 export const GRILL_TOOL = "grill_round";
 export const GRILL_CARD_KIND = "grill-round";
 export const GRILL_CARD_VERSION = 1;
+/** Safe ceiling below Paseo's 64 KB `PLUGIN_TIMELINE_DATA_MAX_BYTES` limit. */
+export const GRILL_TIMELINE_DATA_MAX_BYTES = 60 * 1024;
+
+export function grillTimelineItemId(roundId: string): string {
+  return `${GRILL_CARD_KIND}:${roundId}`;
+}
 
 export const GRILL_ATTACHMENT_SOURCE_ID = "grill-answers";
 export const GRILL_ATTACHMENT_URL = "https://paseo.sh/plugins/fdx-grill";
@@ -51,8 +57,8 @@ export const grillCardSchema = z.object({
   questions: z.array(grillQuestionSchema).min(1),
   /** Closing note shown below the card, rendered with Paseo Markdown. */
   outro: z.string(),
-  /** Canonical Markdown rendering of this round for the Raw toggle fallback. */
-  rawMarkdown: z.string(),
+  /** Canonical Markdown rendering of this round for the Raw toggle fallback (synthesized lazily if empty). */
+  rawMarkdown: z.string().optional().default(""),
   /** Always false for completed tool calls; kept for backwards schema compatibility. */
   streaming: z.boolean().default(false),
 });
@@ -135,15 +141,21 @@ export const grillRoundInputSchema = z.object({
 export type GrillRoundInput = z.output<typeof grillRoundInputSchema>;
 
 /** Lenient read schema so previously recorded tool calls still render even if limits change. */
+const nullableString = z
+  .string()
+  .nullable()
+  .optional()
+  .transform((value) => value ?? "");
+
 const lenientToolInputSchema = z.object({
   roundLabel: z.string().nullable().optional(),
-  intro: z.string().optional().default(""),
+  intro: nullableString,
   questions: z
     .array(
       z.object({
         id: z.string().min(1),
-        title: z.string().default(""),
-        body: z.string().optional().default(""),
+        title: nullableString,
+        body: nullableString,
         options: z
           .array(
             z.object({
@@ -151,20 +163,27 @@ const lenientToolInputSchema = z.object({
               label: z.string().min(1),
             }),
           )
+          .nullable()
           .optional()
-          .default([]),
+          .transform((value) => value ?? []),
         recommendedOption: z.string().nullable().optional(),
-        recommendation: z.string().optional().default(""),
-        callout: z.string().optional(),
+        recommendation: nullableString,
+        callout: z
+          .string()
+          .nullable()
+          .optional()
+          .transform((value) => value ?? undefined),
       }),
     )
     .min(1),
-  outro: z.string().optional().default(""),
+  outro: nullableString,
 });
 
 export const grillReceiptSchema = z.object({
   roundId: z.string().min(1),
   at: z.string().min(1),
+  /** `"timeline"` means the server appends the card on `agent.turn.after` (skip tool_call transform). */
+  delivery: z.enum(["timeline"]).optional(),
 });
 export type GrillReceipt = z.output<typeof grillReceiptSchema>;
 
@@ -342,6 +361,79 @@ export function buildGrillCardFromTool(input: unknown, receipt: GrillReceipt): G
     rawMarkdown: synthesizeGrillMarkdown(base),
     streaming: false,
   };
+}
+
+function utf8ByteLength(value: string): number {
+  let bytes = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
+      bytes += 4;
+      i += 1;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
+function truncateText(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  if (maxChars <= 1) return "…";
+  return `${text.slice(0, maxChars - 1).trimEnd()}…`;
+}
+
+/**
+ * Prepares a `GrillCardData` payload for `timeline.append`, omitting redundant `rawMarkdown`
+ * (the client synthesizes it lazily when Raw is toggled) and ensuring the serialized JSON
+ * stays within Paseo's 64 KB `PLUGIN_TIMELINE_DATA_MAX_BYTES` limit.
+ */
+export function prepareGrillCardForTimeline(
+  card: GrillCardData,
+  maxBytes = GRILL_TIMELINE_DATA_MAX_BYTES,
+): Omit<GrillCardData, "rawMarkdown"> & { rawMarkdown: string } {
+  const wire: Omit<GrillCardData, "rawMarkdown"> & { rawMarkdown: string } = {
+    roundId: card.roundId,
+    roundLabel: card.roundLabel,
+    intro: card.intro,
+    questions: card.questions.map((q) => ({
+      id: q.id,
+      title: q.title,
+      body: q.body,
+      options: q.options.map((o) => ({ key: o.key, label: o.label })),
+      recommendedOption: q.recommendedOption,
+      recommendation: q.recommendation,
+      ...(q.callout ? { callout: q.callout } : {}),
+    })),
+    outro: card.outro,
+    rawMarkdown: "",
+    streaming: false,
+  };
+
+  if (utf8ByteLength(JSON.stringify(wire)) <= maxBytes) return wire;
+
+  // Progressively trim long prose fields so even an extreme 30-question round fits cleanly.
+  const passes = [
+    { intro: 2500, outro: 800, body: 1200, rec: 800, opt: 400, callout: 400 },
+    { intro: 1200, outro: 400, body: 500, rec: 400, opt: 220, callout: 200 },
+    { intro: 500, outro: 200, body: 240, rec: 200, opt: 140, callout: 120 },
+    { intro: 200, outro: 100, body: 120, rec: 100, opt: 80, callout: 60 },
+  ];
+
+  for (const limits of passes) {
+    wire.intro = truncateText(wire.intro, limits.intro);
+    wire.outro = truncateText(wire.outro, limits.outro);
+    wire.questions = wire.questions.map((q) => ({
+      ...q,
+      body: truncateText(q.body, limits.body),
+      recommendation: truncateText(q.recommendation, limits.rec),
+      options: q.options.map((o) => ({ key: o.key, label: truncateText(o.label, limits.opt) })),
+      ...(q.callout ? { callout: truncateText(q.callout, limits.callout) } : {}),
+    }));
+    if (utf8ByteLength(JSON.stringify(wire)) <= maxBytes) return wire;
+  }
+
+  return wire;
 }
 
 export const grillSettings = defineSettings({
