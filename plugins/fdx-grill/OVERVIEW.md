@@ -3,7 +3,7 @@ FDX Grill gives Paseo agents a dedicated `grill_round` tool so grill rounds alwa
 ## How it works
 
 - Registers the `grill_round` agent tool on interactive Paseo agents along with a focused system instruction telling agents to call `grill_round` **only** when actively grilling (running a grilling session, a `grilling` skill round, `/grill`, or a structured round of numbered Q1/Q2/... design-tree decisions with recommendations) — never during normal chat or status updates.
-- Replaces each completed `grill_round` tool call in the timeline with a rich interactive card — no fragile Markdown regex guessing or formatting drift.
+- Appends each completed `grill_round` call as a first-class plugin timeline card when the turn finishes (`agent.turn.after`) so it stays visible below the agent's reply even when Paseo's `Collapse turns` display mode folds tool calls.
 - Includes an explicit `/grill [topic]` slash command and a **FDX Grill: Start grill round** Command Center item (`Cmd+K` / `Ctrl+K`) to start a grill round immediately in any agent chat.
 - Checking a question's checkbox (or picking an option) gives it a calm completed appearance and optionally compacts it to a single green summary row so remaining questions stand out.
 - Every open question includes an inline observation input so you can type caveats or custom answers without opening a modal.
@@ -22,6 +22,6 @@ FDX Grill gives Paseo agents a dedicated `grill_round` tool so grill rounds alwa
 ## Data access
 
 - Injects the `grill_round` tool and a short grilling-only system prompt rule into interactive agents via `agent.open.before`.
-- Uses `agent.turn.before` on the daemon to retire unanswered grill cards as `superseded` when the conversation moves on, storing round status in `agent.metadata` (`fdxGrill.active`, `fdxGrill.submitted`).
+- Uses `agent.turn.after` on the daemon to append the interactive card to the agent's timeline, and `agent.turn.before` to retire unanswered grill cards as `superseded` when the conversation moves on, storing round status in `agent.metadata` (`fdxGrill.active`, `fdxGrill.submitted`).
 - Stores preferences (`outputFormat`, `autoCollapseAnswered`, `autoAttachToPrompt`) per device via Paseo plugin settings.
 - Contacts no external service outside Paseo and performs no background LLM calls.

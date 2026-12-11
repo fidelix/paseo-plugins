@@ -10,14 +10,17 @@ import {
 type ToolCallTransform = PluginTimelineTransformerContribution<"tool_call">["transform"];
 
 /**
- * Swaps a completed `grill_round` tool call for the interactive grill card.
- * Running or failed calls keep Paseo's native tool row so validation retries stay readable.
+ * Backwards-compatible fallback for historical `grill_round` tool calls recorded before
+ * server-side `agent.turn.after` timeline delivery (`delivery: "timeline"`).
+ * New calls carry `delivery: "timeline"` and are appended as first-class plugin timeline items
+ * after the turn finishes so Paseo's `collapseTurns` mode never hides them inside tool folds
+ * and expanded/full views never render duplicate cards.
  */
 export const transformGrillToolCall: ToolCallTransform = ({ item }) => {
   if (item.status !== "completed" || !isGrillToolName(item.name)) return;
   const detail = (item.detail ?? {}) as { input?: unknown; output?: unknown };
   const receipt = findGrillReceipt(detail.output ?? item.output) ?? findGrillReceipt(item);
-  if (!receipt) return;
+  if (!receipt || receipt.delivery === "timeline") return;
 
   const card = buildGrillCardFromTool(detail.input ?? item.input, receipt);
   if (!card) return;

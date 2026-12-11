@@ -24,6 +24,7 @@ import {
   grillSettings,
   readActiveGrill,
   readSubmittedRound,
+  synthesizeGrillMarkdown,
   type GrillCardData,
   type GrillOutputFormat,
 } from "../shared/contract";
@@ -401,6 +402,10 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
   const shortPreview = useMemo(
     () => formatShortPreview(card.questions, answers, 3),
     [card.questions, answers],
+  );
+  const rawMarkdown = useMemo(
+    () => card.rawMarkdown || synthesizeGrillMarkdown(card),
+    [card],
   );
 
   // Live composer attachment sync: whatever you fill in automatically rides with your next prompt.
@@ -826,7 +831,7 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
 
         <View style={styles.body}>
           {showRaw ? (
-            <Markdown>{card.rawMarkdown}</Markdown>
+            <Markdown>{rawMarkdown}</Markdown>
           ) : (
             card.questions.map((question) => (
               <QuestionCard
