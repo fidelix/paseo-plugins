@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type FdxDomainConfig, fdxDomainConfigSchema } from "./metadata-keys";
+import { type FdxDomainConfig, type FdxSource, fdxDomainConfigSchema } from "./metadata-keys";
 import { defineSyncedSettings, syncStamp } from "./synced-settings";
 
 /**
@@ -58,15 +58,18 @@ export function projectDomains(saved: readonly Domain[], usedIds: Iterable<strin
 }
 
 /**
- * The domain a workspace sits in: its `fdx.domain`, else the first saved domain whose branch prefix matches
- * the branch, else none (Unassigned, at the top of the project).
+ * The domain a workspace sits in: its `fdx.domain`, else none if the user explicitly cleared it
+ * (`domainSource === "user"`), else the first saved domain whose branch prefix matches the branch,
+ * else none (Unassigned, at the top of the project).
  */
 export function resolveDomainId(
   assigned: string | null,
   branch: string | null,
   domains: readonly Domain[],
+  domainSource?: FdxSource | null,
 ): string | null {
   if (assigned) return assigned;
+  if (domainSource === "user") return null;
   if (!branch) return null;
   const lower = branch.toLowerCase();
   for (const domain of domains) {
