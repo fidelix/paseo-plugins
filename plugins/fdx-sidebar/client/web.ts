@@ -68,7 +68,7 @@ interface DomPointerEvent {
 declare const document: {
   createElement(tag: string): DomNode;
   createElementNS(namespace: string, tag: string): DomNode;
-  body: { appendChild(node: DomNode): void };
+  body: { appendChild(node: DomNode): void; style: Record<string, string> };
   addEventListener(type: "pointermove", listener: (event: DomPointerEvent) => void, options: { passive: boolean }): void;
   removeEventListener(type: "pointermove", listener: (event: DomPointerEvent) => void): void;
   documentElement: { addEventListener(type: "pointerleave", listener: () => void): void; removeEventListener(type: "pointerleave", listener: () => void): void };
@@ -923,6 +923,12 @@ export function suppressInfoCards(suppressed: boolean): void {
   } else {
     suppressTokens.delete(legacySuppressToken);
   }
+}
+
+/** Web: switches the window cursor to `grabbing` during an active drag so it never flickers back to pointer/text. */
+export function setDraggingCursor(active: boolean): void {
+  if (!IS_WEB) return;
+  document.body.style.cursor = active ? "grabbing" : "";
 }
 
 /** Suppresses hover info cards while `active` (for example while a dropdown or modal is open). */

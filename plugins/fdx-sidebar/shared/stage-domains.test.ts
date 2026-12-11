@@ -47,6 +47,8 @@ test("domain of a workspace: metadata, then branch prefix, else unassigned", () 
   const domains = [{ id: "boxes", label: "Boxes", branchPrefixes: ["asf-29"] }];
   assert.equal(resolveDomainId("sandbox", "asf-2979-home", domains), "sandbox");
   assert.equal(resolveDomainId(null, "ASF-2979-home", domains), "boxes");
+  // An explicit user clear keeps the workspace Unassigned even when the branch matches a prefix.
+  assert.equal(resolveDomainId(null, "ASF-2979-home", domains, "user"), null);
   assert.equal(resolveDomainId(null, "main", domains), null);
   assert.equal(resolveDomainId(null, null, domains), null);
 });
