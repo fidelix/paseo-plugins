@@ -8,17 +8,18 @@ import {
   GRILL_CARD_VERSION,
   GRILL_SUBMITTED_METADATA_KEY,
   GRILL_TOOL,
-  buildGrillCardFromTool,
+  encodeGrillReceipt,
   findGrillReceipt,
   grillCardSchema,
+  grillTimelineItemId,
   isGrillToolName,
   readActiveGrill,
   readSubmittedRound,
 } from "../shared/contract";
-import { GRILL_SYSTEM_PROMPT, grillRoundTool } from "./grill-tool";
-import { handleTurnBefore } from "./hooks";
+import { GRILL_SYSTEM_PROMPT, grillRoundTool, resetPendingGrillStateForTests } from "./grill-tool";
+import { handleTurnAfter, handleTurnBefore } from "./hooks";
 
-test("server contribute registers agent.open.before with grill_round tool and grilling-only prompt", async () => {
+test("server contribute registers agent.open.before, agent.turn.before, and agent.turn.after", async () => {
   const hooks = new Map<string, (...args: any[]) => Promise<any>>();
   const mockServer = {
     handle: () => () => {},
@@ -31,6 +32,7 @@ test("server contribute registers agent.open.before with grill_round tool and gr
   const cleanup = contributeServer(mockServer);
   assert.ok(hooks.has("agent.open.before"));
   assert.ok(hooks.has("agent.turn.before"));
+  assert.ok(hooks.has("agent.turn.after"));
 
   const onOpen = hooks.get("agent.open.before")!;
 
@@ -45,7 +47,7 @@ test("server contribute registers agent.open.before with grill_round tool and gr
   );
 
   // Interactive agents (any provider) receive grill_round + focused grilling-only instruction
-  for (const provider of ["claude", "codex", "cursor-sdk", "opencode"]) {
+  for (const provider of ["claude", "codex", "cursor-sdk", "opencode", "deepseek-harness-native"]) {
     const next = await onOpen(
       { request: { background: false, provider, tools: [], appendSystemPrompt: ["existing"] } },
       {},
@@ -59,8 +61,10 @@ test("server contribute registers agent.open.before with grill_round tool and gr
   await cleanup();
 });
 
-test("full tool -> receipt -> card -> turn.before supersede flow works end-to-end", async () => {
+test("full tool -> turn.after timeline.append -> no tool_call duplicate -> turn.before supersede flow", async () => {
+  resetPendingGrillStateForTests();
   let metadata: Record<string, unknown> = {};
+  const appended: Array<Record<string, unknown>> = [];
   const mockPaseo = {
     agents: {
       ref: () => ({
@@ -69,6 +73,13 @@ test("full tool -> receipt -> card -> turn.before supersede flow works end-to-en
             if (v === null) delete metadata[k];
             else metadata[k] = v;
           }
+        },
+        timeline: {
+          append: async (item: Record<string, unknown>) => {
+            appended.push(item);
+            return { seq: 100 + appended.length, epoch: "e1" };
+          },
+          refetch: async () => ({ entries: [] }),
         },
       }),
     },
@@ -104,22 +115,35 @@ test("full tool -> receipt -> card -> turn.before supersede flow works end-to-en
 
   const receipt = findGrillReceipt(result.text);
   assert.ok(receipt);
+  assert.equal(receipt.delivery, "timeline");
 
   // Active metadata was written
   const active = readActiveGrill(metadata);
   assert.ok(active);
   assert.equal(active.roundId, receipt.roundId);
   assert.equal(active.questionCount, 1);
-
-  // Client card builder produces a valid grillCardSchema payload from tool call + receipt
   assert.equal(isGrillToolName("mcp__paseo__grill_round"), true);
-  const card = buildGrillCardFromTool(input, receipt);
-  assert.ok(card);
-  const validated = grillCardSchema.parse(card);
+
+  // agent.turn.after appends the card AFTER the turn's final assistant_message so collapseTurns keeps it visible
+  await handleTurnAfter(
+    { agent: { id: "agent-1", background: false, metadata }, turnId: "turn:1", outcome: { kind: "completed" } } as any,
+    { paseo: mockPaseo } as any,
+  );
+  assert.equal(appended.length, 1);
+  assert.equal(appended[0].type, "plugin");
+  assert.equal(appended[0].id, grillTimelineItemId(receipt.roundId));
+  assert.equal(appended[0].kind, GRILL_CARD_KIND);
+  assert.equal(appended[0].version, GRILL_CARD_VERSION);
+  const validated = grillCardSchema.parse(appended[0].data);
   assert.equal(validated.roundId, receipt.roundId);
-  assert.equal(GRILL_CARD_KIND, "grill-round");
-  assert.equal(GRILL_CARD_VERSION, 1);
   assert.equal(validated.questions[0].recommendedOption, "A");
+
+  // Calling handleTurnAfter again does NOT duplicate the card
+  await handleTurnAfter(
+    { agent: { id: "agent-1", background: false, metadata }, turnId: "turn:1", outcome: { kind: "completed" } } as any,
+    { paseo: mockPaseo } as any,
+  );
+  assert.equal(appended.length, 1);
 
   // Sending a new user turn retires active round as superseded
   await handleTurnBefore(
@@ -131,4 +155,79 @@ test("full tool -> receipt -> card -> turn.before supersede flow works end-to-en
   assert.ok(retired);
   assert.equal(retired.status, "superseded");
   assert.ok(metadata[GRILL_SUBMITTED_METADATA_KEY]);
+});
+
+test("handleTurnAfter recovers active grill card from timeline if plugin reloaded mid-turn", async () => {
+  resetPendingGrillStateForTests();
+  const roundId = "a89129d3-3bb5-4226-a429-f10ee914b457";
+  const at = "2026-12-10T23:52:04.004Z";
+  const toolInput = {
+    roundLabel: "Grill · Cadastro por link/QR · Rodada 1",
+    intro: "Verified existing invite flow.",
+    questions: [
+      {
+        id: "Q1",
+        title: "Escopo do ENG-1312",
+        options: [
+          { key: "A", label: "Apenas cadastro por link/QR + aprovação" },
+          { key: "B", label: "Manter tudo no ENG-1312" },
+        ],
+        recommendedOption: "A",
+        recommendation: "A: fila de aprovação nasce aqui.",
+      },
+    ],
+  };
+  const toolOutput = `Grill round card queued (1 question).\n\n${encodeGrillReceipt({ roundId, at, delivery: "timeline" })}`;
+
+  const appended: Array<Record<string, unknown>> = [];
+  const mockPaseo = {
+    agents: {
+      ref: () => ({
+        timeline: {
+          refetch: async () => ({
+            entries: [
+              {
+                turnId: "turn:1",
+                item: {
+                  type: "tool_call",
+                  callId: "toolu_01Sf9cUYjRCFKv1GJSuPCSin",
+                  name: "mcp__paseo__grill_round",
+                  status: "completed",
+                  error: null,
+                  detail: { type: "unknown", input: toolInput, output: toolOutput },
+                },
+              },
+              {
+                turnId: "turn:1",
+                item: { type: "assistant_message", text: "Respondo o resto no cartão." },
+              },
+            ],
+          }),
+          append: async (item: Record<string, unknown>) => {
+            appended.push(item);
+            return { seq: 89, epoch: "e1" };
+          },
+        },
+      }),
+    },
+  };
+
+  await handleTurnAfter(
+    {
+      agent: {
+        id: "4c3e9cde-c916-4653-894e-a481ce435a86",
+        background: false,
+        metadata: { [GRILL_ACTIVE_METADATA_KEY]: { roundId, questionCount: 1, at } },
+      },
+      turnId: "turn:1",
+      outcome: { kind: "completed" },
+    } as any,
+    { paseo: mockPaseo } as any,
+  );
+
+  assert.equal(appended.length, 1);
+  assert.equal(appended[0].id, grillTimelineItemId(roundId));
+  const validated = grillCardSchema.parse(appended[0].data);
+  assert.equal(validated.roundId, roundId);
+  assert.equal(validated.questions.length, 1);
 });

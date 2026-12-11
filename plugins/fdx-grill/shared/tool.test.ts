@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  GRILL_TIMELINE_DATA_MAX_BYTES,
   GRILL_TOOL,
   buildGrillCardFromTool,
   encodeGrillReceipt,
   findGrillReceipt,
+  grillCardSchema,
   grillRoundInputSchema,
+  grillTimelineItemId,
   inferRecommendedOption,
   isGrillToolName,
   normalizeOptionKey,
   normalizeQuestionId,
+  prepareGrillCardForTimeline,
 } from "./contract";
 
 test("isGrillToolName matches bare and provider-prefixed tool names", () => {
@@ -138,4 +142,62 @@ test("inferRecommendedOption infers single option and ignores multi-option combi
   assert.equal(inferRecommendedOption("**Recomendo a opção B**", opts), "B");
   assert.equal(inferRecommendedOption("(a) e (b)", opts), null);
   assert.equal(inferRecommendedOption("A + B", opts), null);
+});
+
+test("buildGrillCardFromTool tolerates null optional fields from providers", () => {
+  const card = buildGrillCardFromTool(
+    {
+      roundLabel: null,
+      intro: null,
+      outro: null,
+      questions: [
+        {
+          id: "Q1",
+          title: "Scope",
+          body: null,
+          options: null,
+          recommendedOption: null,
+          recommendation: null,
+          callout: null,
+        },
+      ],
+    },
+    { roundId: "r-nulls", at: "2026-12-10T23:52:04.004Z", delivery: "timeline" },
+  );
+  assert.ok(card);
+  assert.equal(card.intro, "");
+  assert.equal(card.outro, "");
+  assert.equal(card.questions[0].body, "");
+  assert.deepEqual(card.questions[0].options, []);
+  assert.equal(card.questions[0].callout, undefined);
+});
+
+test("prepareGrillCardForTimeline strips rawMarkdown and stays within Paseo 64 KB limit", () => {
+  const hugeQuestions = Array.from({ length: 30 }, (_, idx) => ({
+    id: `Q${idx + 1}`,
+    title: `Decision ${idx + 1}`,
+    body: "B".repeat(2500),
+    options: [
+      { key: "A", label: "Option A ".repeat(60) },
+      { key: "B", label: "Option B ".repeat(60) },
+    ],
+    recommendedOption: "A",
+    recommendation: "R".repeat(1500),
+    callout: "C".repeat(500),
+  }));
+  const card = buildGrillCardFromTool(
+    {
+      roundLabel: "Grill · Huge Round",
+      intro: "I".repeat(5000),
+      questions: hugeQuestions,
+      outro: "O".repeat(1000),
+    },
+    { roundId: "r-huge", at: "2026-12-10T23:52:04.004Z", delivery: "timeline" },
+  );
+  assert.ok(card);
+  const wire = prepareGrillCardForTimeline(card);
+  assert.equal(wire.rawMarkdown, "");
+  assert.ok(Buffer.byteLength(JSON.stringify(wire), "utf8") <= GRILL_TIMELINE_DATA_MAX_BYTES);
+  assert.equal(grillCardSchema.safeParse(wire).success, true);
+  assert.equal(grillTimelineItemId("r-huge"), "grill-round:r-huge");
 });
