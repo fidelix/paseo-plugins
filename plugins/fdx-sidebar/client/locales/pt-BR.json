@@ -319,5 +319,31 @@
     "markRead": "Marcar como lido ({{count}})",
     "markUnread": "Marcar como não lido ({{count}})",
     "markFailed": "{{count}} não puderam ser marcados como não lidos"
+  },
+  "domains": {
+    "new": "Novo domínio…",
+    "newTitle": "Novo domínio",
+    "edit": "Editar domínio…",
+    "editTitle": "Editar {{name}}",
+    "moveTitle": "Mover {{name}} para",
+    "moveTo": "Mover para domínio…",
+    "moveUp": "Mover para cima",
+    "moveDown": "Mover para baixo",
+    "delete": "Excluir domínio",
+    "deleteConfirm": "Pressione de novo para excluir",
+    "deleteHint": "Os espaços dele vão para Sem domínio. Espaços atribuídos por um agente mantêm o domínio e o exibem de novo.",
+    "name": "Nome",
+    "icon": "Ícone (emoji)",
+    "branchPrefixes": "Prefixos de branch",
+    "branchPrefixesHint": "Separados por vírgula. Espaços sem domínio cujo branch começar com um deles entram aqui.",
+    "unassigned": "Sem domínio",
+    "actions": "Ações de {{name}}",
+    "expand": "Expandir {{name}}",
+    "collapse": "Recolher {{name}}",
+    "stale_one": "{{count}} ocioso há mais de 5 dias",
+    "stale_other": "{{count}} ociosos há mais de 5 dias",
+    "assignFailed": "Não foi possível mover o espaço: {{error}}",
+    "dropNest": "Aninhar",
+    "dropDetach": "Desanexar"
   }
 }

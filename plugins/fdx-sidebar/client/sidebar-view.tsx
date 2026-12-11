@@ -1,9 +1,9 @@
 import type { PluginProjectSnapshot, PluginWorkspaceSnapshot, WorkspaceIndicator } from "@getpaseo/plugin";
 import type { PluginSidebarViewProps } from "@getpaseo/plugin/client";
 import { type WorkspaceRef, useHosts, usePaseo, useProjects, useWorkspaces } from "@getpaseo/plugin/client";
-import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
-import { Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { type LayoutChangeEvent, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import {
   DEFAULT_HOST_COLOR,
   type DisplaySettings,
@@ -426,6 +426,8 @@ function DomainHeader({
   domain,
   collapsed,
   status,
+  dropHighlighted = false,
+  onLayout,
   onToggle,
   onMenu,
   theme,
@@ -435,6 +437,8 @@ function DomainHeader({
   domain: Domain;
   collapsed: boolean;
   status: WorkspaceIndicator | null;
+  dropHighlighted?: boolean;
+  onLayout?(event: LayoutChangeEvent): void;
   onToggle(): void;
   onMenu(event: unknown): void;
   theme: PluginSidebarViewProps["theme"];
@@ -446,13 +450,15 @@ function DomainHeader({
   const [buttonHovered, setButtonHovered] = useState(false);
   const headerRef = useRef<View>(null);
   useContextMenu(headerRef, onMenu);
-  const showActions = hovered || buttonHovered || Platform.OS !== "web";
+  const showActions = !dropHighlighted && (hovered || buttonHovered || Platform.OS !== "web");
+  const labelColor = dropHighlighted ? theme.colors.accent : theme.colors.foregroundMuted;
   return (
     <Pressable
       ref={headerRef}
       accessibilityRole="button"
       accessibilityLabel={t(collapsed ? "domains.expand" : "domains.collapse", { name: domain.label })}
       accessibilityState={{ expanded: !collapsed }}
+      onLayout={onLayout}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}
       onPress={onToggle}
@@ -466,21 +472,28 @@ function DomainHeader({
         paddingBottom: 4,
       }}
     >
-      <HeadingChevron collapsed={collapsed} visible={hovered || buttonHovered} theme={theme} size={fontSize}>
+      <HeadingChevron collapsed={collapsed} visible={!dropHighlighted && (hovered || buttonHovered)} theme={theme} size={fontSize}>
         {domain.icon ? (
           <Text style={{ fontSize: fontSize - 1, lineHeight }}>{domain.icon}</Text>
         ) : (
-          <Icon name="Layers" color={theme.colors.foregroundMuted} size={fontSize - 1} />
+          <Icon name="Layers" color={labelColor} size={fontSize - 1} />
         )}
       </HeadingChevron>
       <Text
         numberOfLines={1}
-        style={{ flexShrink: 1, minWidth: 0, color: theme.colors.foregroundMuted, fontSize, lineHeight, fontWeight: "500" }}
+        style={{
+          flexShrink: 1,
+          minWidth: 0,
+          color: labelColor,
+          fontSize,
+          lineHeight,
+          fontWeight: dropHighlighted ? "600" : "500",
+        }}
       >
         {domain.label}
       </Text>
       <HeadingRule theme={theme} />
-      {collapsed ? <UrgentDot indicator={status} theme={theme} /> : null}
+      {collapsed && !dropHighlighted ? <UrgentDot indicator={status} theme={theme} /> : null}
       <HeadingButton
         icon="Ellipsis"
         label={t("domains.actions", { name: domain.label })}
@@ -1139,17 +1152,63 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
   const { domainsOf, addDomain, updateDomain, removeDomain, moveDomain } = useDomainSettings();
   const savedDomains = focusKey ? domainsOf(focusKey) : NO_DOMAINS;
   const focusRoots = focusKey ? (forestByProject.get(focusKey)?.roots ?? NO_NODES) : NO_NODES;
+  /** Optimistic local domain overrides so drag-and-drop moves land immediately without snap-back flicker. */
+  const [optimisticDomains, setOptimisticDomains] = useState<Record<string, string | null>>({});
+  const optimisticTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>()).current;
+  useEffect(
+    () => () => {
+      for (const timer of optimisticTimers.values()) clearTimeout(timer);
+      optimisticTimers.clear();
+    },
+    [optimisticTimers],
+  );
+  useEffect(() => {
+    setOptimisticDomains((current) => {
+      const keys = Object.keys(current);
+      if (keys.length === 0) return current;
+      let changed = false;
+      const next = { ...current };
+      for (const key of keys) {
+        const node = globalForest.nodeByKey.get(key);
+        if (!node) {
+          delete next[key];
+          const timer = optimisticTimers.get(key);
+          if (timer) {
+            clearTimeout(timer);
+            optimisticTimers.delete(key);
+          }
+          changed = true;
+          continue;
+        }
+        const meta = readFdxMetadata(node.workspace.metadata);
+        const live = resolveDomainId(meta.domain, node.workspace.branch, savedDomains, meta.domainSource);
+        if (live === current[key]) {
+          delete next[key];
+          const timer = optimisticTimers.get(key);
+          if (timer) {
+            clearTimeout(timer);
+            optimisticTimers.delete(key);
+          }
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [globalForest, savedDomains, optimisticTimers]);
+
   /** Saved domains, then domains agents set that nobody saved; Unassigned is not among them. */
   const shownDomains = useMemo(
     () =>
       projectDomains(
         savedDomains,
         focusRoots.flatMap((node) => {
-          const id = readFdxMetadata(node.workspace.metadata).domain;
+          const key = node.workspace.key;
+          const id =
+            key in optimisticDomains ? optimisticDomains[key] : readFdxMetadata(node.workspace.metadata).domain;
           return id ? [id] : [];
         }),
       ),
-    [savedDomains, focusRoots],
+    [savedDomains, focusRoots, optimisticDomains],
   );
   /**
    * Focus mode rows: Unassigned roots first (no heading), then one section per domain. A family follows its root's
@@ -1160,7 +1219,14 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
     const buckets = new Map<string | null, SidebarForestNode[]>([[null, []]]);
     for (const domain of shownDomains) buckets.set(domain.id, []);
     for (const root of focusRoots) {
-      const id = resolveDomainId(readFdxMetadata(root.workspace.metadata).domain, root.workspace.branch, savedDomains);
+      const key = root.workspace.key;
+      const id =
+        key in optimisticDomains
+          ? optimisticDomains[key]
+          : (() => {
+              const meta = readFdxMetadata(root.workspace.metadata);
+              return resolveDomainId(meta.domain, root.workspace.branch, savedDomains, meta.domainSource);
+            })();
       (buckets.get(id) ?? buckets.get(null))?.push(root);
     }
     const alwaysVisible = capOptions.alwaysVisible;
@@ -1191,7 +1257,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
       section.domain && isCollapsed("sections", section.key) ? [] : section.visible,
     );
     return { sections, shownRoots };
-  }, [shownDomains, focusRoots, savedDomains, focusKey, capOptions.alwaysVisible, filtered, reveal, isCollapsed]);
+  }, [shownDomains, focusRoots, optimisticDomains, savedDomains, focusKey, capOptions.alwaysVisible, filtered, reveal, isCollapsed]);
 
   /** Workspace keys of the focused project's roots by domain, for drops between rows. */
   const domainOfRootKey = useMemo(() => {
@@ -1201,21 +1267,86 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
     }
     return map;
   }, [focusLayout]);
+  /** Resolves the current domain id (`null` for Unassigned) for any workspace row (root or nested child). */
+  const domainOfWorkspaceKey = useCallback(
+    (workspaceKey: string): string | null => {
+      let cursor = globalForest.nodeByKey.get(workspaceKey);
+      for (let hops = 0; cursor && cursor.parentKey !== null && hops < 16; hops++) {
+        cursor = globalForest.nodeByKey.get(cursor.parentKey);
+      }
+      return cursor ? (domainOfRootKey.get(cursor.workspace.key) ?? null) : null;
+    },
+    [globalForest, domainOfRootKey],
+  );
+  /**
+   * Extra drop targets shown at the bottom of Focus mode while dragging a workspace: Unassigned (when no
+   * Unassigned workspaces are currently shown) and any auto-hidden empty saved domains. Rendering at the bottom
+   * avoids shifting existing rows under the cursor when a drag begins.
+   */
+  const focusDropTray = useMemo(() => {
+    if (!focusMode || !focusKey) return [];
+    const shownIds = new Set(focusLayout.sections.map((section) => section.domain?.id ?? null));
+    const extras: { key: string; domainId: string | null; label: string; icon?: string }[] = [];
+    if (!shownIds.has(null)) {
+      extras.push({
+        key: `${domainSectionKey(focusKey, null)}:tray`,
+        domainId: null,
+        label: t("domains.unassigned"),
+      });
+    }
+    for (const domain of savedDomains) {
+      if (!shownIds.has(domain.id)) {
+        extras.push({
+          key: `${domainSectionKey(focusKey, domain.id)}:tray`,
+          domainId: domain.id,
+          label: domain.label,
+          icon: domain.icon,
+        });
+      }
+    }
+    return extras;
+  }, [focusMode, focusKey, focusLayout.sections, savedDomains, t]);
   const [domainUi, setDomainUi] = useState<DomainUi | null>(null);
   const assignDomain = useCallback(
     (workspaceKey: string, domainId: string | null) => {
       const node = globalForest.nodeByKey.get(workspaceKey);
       if (!node) return;
+      const prevTimer = optimisticTimers.get(workspaceKey);
+      if (prevTimer) clearTimeout(prevTimer);
+      setOptimisticDomains((current) => ({ ...current, [workspaceKey]: domainId }));
+      optimisticTimers.set(
+        workspaceKey,
+        setTimeout(() => {
+          optimisticTimers.delete(workspaceKey);
+          setOptimisticDomains((current) => {
+            if (!(workspaceKey in current)) return current;
+            const next = { ...current };
+            delete next[workspaceKey];
+            return next;
+          });
+        }, 6000),
+      );
       void paseo.workspaces
         .ref(node.workspace.reference)
         .setMetadata(buildDomainMetadataPatch({ domainId, source: "user" }))
-        .catch((error: unknown) =>
+        .catch((error: unknown) => {
+          const timer = optimisticTimers.get(workspaceKey);
+          if (timer) {
+            clearTimeout(timer);
+            optimisticTimers.delete(workspaceKey);
+          }
+          setOptimisticDomains((current) => {
+            if (!(workspaceKey in current)) return current;
+            const next = { ...current };
+            delete next[workspaceKey];
+            return next;
+          });
           toast.show(t("domains.assignFailed", { error: error instanceof Error ? error.message : String(error) }), {
             variant: "error",
-          }),
-        );
+          });
+        });
     },
-    [globalForest, paseo, toast, t],
+    [globalForest, optimisticTimers, paseo, toast, t],
   );
   const latestDomainUi = useRef({ focusMode, setDomainUi });
   latestDomainUi.current = { focusMode, setDomainUi };
@@ -1395,6 +1526,27 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
     pinnedKeys: globalForest.pinned.map((node) => node.workspace.key),
     projectKeys: containerProjectKeys,
     workspaceRows: (projectKey) => projectRows.get(projectKey) ?? NO_ROWS,
+    focusDomains: () => {
+      if (!focusMode || !focusKey) return null;
+      return {
+        projectKey: focusKey,
+        zones: [
+          ...focusLayout.sections.map((section) => ({
+            key: section.key,
+            domainId: section.domain?.id ?? null,
+            label: section.domain ? section.domain.label : t("domains.unassigned"),
+            headerOnly: section.domain !== null && isCollapsed("sections", section.key),
+          })),
+          ...focusDropTray.map((entry) => ({
+            key: entry.key,
+            domainId: entry.domainId,
+            label: entry.label,
+            headerOnly: true,
+          })),
+        ],
+        domainOfWorkspace: domainOfWorkspaceKey,
+      };
+    },
     maxDepth: settings.maxHierarchyDepth,
     onDrop: (item: DragItem, target: DropTarget) => {
       const commitParentMetadata = (workspaceKey: string, parentKey: string | null) => {
@@ -1432,21 +1584,29 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
           void viewCollapse.expand({ children: [parentKey] });
         }
       };
+      if (item.kind === "workspace" && target.kind === "domain") {
+        if (target.willDetach) commitParentMetadata(item.key, null);
+        assignDomain(item.key, target.domainId);
+        if (target.domainId !== null) {
+          const sectionKey = domainSectionKey(item.projectKey, target.domainId);
+          if (isCollapsed("sections", sectionKey)) {
+            void viewCollapse.expand({ sections: [sectionKey] });
+          }
+        }
+      }
       if (item.kind === "workspace" && target.kind === "nest") {
         commitParentMetadata(item.key, target.parentKey);
       }
       if (item.kind === "workspace" && target.kind === "place") {
         commitParentMetadata(item.key, target.parentKey);
-        if (focusMode && target.parentKey === null) {
-          // A root dropped among another domain's roots joins that domain (Unassigned included).
-          const rows = projectRows.get(item.projectKey) ?? NO_ROWS;
-          const roots = rows.filter((row) => row.parentKey === null && row.key !== item.key);
-          const after = target.beforeKey !== null ? roots.findIndex((row) => row.key === target.beforeKey) : -1;
-          const neighbour = after >= 0 ? roots[after] : roots[roots.length - 1];
-          if (neighbour && domainOfRootKey.has(neighbour.key)) {
-            const next = domainOfRootKey.get(neighbour.key) ?? null;
-            if (next !== (domainOfRootKey.get(item.key) ?? null)) assignDomain(item.key, next);
-          }
+        const targetDomainId =
+          focusMode && target.parentKey === null
+            ? target.domainId !== undefined
+              ? target.domainId
+              : (domainOfRootKey.get(item.key) ?? null)
+            : undefined;
+        if (targetDomainId !== undefined && targetDomainId !== (domainOfRootKey.get(item.key) ?? null)) {
+          assignDomain(item.key, targetDomainId);
         }
         // Saves the displayed order with the row moved (pinned rows excluded), which also drops archived workspaces.
         // A spot among siblings needs a saved order, so this turns Manual order on.
@@ -1454,7 +1614,12 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         const keys = rows.map((row) => row.key).filter((key) => key !== item.key);
         let index = target.beforeKey !== null ? keys.indexOf(target.beforeKey) : -1;
         if (index < 0) {
-          const siblings = rows.filter((row) => row.parentKey === target.parentKey && row.key !== item.key);
+          const siblings = rows.filter(
+            (row) =>
+              row.parentKey === target.parentKey &&
+              row.key !== item.key &&
+              (targetDomainId === undefined || (domainOfRootKey.get(row.key) ?? null) === targetDomainId),
+          );
           const last = siblings[siblings.length - 1];
           index = last ? keys.indexOf(last.key) + 1 : target.parentKey ? keys.indexOf(target.parentKey) + 1 : keys.length;
         }
@@ -1806,7 +1971,12 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
     };
   };
   /** A workspace block: its row (the drag handle) and, inside the same block, its Orca subtree. */
-  const renderTreeNode = (node: SidebarForestNode, key: string, groupId: string | null): ReactNode => {
+  const renderTreeNode = (
+    node: SidebarForestNode,
+    key: string,
+    groupId: string | null,
+    domainSection: string | null = null,
+  ): ReactNode => {
     const rowRef = node.workspace.reference;
     const rowItem: DragItem = { kind: "workspace", key: rowRef.key, projectKey: key, groupId };
     const hasChildren = node.children.length > 0;
@@ -1817,7 +1987,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         drag={drag}
         lifted={drag.isDragging(rowItem)}
         raised={draggedAncestors.has(rowRef.key)}
-        onLayout={drag.onWorkspaceLayout(rowRef.key, node.parentKey)}
+        onLayout={drag.onWorkspaceLayout(rowRef.key, node.parentKey, node.parentKey === null ? domainSection : null)}
         theme={theme}
       >
         <DragHandle drag={drag} item={rowItem}>
@@ -1927,15 +2097,29 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
     const projectRef = projectRefs.get(focusKey) ?? null;
     const project = projects.find((entry) => String(entry.key) === focusKey);
     const empty = focusLayout.sections.length === 0;
+    const draggingFocusWorkspace = drag.dragging?.kind === "workspace" && drag.dragging.projectKey === focusKey;
+    const draggedDomainId = draggingFocusWorkspace && drag.dragging?.kind === "workspace"
+      ? domainOfWorkspaceKey(drag.dragging.key)
+      : undefined;
     const sections = focusLayout.sections.map((section) => {
+      const sectionDomainId = section.domain?.id ?? null;
       const collapsed = section.domain !== null && isCollapsed("sections", section.key);
+      const containsDragged = draggingFocusWorkspace && draggedDomainId === sectionDomainId;
+      const isDropTarget =
+        draggingFocusWorkspace && drag.target?.kind === "domain" && drag.target.domainId === sectionDomainId;
       return (
-        <Fragment key={section.key}>
+        <View
+          key={section.key}
+          onLayout={drag.onDomainSectionLayout(section.key)}
+          style={containsDragged ? { zIndex: 10 } : undefined}
+        >
           {section.domain ? (
             <DomainHeader
               domain={section.domain}
               collapsed={collapsed}
               status={collapsed && section.urgent !== "idle" ? section.urgent : null}
+              dropHighlighted={isDropTarget}
+              onLayout={drag.onDomainHeaderLayout(section.key)}
               onToggle={() => void toggle("sections", section.key)}
               onMenu={(event) => {
                 const domainId = section.domain?.id;
@@ -1946,7 +2130,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
               lineHeight={metrics.primaryLineHeight}
             />
           ) : null}
-          {collapsed ? null : section.visible.map((root) => renderTreeNode(root, focusKey, null))}
+          {collapsed ? null : section.visible.map((root) => renderTreeNode(root, focusKey, null, section.key))}
           {!collapsed && section.hidden > 0 ? (
             <ShowMoreRow
               count={section.hidden}
@@ -1956,7 +2140,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
               metrics={metrics}
             />
           ) : null}
-        </Fragment>
+        </View>
       );
     });
     return (
@@ -1968,11 +2152,60 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         onLayout={drag.onProjectLayout(focusKey)}
         theme={theme}
       >
-        <View style={{ paddingTop: 4, paddingBottom: 8 }}>
+        <View onLayout={drag.onFocusBodyLayout} style={{ paddingTop: 4, paddingBottom: 8 }}>
           {empty && projectRef && (project?.items.length ?? 0) === 0 ? (
             <NewWorkspaceRow onPress={() => navigation.openProject(projectRef)} theme={theme} metrics={metrics} />
           ) : null}
           {sections}
+          {draggingFocusWorkspace && focusDropTray.length > 0
+            ? focusDropTray.map((entry, index) => {
+                const highlighted = drag.target?.kind === "domain" && drag.target.domainId === entry.domainId;
+                return (
+                  <View
+                    key={entry.key}
+                    onLayout={drag.onDomainSectionLayout(entry.key)}
+                    style={{
+                      minHeight: 32,
+                      marginTop: index === 0 ? 10 : 6,
+                      marginHorizontal: 8,
+                      paddingHorizontal: 10,
+                      borderRadius: 6,
+                      borderWidth: 1,
+                      borderStyle: "dashed",
+                      borderColor: highlighted ? theme.colors.accent : theme.colors.border,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: HEADING_GAP,
+                    }}
+                  >
+                    {entry.icon ? (
+                      <Text style={{ fontSize: metrics.secondaryFontSize, lineHeight: metrics.secondaryLineHeight }}>
+                        {entry.icon}
+                      </Text>
+                    ) : (
+                      <Icon
+                        name={entry.domainId === null ? "Inbox" : "Layers"}
+                        size={metrics.secondaryFontSize}
+                        color={highlighted ? theme.colors.accent : theme.colors.foregroundMuted}
+                      />
+                    )}
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        color: highlighted ? theme.colors.accent : theme.colors.foregroundMuted,
+                        fontSize: metrics.secondaryFontSize,
+                        lineHeight: metrics.secondaryLineHeight,
+                        fontWeight: highlighted ? "600" : "500",
+                      }}
+                    >
+                      {entry.label}
+                    </Text>
+                  </View>
+                );
+              })
+            : null}
         </View>
       </DragBlock>
     );
@@ -2155,13 +2388,14 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
             jump.remeasure();
           }}
         >
-          {/* Measures the content width, which excludes the scrollbar gutter. */}
-          <View
-            onLayout={(event) => {
-              const content = event.nativeEvent.layout.width;
-              setListWidths((current) => (current.content === content ? current : { ...current, content }));
-            }}
-          />
+          <View onLayout={drag.onContentRootLayout} collapsable={false}>
+            {/* Measures the content width, which excludes the scrollbar gutter. */}
+            <View
+              onLayout={(event) => {
+                const content = event.nativeEvent.layout.width;
+                setListWidths((current) => (current.content === content ? current : { ...current, content }));
+              }}
+            />
           {settings.showNeedsYou && !search ? (
             <NeedsYouSection
               activeAgentKey={active.agent?.key ?? null}
@@ -2395,12 +2629,15 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
           <DropIndicator
             drag={drag}
             theme={theme}
+            nestLabel={t("domains.dropNest")}
+            detachLabel={t("domains.dropDetach")}
             workspaceInset={(item, depth) => {
               const group = groupsDoc.groups.find((entry) => entry.id === item.groupId);
               const levels = !group ? 0 : parentOf(groupsDoc, group) ? 2 : 1;
               return levels * nestIndent + metrics.rowIndent + depth * TREE_STEP;
             }}
           />
+          </View>
         </ScrollView>
         {selection.active ? (
           <SelectionBar keys={selection.keys} onExit={selection.exit} theme={theme} rightInset={scrollbarGutter} />
