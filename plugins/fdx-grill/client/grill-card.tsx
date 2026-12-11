@@ -54,11 +54,11 @@ function makeStyles(theme: Theme, allDone: boolean, compact: boolean) {
 
   return {
     root: {
-      gap: 10,
-      marginVertical: 4,
+      gap: 6,
+      marginVertical: 2,
     } satisfies ViewStyle,
     card: {
-      borderRadius: 16,
+      borderRadius: 10,
       borderWidth: 1,
       borderColor: allDone ? withAlpha(c.statusSuccess, 0.38, c.border) : withAlpha(c.accent, 0.25, c.border),
       backgroundColor: c.surface1,
@@ -69,9 +69,10 @@ function makeStyles(theme: Theme, allDone: boolean, compact: boolean) {
       flexWrap: "wrap",
       alignItems: "center",
       justifyContent: "space-between",
-      gap: 10,
-      paddingHorizontal: 14,
-      paddingVertical: 11,
+      rowGap: 5,
+      columnGap: 8,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
       backgroundColor: allDone
         ? withAlpha(c.statusSuccess, 0.08, c.surface1)
         : withAlpha(c.accent, 0.06, c.surface1),
@@ -79,72 +80,57 @@ function makeStyles(theme: Theme, allDone: boolean, compact: boolean) {
     headerLeft: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 10,
+      gap: 6,
       flexGrow: 1,
       flexShrink: 1,
-      minWidth: 180,
-    } satisfies ViewStyle,
-    badge: {
-      width: 28,
-      height: 28,
-      borderRadius: 9,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: withAlpha(accentColor, 0.16, c.surface2),
-    } satisfies ViewStyle,
-    headerTitleWrap: {
-      flex: 1,
-      minWidth: 0,
-      gap: 1,
-    } satisfies ViewStyle,
-    titleLine: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
-      flexWrap: "wrap",
+      minWidth: 140,
     } satisfies ViewStyle,
     title: {
-      fontSize: 14,
+      flexShrink: 1,
+      fontSize: 13,
       fontWeight: "700" as const,
       color: c.foreground,
     },
     progressPill: {
-      paddingHorizontal: 8,
-      paddingVertical: 2,
+      paddingHorizontal: 6,
+      paddingVertical: 1.5,
       borderRadius: 999,
       backgroundColor: withAlpha(accentColor, 0.15, c.surface2),
+      flexShrink: 0,
     } satisfies ViewStyle,
     progressPillText: {
-      fontSize: 11.5,
-      fontWeight: "600" as const,
+      fontFamily: "Menlo, ui-monospace, monospace",
+      fontSize: 10.5,
+      fontWeight: "700" as const,
       color: accentColor,
     },
     streamingPill: {
-      paddingHorizontal: 7,
-      paddingVertical: 2,
+      paddingHorizontal: 6,
+      paddingVertical: 1.5,
       borderRadius: 999,
       backgroundColor: withAlpha(c.statusWarning, 0.16, c.surface2),
+      flexShrink: 0,
     } satisfies ViewStyle,
     streamingPillText: {
-      fontSize: 11,
+      fontSize: 10.5,
       fontWeight: "600" as const,
       color: c.statusWarning,
     },
     headerControls: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 6,
+      gap: 5,
       flexWrap: "wrap",
-      flexShrink: 1,
+      flexShrink: 0,
       maxWidth: "100%",
     } satisfies ViewStyle,
     smallBtn: (active: boolean, hovered: boolean): ViewStyle => ({
       flexDirection: "row",
       alignItems: "center",
-      gap: 5,
-      paddingHorizontal: 8,
-      paddingVertical: 4,
-      borderRadius: 8,
+      gap: 4,
+      paddingHorizontal: 7,
+      paddingVertical: 3,
+      borderRadius: 6,
       borderWidth: 1,
       borderColor: active ? withAlpha(c.accent, 0.45, c.border) : c.border,
       backgroundColor: active
@@ -154,52 +140,52 @@ function makeStyles(theme: Theme, allDone: boolean, compact: boolean) {
           : c.surface0,
     }),
     smallBtnText: (active: boolean) => ({
-      fontSize: 11.5,
+      fontSize: 11,
       fontWeight: "600" as const,
       color: active ? c.accent : c.foreground,
     }),
     segmented: {
       flexDirection: "row",
-      borderRadius: 8,
+      borderRadius: 6,
       borderWidth: 1,
       borderColor: c.border,
       backgroundColor: c.surface0,
       overflow: "hidden",
     } satisfies ViewStyle,
     segBtn: (selected: boolean): ViewStyle => ({
-      paddingHorizontal: 7,
-      paddingVertical: 4,
+      paddingHorizontal: 6,
+      paddingVertical: 3,
       backgroundColor: selected ? withAlpha(c.accent, 0.18, c.surface2) : "transparent",
     }),
     segText: (selected: boolean) => ({
       fontFamily: "Menlo, ui-monospace, monospace",
-      fontSize: 11,
+      fontSize: 10.5,
       fontWeight: "700" as const,
       color: selected ? c.accent : c.foregroundMuted,
     }),
     progressTrack: {
-      height: 3,
+      height: 2,
       backgroundColor: withAlpha(c.border, 0.7, c.surface2),
     } satisfies ViewStyle,
     progressFill: (pct: number): ViewStyle => ({
-      height: 3,
+      height: 2,
       width: `${Math.max(0, Math.min(100, pct))}%`,
       backgroundColor: accentColor,
     }),
     body: {
-      paddingHorizontal: compact ? 10 : 12,
-      paddingVertical: 10,
-      gap: 8,
+      paddingHorizontal: 7,
+      paddingVertical: 6,
+      gap: 5,
     } satisfies ViewStyle,
     previewBox: {
-      marginHorizontal: compact ? 10 : 12,
-      marginBottom: 10,
-      padding: 10,
-      borderRadius: 10,
+      marginHorizontal: 7,
+      marginBottom: 6,
+      padding: 8,
+      borderRadius: 7,
       borderWidth: 1,
       borderColor: c.border,
       backgroundColor: c.surface0,
-      gap: 6,
+      gap: 4,
     } satisfies ViewStyle,
     previewHeader: {
       flexDirection: "row",
@@ -207,7 +193,7 @@ function makeStyles(theme: Theme, allDone: boolean, compact: boolean) {
       justifyContent: "space-between",
     } satisfies ViewStyle,
     previewLabel: {
-      fontSize: 11,
+      fontSize: 10.5,
       fontWeight: "600" as const,
       letterSpacing: 0.4,
       textTransform: "uppercase" as const,
@@ -215,43 +201,43 @@ function makeStyles(theme: Theme, allDone: boolean, compact: boolean) {
     },
     previewCode: {
       fontFamily: "Menlo, ui-monospace, monospace",
-      fontSize: 12,
-      lineHeight: 17,
+      fontSize: 11.5,
+      lineHeight: 16,
       color: c.foreground,
     },
-    footer: {
+    footer: (slim: boolean): ViewStyle => ({
       flexDirection: "row",
       flexWrap: "wrap",
       alignItems: "center",
       justifyContent: "space-between",
-      gap: 10,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
+      gap: 6,
+      paddingHorizontal: 10,
+      paddingVertical: slim ? 5 : 6,
       borderTopWidth: 1,
       borderTopColor: c.border,
       backgroundColor: c.surface0,
-    } satisfies ViewStyle,
+    }),
     footerLeft: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 7,
+      gap: 6,
       flexGrow: 1,
       flexShrink: 1,
-      minWidth: 180,
+      minWidth: 140,
       flexWrap: "wrap",
     } satisfies ViewStyle,
     hintText: {
-      fontSize: 12,
+      fontSize: 11,
       color: c.foregroundMuted,
       flexShrink: 1,
     },
     attachedText: {
-      fontSize: 12,
+      fontSize: 11.5,
       fontWeight: "600" as const,
       color: c.statusSuccess,
     },
     linkText: {
-      fontSize: 12,
+      fontSize: 11.5,
       fontWeight: "600" as const,
       color: c.accent,
     },
@@ -259,7 +245,7 @@ function makeStyles(theme: Theme, allDone: boolean, compact: boolean) {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "flex-end",
-      gap: 8,
+      gap: 6,
       flexWrap: "wrap",
       flexShrink: 1,
       maxWidth: "100%",
@@ -271,10 +257,10 @@ function makeStyles(theme: Theme, allDone: boolean, compact: boolean) {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: 6,
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-      borderRadius: 9,
+      gap: 5,
+      paddingHorizontal: 9,
+      paddingVertical: 4.5,
+      borderRadius: 7,
       borderWidth: 1,
       borderColor: kind === "primary" ? accentColor : c.border,
       backgroundColor:
@@ -289,40 +275,40 @@ function makeStyles(theme: Theme, allDone: boolean, compact: boolean) {
       transform: [{ scale: state.pressed && !state.disabled ? 0.98 : 1 }],
     }),
     btnText: (kind: "primary" | "secondary") => ({
-      fontSize: 12.5,
+      fontSize: 11.5,
       fontWeight: "600" as const,
       color: kind === "primary" ? c.accentForeground : c.foreground,
     }),
     collapsedBar: (hovered: boolean, isSubmitted: boolean): ViewStyle => ({
       flexDirection: "row",
       alignItems: "center",
-      gap: 10,
-      paddingHorizontal: 12,
-      paddingVertical: 9,
-      borderRadius: 12,
+      gap: 8,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRadius: 9,
       borderWidth: 1,
       borderColor: isSubmitted ? withAlpha(c.statusSuccess, 0.3, c.border) : c.border,
       backgroundColor: hovered ? c.surface2 : c.surface1,
     }),
     collapsedTitle: {
       flex: 1,
-      fontSize: 13.5,
+      fontSize: 13,
       fontWeight: "600" as const,
       color: c.foreground,
     },
     collapsedSub: {
-      fontSize: 12,
+      fontSize: 11.5,
       color: c.foregroundMuted,
-      maxWidth: compact ? 120 : 240,
+      maxWidth: compact ? 110 : 220,
     },
     chip: (isSuccess: boolean): ViewStyle => ({
-      paddingHorizontal: 8,
-      paddingVertical: 2,
+      paddingHorizontal: 7,
+      paddingVertical: 1.5,
       borderRadius: 999,
       backgroundColor: isSuccess ? withAlpha(c.statusSuccess, 0.14, c.surface2) : c.surface2,
     }),
     chipText: (isSuccess: boolean) => ({
-      fontSize: 11,
+      fontSize: 10.5,
       fontWeight: "600" as const,
       color: isSuccess ? c.statusSuccess : c.foregroundMuted,
     }),
@@ -680,7 +666,7 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
         >
           <Icon
             name={isSubmitted ? "CircleCheck" : "ListChecks"}
-            size={16}
+            size={14}
             color={isSubmitted ? c.statusSuccess : c.foregroundMuted}
           />
           <Text style={styles.collapsedTitle} numberOfLines={1}>
@@ -694,7 +680,7 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
           <View style={styles.chip(isSubmitted)}>
             <Text style={styles.chipText(isSubmitted)}>{badgeLabel}</Text>
           </View>
-          <Icon name="ChevronDown" size={14} color={c.foregroundMuted} />
+          <Icon name="ChevronDown" size={13} color={c.foregroundMuted} />
         </Pressable>
         {card.outro ? <Markdown>{card.outro}</Markdown> : null}
       </View>
@@ -708,30 +694,27 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
       <View style={styles.card}>
         <View style={styles.header}>
           <View style={styles.headerLeft}>
-            <View style={styles.badge}>
-              <Icon
-                name={allDone ? "CheckCheck" : "ListChecks"}
-                size={15}
-                color={allDone ? c.statusSuccess : c.accent}
-              />
+            <Icon
+              name={allDone ? "CheckCheck" : "ListChecks"}
+              size={14}
+              color={allDone ? c.statusSuccess : c.accent}
+            />
+            <Text style={styles.title} numberOfLines={1}>
+              {titleText}
+            </Text>
+            <View
+              style={styles.progressPill}
+              accessibilityLabel={t("card.answeredOf", { answered: answeredCount, total: totalCount })}
+            >
+              <Text style={styles.progressPillText}>
+                {t("card.answeredShort", { answered: answeredCount, total: totalCount })}
+              </Text>
             </View>
-            <View style={styles.headerTitleWrap}>
-              <View style={styles.titleLine}>
-                <Text style={styles.title} numberOfLines={1}>
-                  {titleText}
-                </Text>
-                <View style={styles.progressPill}>
-                  <Text style={styles.progressPillText}>
-                    {t("card.answeredOf", { answered: answeredCount, total: totalCount })}
-                  </Text>
-                </View>
-                {card.streaming ? (
-                  <View style={styles.streamingPill}>
-                    <Text style={styles.streamingPillText}>{t("card.streaming")}</Text>
-                  </View>
-                ) : null}
+            {card.streaming ? (
+              <View style={styles.streamingPill}>
+                <Text style={styles.streamingPillText}>{t("card.streaming")}</Text>
               </View>
-            </View>
+            ) : null}
           </View>
 
           <View style={styles.headerControls}>
@@ -742,7 +725,7 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
                   onPress={() => acceptRemainingInStore(host.id, agentId, card.roundId, card.questions)}
                   style={(press: Interaction) => styles.smallBtn(false, !!press.hovered)}
                 >
-                  <Icon name="CheckCheck" size={13} color={c.statusSuccess} />
+                  <Icon name="CheckCheck" size={12} color={c.statusSuccess} />
                   <Text style={styles.smallBtnText(false)}>
                     {answeredCount === 0
                       ? t("card.acceptAll")
@@ -755,7 +738,7 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
                   onPress={() => clearRoundDraftInStore(host.id, agentId, card.roundId)}
                   style={(press: Interaction) => styles.smallBtn(false, !!press.hovered)}
                 >
-                  <Icon name="RotateCcw" size={12} color={c.foregroundMuted} />
+                  <Icon name="RotateCcw" size={11} color={c.foregroundMuted} />
                   <Text style={styles.smallBtnText(false)}>{t("card.clearAnswers")}</Text>
                 </Pressable>
               )
@@ -769,7 +752,7 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
               >
                 <Icon
                   name={effectiveAutoCollapse ? "ChevronDown" : "ChevronUp"}
-                  size={12}
+                  size={11}
                   color={!effectiveAutoCollapse ? c.accent : c.foregroundMuted}
                 />
                 <Text style={styles.smallBtnText(!effectiveAutoCollapse)}>
@@ -804,7 +787,7 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
               onPress={() => setShowRaw((v) => !v)}
               style={(press: Interaction) => styles.smallBtn(showRaw, !!press.hovered)}
             >
-              <Icon name="Code" size={12} color={showRaw ? c.accent : c.foregroundMuted} />
+              <Icon name="Code" size={11} color={showRaw ? c.accent : c.foregroundMuted} />
               <Text style={styles.smallBtnText(showRaw)}>
                 {showRaw ? t("card.richToggle") : t("card.rawToggle")}
               </Text>
@@ -819,7 +802,7 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
                 }}
                 style={(press: Interaction) => styles.smallBtn(false, !!press.hovered)}
               >
-                <Icon name="ChevronUp" size={13} color={c.foregroundMuted} />
+                <Icon name="ChevronUp" size={12} color={c.foregroundMuted} />
               </Pressable>
             ) : null}
           </View>
@@ -867,16 +850,13 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
         ) : null}
 
         {active ? (
-          <View style={styles.footer}>
+          <View style={styles.footer(answeredCount === 0)}>
             <View style={styles.footerLeft}>
               {answeredCount === 0 ? (
-                <>
-                  <Icon name="Sparkles" size={13} color={c.foregroundMuted} />
-                  <Text style={styles.hintText}>{t("card.emptyHint")}</Text>
-                </>
+                <Text style={styles.hintText}>{t("card.emptyHint")}</Text>
               ) : autoAttachEnabled && !detached ? (
                 <>
-                  <Icon name="Paperclip" size={13} color={c.statusSuccess} />
+                  <Icon name="Paperclip" size={12} color={c.statusSuccess} />
                   <Text style={styles.attachedText}>{t("card.attachedHint")}</Text>
                   <Text style={styles.hintText} numberOfLines={1}>
                     · {shortPreview}
@@ -884,7 +864,7 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
                 </>
               ) : (
                 <>
-                  <Icon name="Paperclip" size={13} color={c.foregroundMuted} />
+                  <Icon name="Paperclip" size={12} color={c.foregroundMuted} />
                   <Text style={styles.hintText}>{t("card.detachedHint")}</Text>
                   <Pressable
                     accessibilityRole="button"
@@ -906,7 +886,7 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
                     styles.btn("secondary", { hovered: !!press.hovered, pressed: press.pressed, disabled: false })
                   }
                 >
-                  <Icon name={showPreview ? "EyeOff" : "Eye"} size={14} color={c.foreground} />
+                  <Icon name={showPreview ? "EyeOff" : "Eye"} size={12} color={c.foreground} />
                   <Text style={styles.btnText("secondary")}>{t("card.previewToggle")}</Text>
                 </Pressable>
 
@@ -918,7 +898,7 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
                       styles.btn("secondary", { hovered: !!press.hovered, pressed: press.pressed, disabled: false })
                     }
                   >
-                    <Icon name="CornerDownLeft" size={14} color={c.foreground} />
+                    <Icon name="CornerDownLeft" size={12} color={c.foreground} />
                     <Text style={styles.btnText("secondary")}>{t("card.insertButton")}</Text>
                   </Pressable>
                 ) : null}
@@ -931,7 +911,7 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
                     styles.btn("primary", { hovered: !!press.hovered, pressed: press.pressed, disabled: sending })
                   }
                 >
-                  <Icon name="Send" size={14} color={c.accentForeground} />
+                  <Icon name="Send" size={12} color={c.accentForeground} />
                   <Text style={styles.btnText("primary")}>
                     {sending ? t("card.sendingButton") : t("card.sendButton", { count: answeredCount })}
                   </Text>
@@ -940,7 +920,7 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
             ) : null}
           </View>
         ) : (
-          <View style={styles.footer}>
+          <View style={styles.footer(false)}>
             <Text style={styles.hintText}>
               {localSubmitted?.preview ?? submittedMeta?.preview ?? ""}
             </Text>
@@ -952,7 +932,7 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
                   styles.btn("secondary", { hovered: !!press.hovered, pressed: press.pressed, disabled: false })
                 }
               >
-                <Icon name="RotateCcw" size={13} color={c.foreground} />
+                <Icon name="RotateCcw" size={12} color={c.foreground} />
                 <Text style={styles.btnText("secondary")}>{t("card.reopenAction")}</Text>
               </Pressable>
             </View>
