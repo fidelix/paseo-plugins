@@ -447,6 +447,18 @@ describe("toProviderModels / toProviderError / publishableConfig", () => {
     );
   });
 
+  it("publishes explicit permission tiers and marks only Bypass as unattended", () => {
+    const config = publishableConfig({ settings: {}, models: [], rawModels: [] });
+    assert.deepEqual(
+      config.modes.map(({ id, permissionTier, isUnattended }) => [id, permissionTier, isUnattended === true]),
+      [
+        ["auto-review", "moderate", false],
+        ["bypass", "dangerous", true],
+        ["plan", "planning", false],
+      ],
+    );
+  });
+
   it("publishes a fast select only for models with a fast param", () => {
     const models = toProviderModels([grok()]);
     const config = publishableConfig({
