@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { workspaceDropTarget, type Span, type TreeRow } from "./client/drop-target";
+import {
+  CROSS_DOMAIN_NEST_DX,
+  domainWorkspaceDropTarget,
+  workspaceDropTarget,
+  type DomainTreeRow,
+  type DomainZone,
+  type Span,
+  type TreeRow,
+} from "./client/drop-target";
 import { computeCenteredScrollY, computeOffscreen } from "./client/jump-to-active";
 import {
   FDX_SIDEBAR_API_SYMBOL,
@@ -139,4 +147,179 @@ test("tree setExpanded tracks collapsedAgents and collapsedWorkspaces cleanly", 
   const expandedWorkspace = setExpanded(EMPTY_TREE, "workspaces", "wks_1", true, 300);
   assert.equal(expandedWorkspace.workspaces.wks_1, 300);
   assert.equal(expandedWorkspace.collapsedWorkspaces.wks_1, undefined);
+});
+
+test("domainWorkspaceDropTarget handles headers, 1-row domains, collapsed/empty zones, cross-domain moves, and same-domain boundaries", () => {
+  const zones: DomainZone[] = [
+    // Unassigned section (no header): 1 row u1 (0..40)
+    {
+      domainId: null,
+      label: "Unassigned",
+      headerSpan: null,
+      sectionSpan: { y: 0, height: 40 },
+      headerOnly: false,
+    },
+    // Domain A ("People"): header (40..72) + two rows p1 (72..112), p2 (112..152)
+    {
+      domainId: "people",
+      label: "People",
+      headerSpan: { y: 40, height: 32 },
+      sectionSpan: { y: 40, height: 112 },
+      headerOnly: false,
+    },
+    // Domain B ("VMS", 1-row domain): header (152..184) + one row v1 (184..224)
+    {
+      domainId: "vms",
+      label: "VMS",
+      headerSpan: { y: 152, height: 32 },
+      sectionSpan: { y: 152, height: 72 },
+      headerOnly: false,
+    },
+    // Collapsed Domain C ("Billing"): header only (224..256)
+    {
+      domainId: "billing",
+      label: "Billing",
+      headerSpan: { y: 224, height: 32 },
+      sectionSpan: { y: 224, height: 32 },
+      headerOnly: true,
+    },
+    // Empty saved domain in bottom tray ("Mobile"): 264..296
+    {
+      domainId: "mobile",
+      label: "Mobile",
+      headerSpan: null,
+      sectionSpan: { y: 264, height: 32 },
+      headerOnly: true,
+    },
+  ];
+  const rows: DomainTreeRow[] = [
+    { key: "u1", parentKey: null, depth: 0, domainId: null },
+    { key: "p1", parentKey: null, depth: 0, domainId: "people" },
+    { key: "p2", parentKey: null, depth: 0, domainId: "people" },
+    { key: "v1", parentKey: null, depth: 0, domainId: "vms" },
+  ];
+  const spans: Record<string, Span> = {
+    u1: { y: 0, height: 40 },
+    p1: { y: 72, height: 40 },
+    p2: { y: 112, height: 40 },
+    v1: { y: 184, height: 40 },
+  };
+  const rowAt = (key: string) => spans[key] ?? null;
+
+  // 1. Dragging from Unassigned over EVERY part of the 1-row VMS domain (header, top, center, bottom of v1)
+  // lands cleanly in VMS without accidentally nesting under v1 or leaking into Billing.
+  for (const pointer of [168, 186, 204, 222]) {
+    const target = domainWorkspaceDropTarget({
+      zones,
+      rows,
+      rowAt,
+      pointer,
+      draggedDomainId: null,
+      draggedDepth: 0,
+      dx: 0,
+    });
+    assert.equal(target?.kind, "domain");
+    if (target?.kind === "domain") {
+      assert.equal(target.domainId, "vms");
+      assert.equal(target.willDetach, false);
+    }
+  }
+
+  // 2. Deliberately pulling right (dx >= CROSS_DOMAIN_NEST_DX) over v1 allows explicit nesting under v1.
+  const crossNest = domainWorkspaceDropTarget({
+    zones,
+    rows,
+    rowAt,
+    pointer: 204,
+    draggedDomainId: null,
+    draggedDepth: 0,
+    dx: CROSS_DOMAIN_NEST_DX,
+  });
+  assert.equal(crossNest?.kind, "nest");
+  if (crossNest?.kind === "nest") {
+    assert.equal(crossNest.parentKey, "v1");
+  }
+
+  // 3. Collapsed domain header and empty bottom-tray domain chip are both first-class drop targets.
+  const collapsedDrop = domainWorkspaceDropTarget({
+    zones,
+    rows,
+    rowAt,
+    pointer: 240,
+    draggedDomainId: "people",
+    draggedDepth: 0,
+    dx: 0,
+  });
+  assert.equal(collapsedDrop?.kind, "domain");
+  if (collapsedDrop?.kind === "domain") assert.equal(collapsedDrop.domainId, "billing");
+
+  const emptyTrayDrop = domainWorkspaceDropTarget({
+    zones,
+    rows,
+    rowAt,
+    pointer: 280,
+    draggedDomainId: "people",
+    draggedDepth: 0,
+    dx: 0,
+  });
+  assert.equal(emptyTrayDrop?.kind, "domain");
+  if (emptyTrayDrop?.kind === "domain") assert.equal(emptyTrayDrop.domainId, "mobile");
+
+  // 4. Dragging a workspace from People back up onto Unassigned targets Unassigned (`domainId: null`).
+  const backToUnassigned = domainWorkspaceDropTarget({
+    zones,
+    rows,
+    rowAt,
+    pointer: 20,
+    draggedDomainId: "people",
+    draggedDepth: 0,
+    dx: 0,
+  });
+  assert.equal(backToUnassigned?.kind, "domain");
+  if (backToUnassigned?.kind === "domain") assert.equal(backToUnassigned.domainId, null);
+
+  // 5. Dropping at the bottom of People (same domain) stays in People with beforeKey=null — NEVER teleports to VMS!
+  const bottomOfPeople = domainWorkspaceDropTarget({
+    zones,
+    rows,
+    rowAt,
+    pointer: 148,
+    draggedDomainId: "people",
+    draggedDepth: 0,
+    dx: 0,
+  });
+  assert.equal(bottomOfPeople?.kind, "place");
+  if (bottomOfPeople?.kind === "place") {
+    assert.equal(bottomOfPeople.domainId, "people");
+    assert.equal(bottomOfPeople.beforeKey, null);
+    assert.equal(bottomOfPeople.parentKey, null);
+  }
+
+  // 6. Dropping a root onto its OWN domain header is a no-op (`null`).
+  const ownHeaderAsRoot = domainWorkspaceDropTarget({
+    zones,
+    rows,
+    rowAt,
+    pointer: 56,
+    draggedDomainId: "people",
+    draggedDepth: 0,
+    dx: 0,
+  });
+  assert.equal(ownHeaderAsRoot, null);
+
+  // 7. Dropping a NESTED child (depth=1) onto its OWN domain header OR another domain detaches it (`willDetach: true`).
+  const ownHeaderAsChild = domainWorkspaceDropTarget({
+    zones,
+    rows,
+    rowAt,
+    pointer: 56,
+    draggedDomainId: "people",
+    draggedDepth: 1,
+    dx: 0,
+  });
+  assert.equal(ownHeaderAsChild?.kind, "domain");
+  if (ownHeaderAsChild?.kind === "domain") {
+    assert.equal(ownHeaderAsChild.domainId, "people");
+    assert.equal(ownHeaderAsChild.willDetach, true);
+  }
 });

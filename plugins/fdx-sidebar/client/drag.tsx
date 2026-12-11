@@ -9,12 +9,22 @@ import {
   type PanResponderGestureState,
   Platform,
   type ScrollView,
+  Text,
   View,
   type ViewStyle,
 } from "react-native";
+import { withAlpha } from "../shared/colors";
 import { MAX_HIERARCHY_DEPTH_DEFAULT, type MaxHierarchyDepth } from "../shared/forest";
-import { type DropTarget, type Span, type TreeRow, workspaceDropTarget } from "./drop-target";
-import { suppressInfoCards, swallowNextClick, watchMouseDrag } from "./web";
+import {
+  type DomainTreeRow,
+  type DomainZone,
+  type DropTarget,
+  type Span,
+  type TreeRow,
+  domainWorkspaceDropTarget,
+  workspaceDropTarget,
+} from "./drop-target";
+import { setDraggingCursor, suppressInfoCards, swallowNextClick, useEscapeKey, watchMouseDrag } from "./web";
 
 // This plugin typechecks without the DOM library. Declare only what this module uses.
 interface DomNode {
@@ -29,7 +39,8 @@ const isDomNode = (value: unknown): value is DomNode =>
 /**
  * What is being dragged: a group (reorder), a subgroup (reorder among its parent's subgroups), a project
  * (reorder within its group, subgroup, or ungrouped, or move to another group or subgroup), a pinned
- * workspace (reorder), or a workspace within its project (reorder, or nest under another workspace).
+ * workspace (reorder), or a workspace within its project (reorder, nest under another workspace, or move
+ * to a domain in Focus mode).
  * A project's or workspace's `groupId` is the group or subgroup the project sits in directly.
  */
 export type DragItem =
@@ -39,9 +50,27 @@ export type DragItem =
   | { kind: "pinned"; key: string }
   | { kind: "workspace"; key: string; projectKey: string; groupId: string | null };
 
-/** A workspace block's offset inside its parent workspace's block, or inside its project block at the top level. */
+/** Focus-mode domain metadata provided to the drag controller so workspaces can drop cleanly into domains. */
+export interface FocusDomainDragConfig {
+  readonly projectKey: string;
+  readonly zones: readonly {
+    /** Stable layout key registered via `onDomainSectionLayout` / `onDomainHeaderLayout`. */
+    readonly key: string;
+    /** Domain id, or `null` for Unassigned. */
+    readonly domainId: string | null;
+    /** Display label for the drop badge (e.g. "People", "Unassigned"). */
+    readonly label: string;
+    /** True for collapsed domains and bottom drop-tray chips. */
+    readonly headerOnly: boolean;
+  }[];
+  /** Resolves the current domain id (`null` for Unassigned) for any workspace row (root or descendant). */
+  domainOfWorkspace(workspaceKey: string): string | null;
+}
+
+/** A workspace block's offset inside its parent workspace's block, domain section, or project block at the top level. */
 interface RowSpan extends Span {
   parent: string | null;
+  domainSectionKey: string | null;
 }
 
 interface Session {
@@ -81,10 +110,12 @@ const targetKey = (target: DropTarget): string => {
       return `position:${target.index}`;
     case "group":
       return `group:${target.groupId}`;
+    case "domain":
+      return `domain:${target.domainId}:${target.willDetach}`;
     case "nest":
       return `nest:${target.parentKey}`;
     case "place":
-      return `place:${target.parentKey}:${target.beforeKey}:${target.depth}`;
+      return `place:${target.parentKey}:${target.beforeKey}:${target.depth}:${target.domainId ?? ""}`;
   }
 };
 const sameTarget = (a: DropTarget | null, b: DropTarget | null) =>
@@ -93,6 +124,8 @@ const sameTarget = (a: DropTarget | null, b: DropTarget | null) =>
 /**
  * Drag state for the sidebar list. Positions come from `onLayout` (content coordinates of the ScrollView),
  * so the pointer is tracked as start position + drag distance + scroll since start.
+ * On web, tracked nodes are also measured directly against the ScrollView content root so intermediate
+ * wrappers, sticky headings, and newly mounted drop zones never drift by a single pixel.
  */
 export function useDragController({
   groupIds,
@@ -101,6 +134,7 @@ export function useDragController({
   pinnedKeys,
   projectKeys,
   workspaceRows,
+  focusDomains,
   maxDepth = MAX_HIERARCHY_DEPTH_DEFAULT,
   onDrop,
 }: {
@@ -116,6 +150,8 @@ export function useDragController({
   projectKeys(groupId: string | null): string[];
   /** A project's workspace rows as displayed (outside the Pinned section), depth first. */
   workspaceRows(projectKey: string): readonly TreeRow[];
+  /** Focus-mode domain zones for domain-aware workspace drag-and-drop. */
+  focusDomains?(): FocusDomainDragConfig | null;
   /** Maximum allowed hierarchy depth (default 3, configurable to 4). */
   maxDepth?: MaxHierarchyDepth;
   onDrop(item: DragItem, target: DropTarget): void;
@@ -125,10 +161,33 @@ export function useDragController({
   const [dragging, setDragging] = useState<DragItem | null>(null);
   const [armed, setArmed] = useState(false);
   const [target, setTarget] = useState<DropTarget | null>(null);
-  const live = useRef({ groupIds, subgroupIds, parentOf, pinnedKeys, projectKeys, workspaceRows, maxDepth, onDrop });
-  live.current = { groupIds, subgroupIds, parentOf, pinnedKeys, projectKeys, workspaceRows, maxDepth, onDrop };
+  const live = useRef({
+    groupIds,
+    subgroupIds,
+    parentOf,
+    pinnedKeys,
+    projectKeys,
+    workspaceRows,
+    focusDomains,
+    maxDepth,
+    onDrop,
+  });
+  live.current = {
+    groupIds,
+    subgroupIds,
+    parentOf,
+    pinnedKeys,
+    projectKeys,
+    workspaceRows,
+    focusDomains,
+    maxDepth,
+    onDrop,
+  };
   const session = useRef<Session | null>(null);
   const armedRef = useRef(false);
+  const contentRoot = useRef<DomNode | null>(null);
+  /** Web: exact content-space spans measured directly against `contentRoot` (0px wrapper drift). */
+  const contentSpans = useRef(new Map<string, Span>()).current;
   const layout = useRef({
     groups: new Map<string, Span>(),
     /** Group body offset inside its section. */
@@ -139,6 +198,12 @@ export function useDragController({
     subgroupBodies: new Map<string, number>(),
     /** Project offset inside its parent (a group or subgroup body, or the ungrouped zone). */
     projects: new Map<string, Span>(),
+    /** Focus-mode body wrapper offset inside its project DragBlock (native fallback). */
+    focusBody: 0,
+    /** Focus-mode domain section offsets inside focusBody (native fallback). */
+    domainSections: new Map<string, Span>(),
+    /** Focus-mode domain header offsets inside their domain section (native fallback). */
+    domainHeaders: new Map<string, Span>(),
     /** Handle (heading) height per item key. */
     headers: new Map<string, number>(),
     ungrouped: { y: 0, height: 0 } as Span,
@@ -147,7 +212,7 @@ export function useDragController({
     pinnedList: 0,
     /** Pinned row offset inside the rows container. */
     pinned: new Map<string, Span>(),
-    /** Workspace block offsets: inside the parent workspace's block, or the project block at the top level. */
+    /** Workspace block offsets: inside its parent workspace, domain section, or project block. */
     rows: new Map<string, RowSpan>(),
     viewport: 0,
     content: 0,
@@ -160,26 +225,66 @@ export function useDragController({
    */
   const nodes = useRef(new Map<string, { node: DomNode; apply(y: number, height: number): void }>()).current;
 
-  return useMemo(() => {
+  const controller = useMemo(() => {
+    /** True when `key` belongs to the lifted block so `translateY` never corrupts its recorded base span. */
+    const isLiftedNodeKey = (key: string): boolean => {
+      const active = session.current?.item;
+      if (!active) return false;
+      if (key === `header:${itemKey(active)}`) return true;
+      if (active.kind === "workspace") return key === `row:${active.key}`;
+      if (active.kind === "project") return key === `project:${active.key}`;
+      if (active.kind === "group") return key === `group:${active.id}`;
+      if (active.kind === "subgroup") return key === `subgroup:${active.id}`;
+      if (active.kind === "pinned") return key === `pinned:${active.key}`;
+      return false;
+    };
+
+    const measureContentSpan = (key: string, node: DomNode) => {
+      const root = contentRoot.current;
+      if (!IS_WEB || !root || !root.isConnected || !node.isConnected) return;
+      contentSpans.set(key, {
+        y: node.getBoundingClientRect().top - root.getBoundingClientRect().top,
+        height: node.offsetHeight,
+      });
+    };
+
     /** Applies a layout event and, on web, keeps the node for `remeasure`. */
     const track = (key: string, event: LayoutChangeEvent, apply: (y: number, height: number) => void) => {
       const { y, height } = event.nativeEvent.layout;
       apply(y, height);
       const node = (event.nativeEvent as unknown as { target?: unknown }).target;
-      if (IS_WEB && isDomNode(node)) nodes.set(key, { node, apply });
+      if (IS_WEB && isDomNode(node)) {
+        nodes.set(key, { node, apply });
+        if (!isLiftedNodeKey(key)) measureContentSpan(key, node);
+      }
     };
 
-    /** Web: measures every tracked element against its parent node, as react-native-web's `onLayout` does. */
-    const remeasure = () => {
+    /** Web: refreshes parent-relative and content-root-relative spans for all connected tracked nodes. */
+    const remeasure = (skipLifted = false) => {
       if (!IS_WEB) return;
+      const rootTop = contentRoot.current?.isConnected ? contentRoot.current.getBoundingClientRect().top : null;
       for (const [key, { node, apply }] of nodes) {
         const parent = node.parentElement;
         if (!node.isConnected || !parent) {
           nodes.delete(key);
+          contentSpans.delete(key);
           continue;
         }
-        apply(node.getBoundingClientRect().top - parent.getBoundingClientRect().top, node.offsetHeight);
+        if (skipLifted && isLiftedNodeKey(key)) continue;
+        const rectTop = node.getBoundingClientRect().top;
+        apply(rectTop - parent.getBoundingClientRect().top, node.offsetHeight);
+        if (rootTop !== null) {
+          contentSpans.set(key, { y: rectTop - rootTop, height: node.offsetHeight });
+        }
       }
+    };
+
+    const contentSpan = (key: string, fallback: () => Span | null): Span | null => {
+      if (IS_WEB) {
+        const direct = contentSpans.get(key);
+        if (direct) return direct;
+      }
+      return fallback();
     };
 
     const groupBodyTop = (groupId: string): number =>
@@ -202,37 +307,60 @@ export function useDragController({
       return containerTop(groupId) + own;
     };
 
+    const domainSectionTop = (zoneKey: string, focusProjectKey: string): number =>
+      projectTop(focusProjectKey, null) + layout.focusBody + (layout.domainSections.get(zoneKey)?.y ?? 0);
+
+    const domainHeaderTop = (zoneKey: string, focusProjectKey: string): number =>
+      domainSectionTop(zoneKey, focusProjectKey) + (layout.domainHeaders.get(zoneKey)?.y ?? 0);
+
     /**
      * Ungrouped drop zone. When no ungrouped project is rendered, the bottom of the last group is
      * still a valid place to drop a project to ungroup it; a small band there keeps that target
      * reachable instead of leaving a gap where no drop is detected at all.
      */
     const ungroupedBounds = (): Span | null => {
-      if (layout.ungrouped.height > 0) return layout.ungrouped;
+      if (layout.ungrouped.height > 0) return contentSpan("ungrouped", () => layout.ungrouped);
       const ids = live.current.groupIds;
-      const last = ids.length > 0 ? layout.groups.get(ids[ids.length - 1]) : null;
+      const lastId = ids.length > 0 ? ids[ids.length - 1] : null;
+      const last = lastId ? contentSpan(`group:${lastId}`, () => layout.groups.get(lastId) ?? null) : null;
       return last ? { y: last.y + last.height, height: 64 } : null;
     };
 
-    /** A workspace block's top in content coordinates, through its parent blocks. */
+    /** A workspace block's top in content coordinates, through its parent blocks (native fallback). */
     const rowTop = (key: string, projectKey: string, groupId: string | null): number => {
       let top = 0;
       let cursor: string | null = key;
+      let sectionKey: string | null = null;
       for (let hops = 0; cursor !== null && hops < 64; hops++) {
         const span = layout.rows.get(cursor);
         if (!span) break;
         top += span.y;
+        if (span.parent === null) sectionKey = span.domainSectionKey;
         cursor = span.parent;
       }
+      if (sectionKey !== null) return domainSectionTop(sectionKey, projectKey) + top;
       return projectTop(projectKey, groupId) + top;
     };
 
     const itemTop = (item: DragItem): number => {
-      if (item.kind === "group") return layout.groups.get(item.id)?.y ?? 0;
-      if (item.kind === "subgroup") return subgroupTop(item.id, item.parentId);
-      if (item.kind === "pinned") return layout.pinnedSection + layout.pinnedList + (layout.pinned.get(item.key)?.y ?? 0);
-      if (item.kind === "workspace") return rowTop(item.key, item.projectKey, item.groupId);
-      return projectTop(item.key, item.groupId);
+      if (item.kind === "group") return contentSpan(`group:${item.id}`, () => layout.groups.get(item.id) ?? null)?.y ?? 0;
+      if (item.kind === "subgroup")
+        return contentSpan(`subgroup:${item.id}`, () => ({ y: subgroupTop(item.id, item.parentId), height: 0 }))?.y ?? 0;
+      if (item.kind === "pinned") {
+        return (
+          contentSpan(`pinned:${item.key}`, () => ({
+            y: layout.pinnedSection + layout.pinnedList + (layout.pinned.get(item.key)?.y ?? 0),
+            height: 0,
+          }))?.y ?? 0
+        );
+      }
+      if (item.kind === "workspace") {
+        return (
+          contentSpan(`row:${item.key}`, () => ({ y: rowTop(item.key, item.projectKey, item.groupId), height: 0 }))?.y ??
+          0
+        );
+      }
+      return contentSpan(`project:${item.key}`, () => ({ y: projectTop(item.key, item.groupId), height: 0 }))?.y ?? 0;
     };
 
     /** A workspace drop, or null where it changes nothing or leaves the project. */
@@ -249,13 +377,69 @@ export function useDragController({
       }
       const draggedSubtreeHeight = maxSubDepth - self.depth;
       const rows = [...all.slice(0, start), ...all.slice(end)];
-      const projectSpan = layout.projects.get(item.projectKey);
-      const top = projectTop(item.projectKey, item.groupId);
-      if (projectSpan && (pointer < top || pointer > top + projectSpan.height + 24)) return null;
-      const rowAt = (key: string): Span | null => {
-        const height = layout.headers.get(itemKey({ ...item, key }));
-        return height === undefined ? null : { y: rowTop(key, item.projectKey, item.groupId), height };
-      };
+      const rowAt = (key: string): Span | null =>
+        contentSpan(`header:${itemKey({ ...item, key })}`, () => {
+          const height = layout.headers.get(itemKey({ ...item, key }));
+          return height === undefined ? null : { y: rowTop(key, item.projectKey, item.groupId), height };
+        });
+
+      const focus = live.current.focusDomains?.();
+      if (focus && focus.projectKey === item.projectKey) {
+        const zones: DomainZone[] = [];
+        for (const zone of focus.zones) {
+          const sectionSpan = contentSpan(`domainSection:${zone.key}`, () => {
+            const raw = layout.domainSections.get(zone.key);
+            return raw ? { y: domainSectionTop(zone.key, focus.projectKey), height: raw.height } : null;
+          });
+          if (!sectionSpan) continue;
+          const headerSpan = zone.headerOnly
+            ? null
+            : contentSpan(`domainHeader:${zone.key}`, () => {
+                const raw = layout.domainHeaders.get(zone.key);
+                return raw ? { y: domainHeaderTop(zone.key, focus.projectKey), height: raw.height } : null;
+              });
+          zones.push({
+            domainId: zone.domainId,
+            label: zone.label,
+            headerSpan,
+            sectionSpan,
+            headerOnly: zone.headerOnly,
+          });
+        }
+        const draggedDomainId = focus.domainOfWorkspace(item.key);
+        const domainRows: DomainTreeRow[] = rows.map((row) => ({
+          ...row,
+          domainId: focus.domainOfWorkspace(row.key),
+        }));
+        const next = domainWorkspaceDropTarget({
+          zones,
+          rows: domainRows,
+          rowAt,
+          pointer,
+          draggedDomainId,
+          draggedDepth: self.depth,
+          dx,
+          maxDepth: live.current.maxDepth,
+          draggedSubtreeHeight,
+        });
+        if (!next) return null;
+        if (next.kind === "domain") return next;
+        if (next.kind === "nest") return next.parentKey === self.parentKey ? null : next;
+        if (next.kind !== "place" || next.parentKey !== self.parentKey || (next.domainId ?? null) !== draggedDomainId) {
+          return next;
+        }
+        const siblings = all
+          .filter((row) => row.parentKey === self.parentKey && focus.domainOfWorkspace(row.key) === draggedDomainId)
+          .map((row) => row.key);
+        const after = siblings[siblings.indexOf(item.key) + 1] ?? null;
+        return next.beforeKey === after ? null : next;
+      }
+
+      const projectSpan = contentSpan(`project:${item.projectKey}`, () => {
+        const raw = layout.projects.get(item.projectKey);
+        return raw ? { y: projectTop(item.projectKey, item.groupId), height: raw.height } : null;
+      });
+      if (projectSpan && (pointer < projectSpan.y || pointer > projectSpan.y + projectSpan.height + 24)) return null;
       const next = workspaceDropTarget(
         rows,
         rowAt,
@@ -279,8 +463,11 @@ export function useDragController({
         const keys = live.current.pinnedKeys;
         const index = keys.filter((key) => {
           if (key === item.key) return false;
-          const span = layout.pinned.get(key);
-          return span ? layout.pinnedSection + layout.pinnedList + span.y + span.height / 2 < pointer : false;
+          const span = contentSpan(`pinned:${key}`, () => {
+            const raw = layout.pinned.get(key);
+            return raw ? { y: layout.pinnedSection + layout.pinnedList + raw.y, height: raw.height } : null;
+          });
+          return span ? span.y + span.height / 2 < pointer : false;
         }).length;
         return index === keys.indexOf(item.key) ? null : { kind: "position", index };
       }
@@ -289,8 +476,11 @@ export function useDragController({
         const keys = live.current.subgroupIds(item.parentId);
         const index = keys.filter((id) => {
           if (id === item.id) return false;
-          const span = layout.subgroups.get(id);
-          return span ? subgroupTop(id, item.parentId) + span.height / 2 < pointer : false;
+          const span = contentSpan(`subgroup:${id}`, () => {
+            const raw = layout.subgroups.get(id);
+            return raw ? { y: subgroupTop(id, item.parentId), height: raw.height } : null;
+          });
+          return span ? span.y + span.height / 2 < pointer : false;
         }).length;
         return index === keys.indexOf(item.id) ? null : { kind: "position", index };
       }
@@ -298,7 +488,7 @@ export function useDragController({
       if (item.kind === "group") {
         const others = ids.filter((id) => id !== item.id);
         const index = others.filter((id) => {
-          const span = layout.groups.get(id);
+          const span = contentSpan(`group:${id}`, () => layout.groups.get(id) ?? null);
           return span ? span.y + span.height / 2 < pointer : false;
         }).length;
         return index === ids.indexOf(item.id) ? null : { kind: "position", index };
@@ -307,7 +497,7 @@ export function useDragController({
       // groups, above the first group, and in the ungrouped area, where a drop silently does nothing.
       const zones: { id: string | null; span: Span }[] = [];
       for (const id of ids) {
-        const span = layout.groups.get(id);
+        const span = contentSpan(`group:${id}`, () => layout.groups.get(id) ?? null);
         if (span) zones.push({ id, span });
       }
       const ungrouped = ungroupedBounds();
@@ -329,9 +519,11 @@ export function useDragController({
         // Over one of the group's subgroups (heading or body): that subgroup is the destination.
         const parentId = destination;
         for (const id of live.current.subgroupIds(parentId)) {
-          const span = layout.subgroups.get(id);
-          const top = subgroupTop(id, parentId);
-          if (span && pointer >= top && pointer < top + span.height) destination = id;
+          const span = contentSpan(`subgroup:${id}`, () => {
+            const raw = layout.subgroups.get(id);
+            return raw ? { y: subgroupTop(id, parentId), height: raw.height } : null;
+          });
+          if (span && pointer >= span.y && pointer < span.y + span.height) destination = id;
         }
       }
       if (destination === item.groupId) {
@@ -339,8 +531,11 @@ export function useDragController({
         const keys = live.current.projectKeys(item.groupId);
         const index = keys.filter((key) => {
           if (key === item.key) return false;
-          const span = layout.projects.get(key);
-          return span ? projectTop(key, item.groupId) + span.height / 2 < pointer : false;
+          const span = contentSpan(`project:${key}`, () => {
+            const raw = layout.projects.get(key);
+            return raw ? { y: projectTop(key, item.groupId), height: raw.height } : null;
+          });
+          return span ? span.y + span.height / 2 < pointer : false;
         }).length;
         return index === keys.indexOf(item.key) ? null : { kind: "position", index };
       }
@@ -397,10 +592,16 @@ export function useDragController({
       const blockKey = item.kind === "group" ? `group:${item.id}` : item.kind === "project" ? `project:${item.key}` : null;
       const block = blockKey ? nodes.get(blockKey)?.node.getBoundingClientRect() : undefined;
       if (rect && block) stuck = Math.max(0, rect.top - block.top);
+      // On web, measure `startPointer` directly against the ScrollView content root so intermediate
+      // padding/wrapper views never introduce vertical pointer drift.
+      const directStartPointer =
+        IS_WEB && typeof pageY === "number" && Number.isFinite(pageY) && contentRoot.current?.isConnected
+          ? pageY - contentRoot.current.getBoundingClientRect().top
+          : null;
       session.current = {
         item,
         startScroll: layout.scrollY,
-        startPointer: itemTop(item) + stuck + grab,
+        startPointer: directStartPointer ?? itemTop(item) + stuck + grab,
         stuck,
         dx: 0,
         dy: 0,
@@ -411,6 +612,7 @@ export function useDragController({
       setTarget(null);
       setDragging(item);
       suppressInfoCards(true);
+      setDraggingCursor(true);
     };
 
     const end = (commit: boolean) => {
@@ -421,6 +623,7 @@ export function useDragController({
       clearInterval(s.timer);
       session.current = null;
       suppressInfoCards(false);
+      setDraggingCursor(false);
       swallowNextClick();
       translate.setValue(0);
       setDragging(null);
@@ -457,6 +660,14 @@ export function useDragController({
         update();
       },
       end,
+      /** Refreshes non-lifted element bounds after dynamic drag-only drop zones mount. */
+      remeasureNonLifted() {
+        remeasure(true);
+      },
+      /** Current vertical scroll offset of the sidebar ScrollView. */
+      scrollY(): number {
+        return layout.scrollY;
+      },
       isDragging(item: DragItem): boolean {
         return dragging !== null && itemKey(dragging) === itemKey(item);
       },
@@ -478,44 +689,93 @@ export function useDragController({
       insertionY(index: number, draggedId: string): number | null {
         const others = live.current.groupIds.filter((id) => id !== draggedId);
         const before = others[index];
-        if (before) return (layout.groups.get(before)?.y ?? 0) + 6;
-        const last = layout.groups.get(others[others.length - 1] ?? "");
+        if (before) {
+          const span = contentSpan(`group:${before}`, () => layout.groups.get(before) ?? null);
+          return (span?.y ?? 0) + 6;
+        }
+        const lastId = others[others.length - 1] ?? "";
+        const last = lastId ? contentSpan(`group:${lastId}`, () => layout.groups.get(lastId) ?? null) : null;
         return last ? last.y + last.height : null;
       },
       /** Top of the insertion line for a subgroup drop among its parent's subgroups, in content coordinates. */
       subgroupInsertionY(index: number, item: Extract<DragItem, { kind: "subgroup" }>): number | null {
         const others = live.current.subgroupIds(item.parentId).filter((id) => id !== item.id);
         const before = others[index];
-        if (before !== undefined && layout.subgroups.has(before)) return subgroupTop(before, item.parentId);
+        if (before !== undefined && layout.subgroups.has(before)) {
+          const span = contentSpan(`subgroup:${before}`, () => ({ y: subgroupTop(before, item.parentId), height: 0 }));
+          return span?.y ?? null;
+        }
         const last = others[others.length - 1];
-        const span = last === undefined ? undefined : layout.subgroups.get(last);
-        return span && last !== undefined ? subgroupTop(last, item.parentId) + span.height : null;
+        const span =
+          last === undefined
+            ? null
+            : contentSpan(`subgroup:${last}`, () => {
+                const raw = layout.subgroups.get(last);
+                return raw ? { y: subgroupTop(last, item.parentId), height: raw.height } : null;
+              });
+        return span ? span.y + span.height : null;
       },
       /** Top of the insertion line for a pinned workspace drop, in content coordinates. */
       pinnedInsertionY(index: number, draggedKey: string): number | null {
         const others = live.current.pinnedKeys.filter((key) => key !== draggedKey);
-        const before = layout.pinned.get(others[index] ?? "");
-        if (before) return layout.pinnedSection + layout.pinnedList + before.y;
-        const last = layout.pinned.get(others[others.length - 1] ?? "");
-        return last ? layout.pinnedSection + layout.pinnedList + last.y + last.height : null;
+        const beforeId = others[index];
+        if (beforeId) {
+          const before = contentSpan(`pinned:${beforeId}`, () => {
+            const raw = layout.pinned.get(beforeId);
+            return raw ? { y: layout.pinnedSection + layout.pinnedList + raw.y, height: raw.height } : null;
+          });
+          if (before) return before.y;
+        }
+        const lastId = others[others.length - 1];
+        const last = lastId
+          ? contentSpan(`pinned:${lastId}`, () => {
+              const raw = layout.pinned.get(lastId);
+              return raw ? { y: layout.pinnedSection + layout.pinnedList + raw.y, height: raw.height } : null;
+            })
+          : null;
+        return last ? last.y + last.height : null;
       },
       /** Top of the insertion line for a project drop within its group (or ungrouped), in content coordinates. */
       projectInsertionY(index: number, item: Extract<DragItem, { kind: "project" }>): number | null {
         const others = live.current.projectKeys(item.groupId).filter((key) => key !== item.key);
         const before = others[index];
-        if (before !== undefined && layout.projects.has(before)) return projectTop(before, item.groupId);
+        if (before !== undefined && layout.projects.has(before)) {
+          const span = contentSpan(`project:${before}`, () => ({ y: projectTop(before, item.groupId), height: 0 }));
+          return span?.y ?? null;
+        }
         const last = others[others.length - 1];
-        const span = last === undefined ? undefined : layout.projects.get(last);
-        return span && last !== undefined ? projectTop(last, item.groupId) + span.height : null;
+        const span =
+          last === undefined
+            ? null
+            : contentSpan(`project:${last}`, () => {
+                const raw = layout.projects.get(last);
+                return raw ? { y: projectTop(last, item.groupId), height: raw.height } : null;
+              });
+        return span ? span.y + span.height : null;
       },
       /** Bounds to highlight for a project drop, in content coordinates. */
       dropBounds(groupId: string | null): Span | null {
         if (groupId === null) return ungroupedBounds();
         const parentId = live.current.parentOf(groupId);
-        if (!parentId) return layout.groups.get(groupId) ?? null;
-        const span = layout.subgroups.get(groupId);
-        return span ? { y: subgroupTop(groupId, parentId), height: span.height } : null;
+        if (!parentId) return contentSpan(`group:${groupId}`, () => layout.groups.get(groupId) ?? null);
+        return contentSpan(`subgroup:${groupId}`, () => {
+          const raw = layout.subgroups.get(groupId);
+          return raw ? { y: subgroupTop(groupId, parentId), height: raw.height } : null;
+        });
       },
+      onContentRootLayout(event: LayoutChangeEvent) {
+        const node = (event.nativeEvent as unknown as { target?: unknown }).target;
+        if (IS_WEB && isDomNode(node)) contentRoot.current = node;
+      },
+      onFocusBodyLayout(event: LayoutChangeEvent) {
+        track("focusBody", event, (y) => {
+          layout.focusBody = y;
+        });
+      },
+      onDomainSectionLayout: (zoneKey: string) => (event: LayoutChangeEvent) =>
+        track(`domainSection:${zoneKey}`, event, (y, height) => layout.domainSections.set(zoneKey, { y, height })),
+      onDomainHeaderLayout: (zoneKey: string) => (event: LayoutChangeEvent) =>
+        track(`domainHeader:${zoneKey}`, event, (y, height) => layout.domainHeaders.set(zoneKey, { y, height })),
       onGroupLayout: (id: string) => (event: LayoutChangeEvent) =>
         track(`group:${id}`, event, (y, height) => layout.groups.set(id, { y, height })),
       onGroupBodyLayout: (id: string) => (event: LayoutChangeEvent) =>
@@ -540,9 +800,11 @@ export function useDragController({
       },
       onPinnedLayout: (key: string) => (event: LayoutChangeEvent) =>
         track(`pinned:${key}`, event, (y, height) => layout.pinned.set(key, { y, height })),
-      /** A workspace block's layout; `parent` is the workspace whose block holds it, null at the top level. */
-      onWorkspaceLayout: (key: string, parent: string | null) => (event: LayoutChangeEvent) =>
-        track(`row:${key}`, event, (y, height) => layout.rows.set(key, { y, height, parent })),
+      /** A workspace block's layout; `parent` is the parent workspace key, `domainSectionKey` is the Focus domain wrapper key. */
+      onWorkspaceLayout:
+        (key: string, parent: string | null, domainSectionKey: string | null = null) =>
+        (event: LayoutChangeEvent) =>
+          track(`row:${key}`, event, (y, height) => layout.rows.set(key, { y, height, parent, domainSectionKey })),
       onUngroupedLayout(event: LayoutChangeEvent) {
         track("ungrouped", event, (y, height) => {
           layout.ungrouped = { y, height };
@@ -559,7 +821,32 @@ export function useDragController({
         update();
       },
     };
-  }, [armed, dragging, target, layout, nodes, translate]);
+  }, [armed, dragging, target, layout, nodes, contentSpans, translate]);
+
+  // Cancel any active drag cleanly on Escape (never leaking Escape to the open agent).
+  useEscapeKey(dragging !== null, () => controller.end(false));
+
+  // Once drag-only drop zones (e.g. empty saved domains / Unassigned tray) mount, measure them promptly.
+  useEffect(() => {
+    if (!dragging) return;
+    const timer = setTimeout(() => controller.remeasureNonLifted(), 0);
+    return () => clearTimeout(timer);
+  }, [dragging, controller]);
+
+  // Clean up cursor/info-card suppression if the sidebar unmounts mid-drag.
+  useEffect(
+    () => () => {
+      if (session.current) {
+        clearInterval(session.current.timer);
+        session.current = null;
+      }
+      suppressInfoCards(false);
+      setDraggingCursor(false);
+    },
+    [],
+  );
+
+  return controller;
 }
 
 export type DragController = ReturnType<typeof useDragController>;
@@ -657,9 +944,16 @@ export function DragBlock({
         lifted
           ? {
               zIndex: 10,
-              opacity: 0.9,
+              opacity: 0.95,
               borderRadius: 6,
+              borderWidth: 1,
+              borderColor: withAlpha(theme.colors.accent, 0.5),
               backgroundColor: theme.colors.surface1,
+              shadowColor: "#000000",
+              shadowOpacity: 0.22,
+              shadowRadius: 8,
+              shadowOffset: { width: 0, height: 3 },
+              elevation: 6,
               transform: [{ translateY: drag.translate }],
             }
           : raised
@@ -673,31 +967,151 @@ export function DragBlock({
 }
 
 /** A highlighted box: a group taking a project, or a workspace taking another as its child. */
-function DropBox({ top, height, left, theme }: { top: number; height: number; left: number; theme: PluginTheme }) {
+function DropBox({
+  top,
+  height,
+  left,
+  badge,
+  theme,
+}: {
+  top: number;
+  height: number;
+  left: number;
+  badge?: string;
+  theme: PluginTheme;
+}) {
   return (
-    <View
-      pointerEvents="none"
-      style={{
-        position: "absolute",
-        top,
-        height,
-        left,
-        right: 4,
-        borderRadius: 6,
-        borderWidth: 1,
-        borderColor: theme.colors.accent,
-        overflow: "hidden",
-      }}
-    >
-      <View style={{ flex: 1, backgroundColor: theme.colors.accent, opacity: 0.1 }} />
-    </View>
+    <>
+      <View
+        pointerEvents="none"
+        style={{
+          position: "absolute",
+          zIndex: 5,
+          top,
+          height,
+          left,
+          right: 4,
+          borderRadius: 6,
+          borderWidth: 1.5,
+          borderColor: theme.colors.accent,
+          overflow: "hidden",
+        }}
+      >
+        <View style={{ flex: 1, backgroundColor: theme.colors.accent, opacity: 0.1 }} />
+      </View>
+      {badge ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            zIndex: 15,
+            top: top + Math.max(2, Math.round((height - 18) / 2)),
+            right: 10,
+            paddingHorizontal: 6,
+            paddingVertical: 1,
+            borderRadius: 999,
+            backgroundColor: theme.colors.accent,
+          }}
+        >
+          <Text
+            numberOfLines={1}
+            style={{
+              color: theme.colors.accentForeground,
+              fontSize: 10,
+              lineHeight: 14,
+              fontWeight: "600",
+            }}
+          >
+            {badge}
+          </Text>
+        </View>
+      ) : null}
+    </>
+  );
+}
+
+/** A highlighted domain target frame with a clear floating pill badge so domain drops are unmistakable. */
+function DomainDropBox({
+  top,
+  height,
+  scrollY,
+  badge,
+  theme,
+}: {
+  top: number;
+  height: number;
+  scrollY: number;
+  badge: string;
+  theme: PluginTheme;
+}) {
+  const defaultBadgeTop = top + Math.min(6, Math.max(2, Math.round((height - 20) / 2)));
+  const maxBadgeTop = Math.max(defaultBadgeTop, top + height - 24);
+  const badgeTop = Math.min(maxBadgeTop, Math.max(defaultBadgeTop, scrollY + 6));
+  return (
+    <>
+      <View
+        pointerEvents="none"
+        style={{
+          position: "absolute",
+          zIndex: 5,
+          top,
+          height,
+          left: 4,
+          right: 4,
+          borderRadius: 8,
+          borderWidth: 1.5,
+          borderColor: theme.colors.accent,
+          overflow: "hidden",
+        }}
+      >
+        <View style={{ flex: 1, backgroundColor: theme.colors.accent, opacity: 0.11 }} />
+      </View>
+      <View
+        pointerEvents="none"
+        style={{
+          position: "absolute",
+          zIndex: 15,
+          top: badgeTop,
+          right: 10,
+          maxWidth: 160,
+          paddingHorizontal: 8,
+          paddingVertical: 2,
+          borderRadius: 999,
+          backgroundColor: theme.colors.accent,
+        }}
+      >
+        <Text
+          numberOfLines={1}
+          style={{
+            color: theme.colors.accentForeground,
+            fontSize: 11,
+            lineHeight: 15,
+            fontWeight: "600",
+          }}
+        >
+          {badge}
+        </Text>
+      </View>
+    </>
   );
 }
 
 /** An insertion line starting with a ring at `left`, so a workspace drop shows the level it lands at. */
 function InsertionLine({ y, left, ring, theme }: { y: number; left: number; ring: boolean; theme: PluginTheme }) {
   return (
-    <View pointerEvents="none" style={{ position: "absolute", top: y - 3, left, right: 8, height: 6, flexDirection: "row", alignItems: "center" }}>
+    <View
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        zIndex: 15,
+        top: y - 3,
+        left,
+        right: 8,
+        height: 6,
+        flexDirection: "row",
+        alignItems: "center",
+      }}
+    >
       {ring ? <View style={{ width: 6, height: 6, borderRadius: 3, borderWidth: 1.5, borderColor: theme.colors.accent }} /> : null}
       <View style={{ flex: 1, height: 2, borderRadius: 1, backgroundColor: theme.colors.accent }} />
     </View>
@@ -705,26 +1119,42 @@ function InsertionLine({ y, left, ring, theme }: { y: number; left: number; ring
 }
 
 /**
- * Drop indicator inside the ScrollView content: insertion line for reorders, highlight for a project moving to
- * another group or a workspace nesting under another. `workspaceInset` is the content x of a workspace row's status
- * dot at a tree depth, in the dragged workspace's project.
+ * Drop indicator inside the ScrollView content: insertion line for reorders, highlighted box for a project
+ * moving to another group, a workspace nesting under another, or a workspace moving to a Focus-mode domain.
+ * `workspaceInset` is the content x of a workspace row's status dot at a tree depth, in the dragged workspace's project.
  */
 export function DropIndicator({
   drag,
   theme,
   workspaceInset,
+  nestLabel,
+  detachLabel,
 }: {
   drag: DragController;
   theme: PluginTheme;
   workspaceInset(item: Extract<DragItem, { kind: "workspace" }>, depth: number): number;
+  nestLabel?: string;
+  detachLabel?: string;
 }) {
   const { dragging, target } = drag;
   if (!dragging || !target) return null;
+  if (dragging.kind === "workspace" && target.kind === "domain") {
+    const badge = target.willDetach && detachLabel ? `${detachLabel} → ${target.label}` : `→ ${target.label}`;
+    return <DomainDropBox top={target.y} height={target.height} scrollY={drag.scrollY()} badge={badge} theme={theme} />;
+  }
   if (dragging.kind === "workspace" && target.kind === "place") {
     return <InsertionLine y={target.y} left={workspaceInset(dragging, target.depth) - 3} ring theme={theme} />;
   }
   if (dragging.kind === "workspace" && target.kind === "nest") {
-    return <DropBox top={target.y} height={target.height} left={workspaceInset(dragging, target.depth) - 8} theme={theme} />;
+    return (
+      <DropBox
+        top={target.y}
+        height={target.height}
+        left={workspaceInset(dragging, target.depth) - 8}
+        badge={nestLabel}
+        theme={theme}
+      />
+    );
   }
   if (target.kind === "position") {
     const y =

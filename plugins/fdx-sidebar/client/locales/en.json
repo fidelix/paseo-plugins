@@ -458,7 +458,9 @@
     "collapse": "Collapse {{name}}",
     "stale_one": "{{count}} idle for over 5 days",
     "stale_other": "{{count}} idle for over 5 days",
-    "assignFailed": "Could not move the workspace: {{error}}"
+    "assignFailed": "Could not move the workspace: {{error}}",
+    "dropNest": "Nest",
+    "dropDetach": "Detach"
   },
   "stage": {
     "heading": "{{stage}} · {{index}} of {{total}}",
