@@ -24,9 +24,20 @@ import { trackCursorBackgroundWork, type BackgroundWorkUpdate } from "./backgrou
 import {
   agentStoreDbPath,
   openLocalStore,
+  protectAgent,
+  releaseAgent,
   settleOrphanedRun,
   sqliteStateRoot,
 } from "./local-store.js";
+import {
+  DEFAULT_RETENTION_CONFIG,
+  resolveRetentionConfig,
+  type RetentionConfig,
+} from "./retention.js";
+import {
+  scheduleGlobalSweep,
+  scheduleStorePrune,
+} from "./retention-run.js";
 import { readCursorHistory } from "./history.js";
 import { renderAttachmentAsText } from "./prompt-attachments.js";
 import {
@@ -193,6 +204,12 @@ interface SessionState {
    * message of a fresh conversation. Cleared once Cursor accepts a turn.
    */
   pendingSystemPrompt: string | null;
+  /**
+   * Agent id this session currently protects from retention (see
+   * local-store.ts protectAgent), or null when unprotected. Set before a
+   * resume so retention cannot delete the agent mid-open.
+   */
+  protectedAgentId: string | null;
 }
 
 interface CompactionState {
@@ -254,18 +271,11 @@ function storeRoot(config: Pick<ProviderSessionConfig, "env">): string {
   return path.join(base, "paseo-plugin");
 }
 
-/** SQLite store for the session's workspace (see local-store.ts). */
-async function openStore(
+/** State root of a session's workspace store (see local-store.ts). */
+function stateRootFor(
   config: Pick<ProviderSessionConfig, "env" | "cwd">,
-): Promise<CursorLocalAgentStore> {
-  const root = storeRoot(config);
-  try {
-    return await openLocalStore(root, config.cwd);
-  } catch (error) {
-    throw new Error(
-      `Cursor local store is unusable at ${sqliteStateRoot(root, config.cwd)}: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
+): string {
+  return sqliteStateRoot(storeRoot(config), config.cwd);
 }
 
 /** SQLite files sized in the diagnostics record of a turn that ends badly. */
@@ -358,11 +368,31 @@ export function createCursorProvider(options: ProviderOptions = {}): {
   // Catalog cache lives at provider scope (not per connection) so a key
   // saved in the settings UI invalidates the keyless fallback everywhere.
   // Subscribe once per provider, not per connection.
+  // Retention config cache at provider scope, like the catalog: settings
+  // reads cross into the daemon in worker mode, and store opens are frequent.
+  // A settings change invalidates it via the same subscription below.
+  let retentionCache: { at: number; config: RetentionConfig } | null = null;
+  async function readRetentionConfig(): Promise<RetentionConfig> {
+    if (retentionCache && Date.now() - retentionCache.at < 60_000) {
+      return retentionCache.config;
+    }
+    let stored: Parameters<typeof resolveRetentionConfig>[0];
+    try {
+      const state = settings ? await settings.read() : undefined;
+      if (state?.status === "ready") stored = state.values;
+    } catch {
+      // Fall through to env + defaults in resolveRetentionConfig.
+    }
+    const config = resolveRetentionConfig(stored);
+    retentionCache = { at: Date.now(), config };
+    return config;
+  }
   let settingsUnsubscribe: (() => void) | null = null;
   function watchSettings(): void {
     if (settingsUnsubscribe || !settings) return;
     settingsUnsubscribe = settings.subscribe(() => {
       discoveredModels = null;
+      retentionCache = null;
     });
   }
   function unwatchSettings(): void {
@@ -396,6 +426,11 @@ export function createCursorProvider(options: ProviderOptions = {}): {
         }
       });
       watchSettings();
+      // Bound local store growth: sweep every workspace store once now and
+      // daily after (idempotent per process; see server/retention.ts). The
+      // default root is the daemon-env one; per-agent store roots are pruned
+      // from openStore instead.
+      scheduleGlobalSweep(storeRoot({ env: {} }), readRetentionConfig);
       const catalogStore = {
         read: () => discoveredModels,
         write: (models: ProviderModel[], raw: CursorModelListItem[]) =>
@@ -410,6 +445,7 @@ export function createCursorProvider(options: ProviderOptions = {}): {
         catalogStore,
         request.capabilities.includes(CAN_STOP_RUNTIME),
         options.onBackgroundWork,
+        readRetentionConfig,
       );
       const originalClose = connection.close.bind(connection);
       return {
@@ -437,6 +473,7 @@ function createConnection(
   },
   supportsRuntimeVeto: boolean,
   onBackgroundWork: ProviderOptions["onBackgroundWork"],
+  resolveRetention: () => Promise<RetentionConfig>,
 ): {
   version: number;
   capabilities: readonly string[];
@@ -472,6 +509,49 @@ function createConnection(
     const found = sessions.get(id);
     if (!found) throw new Error(`Unknown Cursor session: ${id}`);
     return found;
+  }
+
+  /**
+   * SQLite store for a workspace (see local-store.ts), with the retention
+   * config applied: `persistRunEvents` is set on the shared store before
+   * the SDK builds adapters from it, and the store is scheduled for pruning
+   * (throttled inside scheduleStorePrune).
+   */
+  async function openStore(
+    config: Pick<ProviderSessionConfig, "env" | "cwd">,
+  ): Promise<CursorLocalAgentStore> {
+    const root = storeRoot(config);
+    const retention = await resolveRetention().catch(
+      () => DEFAULT_RETENTION_CONFIG,
+    );
+    try {
+      const store = await openLocalStore(root, config.cwd, {
+        persistRunEvents: retention.persistRunEvents,
+      });
+      scheduleStorePrune(sqliteStateRoot(root, config.cwd), resolveRetention);
+      return store;
+    } catch (error) {
+      throw new Error(
+        `Cursor local store is unusable at ${sqliteStateRoot(root, config.cwd)}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  /**
+   * Retention must never delete an agent with a live runtime here (see
+   * local-store.ts protectAgent). `protectedAgentId` tracks the one agent
+   * this session holds protection for, so re-protecting the same runtime
+   * (review-mode reopen, pre-resume protect) never double-counts, and
+   * closeAgent releases exactly what was taken.
+   */
+  function protectSessionAgent(state: SessionState): void {
+    const agentId = state.agent?.agentId;
+    if (!agentId || state.protectedAgentId === agentId) return;
+    if (state.protectedAgentId) {
+      releaseAgent(stateRootFor(state.config), state.protectedAgentId);
+    }
+    protectAgent(stateRootFor(state.config), agentId);
+    state.protectedAgentId = agentId;
   }
 
   /**
@@ -853,6 +933,7 @@ function createConnection(
           reconnect: null,
           contextMaxTokens: null,
           pendingSystemPrompt: null,
+          protectedAgentId: null,
         };
         sessions.set(input.sessionId, state);
         try {
@@ -1022,8 +1103,9 @@ function createConnection(
     const agentId = state.agent.agentId;
     const apiKey = await readKey(state.config);
     const store = await openStore(state.config);
-    await closeAgent(state);
+    await closeAgent(state, { keepProtection: true });
     state.agent = await resumeAgent(state, agentId, apiKey, store);
+    protectSessionAgent(state);
     state.runtimeAutoReview = autoReview;
   }
 
@@ -1049,13 +1131,19 @@ function createConnection(
     history: "replay" | "skip",
   ): Promise<void> {
     const { Agent } = loadCursorSdk();
+    const persistedAgentId = persistence
+      ? persistenceSchema.parse(persistence).data.agentId
+      : undefined;
+    // Protect before the store opens (openStore schedules a retention prune
+    // that could otherwise plan this agent before its runtime exists).
+    if (persistedAgentId) {
+      protectAgent(stateRootFor(config), persistedAgentId);
+      state.protectedAgentId = persistedAgentId;
+    }
     // Explicit key when configured; otherwise omit so the SDK falls back to
     // CURSOR_API_KEY / stored login itself.
     const apiKey = await readKey(config);
     const store = await openStore(config);
-    const persistedAgentId = persistence
-      ? persistenceSchema.parse(persistence).data.agentId
-      : undefined;
     if (persistedAgentId) await settleOrphan(store, persistedAgentId);
     const hasExistingTurns = persistedAgentId
       ? await hasSavedTurns(store, persistedAgentId)
@@ -1077,6 +1165,7 @@ function createConnection(
           })
     ) as CursorAgent;
     state.agent = agent;
+    protectSessionAgent(state);
     state.runtimeAutoReview = autoReview;
     state.pendingSystemPrompt = hasExistingTurns
       ? null
@@ -2246,15 +2335,25 @@ function createConnection(
     }
   }
 
-  async function closeAgent(state: SessionState): Promise<void> {
+  async function closeAgent(
+    state: SessionState,
+    opts?: { keepProtection?: boolean },
+  ): Promise<void> {
     state.backgroundWork?.close();
     state.backgroundWork = undefined;
+    const agent = state.agent as
+      (CursorAgent & { [Symbol.asyncDispose]?: () => Promise<void> }) | null;
     try {
-      const agent = state.agent as
-        (CursorAgent & { [Symbol.asyncDispose]?: () => Promise<void> }) | null;
       await agent?.[Symbol.asyncDispose]?.();
     } catch {
       state.agent?.close();
+    }
+    // Review-mode reopen passes keepProtection: the same agent is resumed
+    // right after, and dropping protection in between would let retention
+    // delete it mid-reopen.
+    if (!opts?.keepProtection && state.protectedAgentId) {
+      releaseAgent(stateRootFor(state.config), state.protectedAgentId);
+      state.protectedAgentId = null;
     }
     state.agent = null;
   }
@@ -2387,6 +2486,7 @@ function createConnection(
       local: localOptions(state, store),
       mcpServers: toMcpServers(state.config),
     })) as CursorAgent;
+    protectSessionAgent(state);
     state.runtimeAutoReview = isAutoReviewMode(state.config.mode);
     state.pendingSystemPrompt = normalizeSystemPrompt(state.config.systemPrompt);
     if (state.config.persist) {

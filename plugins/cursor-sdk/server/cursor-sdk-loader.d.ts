@@ -48,9 +48,30 @@ export interface CursorCheckpointRef {
 }
 
 export interface CursorLocalAgentStore {
+  /**
+   * Read by the SDK's store adapters at Agent.create/resume time: when
+   * exactly `false`, the SDK never appends run events (the durable
+   * `run_events` log). Live streaming is unaffected; the plugin replays
+   * history from checkpoints, not run events. Mutating the opened store is
+   * enough — adapters built afterwards pick the value up.
+   */
+  persistRunEvents?: boolean;
   agents: {
     get(input: { agentId: string }): Promise<CursorLocalAgentDocument | null>;
     update(input: { agent: CursorLocalAgentDocument }): Promise<unknown>;
+    /**
+     * Deletes the agent rows matching the filter (an empty filter matches
+     * every agent) and cascades to their runs, run events, and checkpoint
+     * blobs. Throws when nothing matches or when an agent's active run is
+     * not terminal.
+     */
+    delete(input: {
+      filter: { agentIds?: readonly string[]; cwd?: string };
+    }): Promise<void>;
+    /** Agents sorted by updatedAt descending, paged by an opaque cursor. */
+    list(input?: {
+      filter?: { cursor?: string; limit?: number; cwd?: string };
+    }): Promise<{ items: CursorLocalAgentDocument[]; nextCursor?: string }>;
   };
   runs: {
     get(input: { agentId: string; runId: string }): Promise<CursorLocalAgentRunDocument | null>;

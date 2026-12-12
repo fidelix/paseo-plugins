@@ -48,6 +48,8 @@ function fixture() {
         latestCheckpoint: { rootBlobId: root.toString("hex") },
       }),
       update: async () => assert.fail("replay must not write to the store"),
+      delete: async () => assert.fail("replay must not write to the store"),
+      list: async () => assert.fail("replay should not list agents"),
     },
     runs: {
       get: async () => assert.fail("replay should not read runs"),
