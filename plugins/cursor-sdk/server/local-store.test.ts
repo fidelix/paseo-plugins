@@ -10,7 +10,7 @@ import type {
   CursorLocalAgentStore,
 } from "./cursor-sdk-loader.js";
 // @ts-expect-error: `.ts` specifier required so node --test type-stripping resolves it (tsc Bundler mode maps extensionless/`.js`)
-import { agentStoreDbPath, settleOrphanedRun, sqliteStateRoot } from "./local-store.ts";
+import { agentStoreDbPath, agentStoreDbPathAt, hasProtectedAgents, isAgentProtected, protectAgent, releaseAgent, settleOrphanedRun, sqliteStateRoot } from "./local-store.ts";
 
 function memoryStore() {
   const agents = new Map<string, CursorLocalAgentDocument>();
@@ -19,6 +19,10 @@ function memoryStore() {
     agents: {
       get: async ({ agentId }) => agents.get(agentId) ?? null,
       update: async ({ agent }) => void agents.set(agent.agentId, agent),
+      delete: async ({ filter }) => {
+        for (const id of filter.agentIds ?? []) agents.delete(id);
+      },
+      list: async () => ({ items: [...agents.values()] }),
     },
     runs: {
       get: async ({ agentId, runId }) => runs.get(`${agentId}/${runId}`) ?? null,
@@ -70,4 +74,27 @@ it("names the agent database the way the SDK does", () => {
   const db = agentStoreDbPath("/state", "/work/repo", "agent-1");
   assert.match(db, /agent-[0-9a-f]{64}\/store\.db$/);
   assert.equal(path.dirname(path.dirname(path.dirname(db))), sqliteStateRoot("/state", "/work/repo"));
+  assert.equal(db, agentStoreDbPathAt(sqliteStateRoot("/state", "/work/repo"), "agent-1"));
+});
+
+describe("agent protection registry", () => {
+  it("refcounts per state root and agent", () => {
+    const root = sqliteStateRoot("/state", "/work/repo");
+    assert.equal(isAgentProtected(root, "a"), false);
+    assert.equal(hasProtectedAgents(root), false);
+    protectAgent(root, "a");
+    protectAgent(root, "a");
+    protectAgent(root, "b");
+    assert.equal(isAgentProtected(root, "a"), true);
+    assert.equal(hasProtectedAgents(root), true);
+    releaseAgent(root, "a");
+    assert.equal(isAgentProtected(root, "a"), true);
+    releaseAgent(root, "a");
+    assert.equal(isAgentProtected(root, "a"), false);
+    assert.equal(isAgentProtected(root, "b"), true);
+    releaseAgent(root, "b");
+    releaseAgent(root, "b");
+    assert.equal(hasProtectedAgents(root), false);
+    assert.equal(isAgentProtected(sqliteStateRoot("/state", "/work/other"), "a"), false);
+  });
 });

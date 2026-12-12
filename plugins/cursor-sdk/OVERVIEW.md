@@ -47,7 +47,7 @@ The built-in provider is still the better fit if you want to approve each tool c
 - Prompts, attached images, the files and command output the agent's tools read, and the conversation go to Cursor under your account, as they do when you use Cursor directly.
 - A pasted API key is saved in this plugin's settings on the Paseo host, in plain text in the daemon's data folder. Apps connected to that host load it into the settings screen, where it stays masked. **Sign in with Cursor** saves the key in `~/.cursor/sdk/auth.json` on the daemon host.
 - To list team and Cursor commands, the plugin exchanges the key it runs with for a token at Cursor's backend and asks for both lists when an agent opens, at most once every 10 minutes per key.
-- Sessions are stored in SQLite databases under `~/.cursor/sdk/paseo-plugin/sqlite` on the daemon host, one per workspace folder. Set `CURSOR_SDK_STATE_ROOT` to move them.
+- Sessions are stored in SQLite databases under `~/.cursor/sdk/paseo-plugin/sqlite` on the daemon host, one per workspace folder. Set `CURSOR_SDK_STATE_ROOT` to move them. Stored sessions untouched for 30 days (configurable) are deleted automatically, each workspace store is capped at about 4 GB, and run-event logging is off by default, so the store cannot grow without bound. Tune this under **Local store retention** in the Cursor settings screen.
 - The plugin writes local diagnostics, such as timings, connection events, and error details, to `~/.cursor/sdk/paseo-plugin/diagnostics`, with 14 days of retention and 64 MB per day. Diagnostics never contain prompts, output, or credentials, and are not sent anywhere. Set `CURSOR_PROVIDER_DIAGNOSTICS=0` to turn them off.
 
 ## Limits

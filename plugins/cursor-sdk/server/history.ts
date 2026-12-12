@@ -55,6 +55,15 @@ export async function* readCursorHistory(
           async update() {
             throw new Error("Cursor history snapshot is read-only");
           },
+          async delete() {
+            throw new Error("Cursor history snapshot is read-only");
+          },
+          async list(input) {
+            if (input?.filter?.cwd && input.filter.cwd !== cwd) {
+              return { items: [] };
+            }
+            return { items: [snapshot] };
+          },
           async get(input) {
             return input.agentId === agentId ? snapshot : null;
           },

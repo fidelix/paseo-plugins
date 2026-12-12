@@ -104,6 +104,47 @@ A run the store still marks active after the plugin process died (crash,
 reload) is cancelled on the next resume, so the agent does not fail with
 `Agent … already has active run`.
 
+#### Retention (auto-prune)
+
+The SDK never deletes anything: every agent keeps its checkpoint blobs,
+runs, and `run_events` rows forever, and one busy workspace grew to several
+gigabytes within days. `server/retention-run.ts` bounds the store instead:
+
+- **Age** — agents not updated within the retention window are deleted
+  whole, through the store's own `agents.delete` (cascading to runs, run
+  events, and checkpoint blobs). A non-terminal run from a dead process is
+  settled first. Agents live in this process are never deleted.
+- **Size** — while a workspace store (index database plus checkpoint blobs)
+  exceeds the cap, the oldest eligible agents go first.
+- **Run events off by default** — `persistRunEvents: false` stops the SDK
+  appending the durable `run_events` log, which was most of the index
+  database. This plugin replays history from checkpoints and streams live
+  runs in-process, so nothing observable changes; a run interrupted by a
+  plugin restart simply has no events to replay (its checkpoint is intact).
+- **VACUUM** — deleting rows does not shrink `index.db`; after a prune frees
+  at least 256 MB of index pages in an idle store, the index is vacuumed
+  (skipped when the volume lacks room for the working copy). Stores left
+  with no agents are removed whole, and orphan blob directories from
+  interrupted deletes are swept.
+
+Sweeps run on store open (throttled hourly per store), once shortly after
+provider start, and daily. Deleting a stored agent removes its conversation
+from the local store; resuming it afterwards fails, and Paseo's own
+timeline is unaffected.
+
+Configure in **Settings → Plugins → Cursor SDK → Local store retention**, or
+by daemon env (env wins over the settings screen):
+
+| Setting | Env | Default |
+| --- | --- | --- |
+| Retention days (`0` disables age pruning) | `CURSOR_SDK_STORE_RETENTION_DAYS` | `30` |
+| Max per workspace, MB (`0` disables the cap) | `CURSOR_SDK_STORE_MAX_MB` | `4096` |
+| Persist run events | `CURSOR_SDK_PERSIST_RUN_EVENTS` (`0`/`1`) | off |
+
+To reclaim space from an already-bloated store, set a short retention (for
+example 3 days) or a small cap, then reload the plugin: the startup sweep
+applies it within a minute. Raise the values again afterwards if desired.
+
 ### 4. Diagnostics
 
 The SDK discards its own retry logging for local runs, and `run.wait()` keeps only
@@ -211,7 +252,9 @@ jq -cs 'map(select(.kind=="loop_stall")) | sort_by(-.ms) | .[:10][] | {at,ms,sql
   runtime and drops provider-owned children; the durable SQLite record stays
   resumable via `Agent.resume`. Unarchive is a no-op validation. The SDK's
   **cloud-only `Agent.archive` / `Agent.unarchive` / `Agent.delete` statics are
-  unused** — nothing is ever deleted server-side by this provider.
+  unused** — nothing is ever deleted server-side by this provider. Locally,
+  retention (above) may delete the stored record of an archived agent once it
+  ages past the retention window or the workspace store exceeds its cap.
 - **Node `>=22.13`** is required by `@cursor/sdk`, even though the daemon compiles
   the server bundle for an older Node target.
 - **Slash menu: disk catalog first, Cursor's commands a moment later.** The SDK

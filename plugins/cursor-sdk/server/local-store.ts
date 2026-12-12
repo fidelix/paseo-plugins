@@ -29,24 +29,150 @@ export function sqliteStateRoot(root: string, cwd: string): string {
 }
 
 /** `<stateRoot>/agents/agent-<sha256(agentId)>/store.db`, matching the SDK. */
-export function agentStoreDbPath(root: string, cwd: string, agentId: string): string {
+export function agentStoreDbPathAt(stateRoot: string, agentId: string): string {
   const digest = createHash("sha256").update(agentId).digest("hex");
-  return path.join(sqliteStateRoot(root, cwd), "agents", `agent-${digest}`, "store.db");
+  return path.join(stateRoot, "agents", `agent-${digest}`, "store.db");
 }
 
-export function openLocalStore(root: string, cwd: string): Promise<CursorLocalAgentStore> {
-  const stateRoot = sqliteStateRoot(root, cwd);
-  let store = openStores.get(stateRoot);
-  if (!store) {
+/** `<stateRoot>/agents/agent-<sha256(agentId)>/store.db`, matching the SDK. */
+export function agentStoreDbPath(root: string, cwd: string, agentId: string): string {
+  return agentStoreDbPathAt(sqliteStateRoot(root, cwd), agentId);
+}
+
+/**
+ * Per-state-root async lock. Retention (server/retention.ts) holds it while
+ * disposing a store to VACUUM or remove its directory; store creation takes
+ * it too, so an open never races that teardown. Cache hits skip the lock.
+ */
+const storeLocks = new Map<string, Promise<void>>();
+
+export async function withStoreLock<T>(
+  stateRoot: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const previous = storeLocks.get(stateRoot) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const queued = previous.then(() => current);
+  storeLocks.set(stateRoot, queued);
+  await previous.catch(() => undefined);
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (storeLocks.get(stateRoot) === queued) storeLocks.delete(stateRoot);
+  }
+}
+
+/**
+ * Live agents retention must never delete, refcounted per state root: every
+ * session open protects its agent until its runtime closes, so overlapping
+ * sessions on one agent (or a review-mode reopen) stay protected throughout.
+ */
+const protectedAgents = new Map<string, Map<string, number>>();
+
+export function protectAgent(stateRoot: string, agentId: string): void {
+  let perRoot = protectedAgents.get(stateRoot);
+  if (!perRoot) protectedAgents.set(stateRoot, (perRoot = new Map()));
+  perRoot.set(agentId, (perRoot.get(agentId) ?? 0) + 1);
+}
+
+export function releaseAgent(stateRoot: string, agentId: string): void {
+  const perRoot = protectedAgents.get(stateRoot);
+  if (!perRoot) return;
+  const count = (perRoot.get(agentId) ?? 0) - 1;
+  if (count > 0) perRoot.set(agentId, count);
+  else perRoot.delete(agentId);
+  if (perRoot.size === 0) protectedAgents.delete(stateRoot);
+}
+
+export function isAgentProtected(stateRoot: string, agentId: string): boolean {
+  return (protectedAgents.get(stateRoot)?.get(agentId) ?? 0) > 0;
+}
+
+/** True while any agent in this state root is live in this process. */
+export function hasProtectedAgents(stateRoot: string): boolean {
+  return (protectedAgents.get(stateRoot)?.size ?? 0) > 0;
+}
+
+/** Snapshot of the agents retention must not delete in this state root. */
+export function protectedAgentIds(stateRoot: string): Set<string> {
+  return new Set(protectedAgents.get(stateRoot)?.keys() ?? []);
+}
+
+const persistWarnings = new Set<string>();
+
+/**
+ * Set `persistRunEvents` on the shared store object. The SDK reads it when
+ * it builds store adapters for Agent.create/resume, so applying it on every
+ * open is enough for the next runtime; live runtimes keep the value they
+ * were built with. Failure here only means run events keep being recorded.
+ */
+function applyPersistRunEvents(
+  store: CursorLocalAgentStore,
+  persist: boolean,
+  stateRoot: string,
+): void {
+  try {
+    store.persistRunEvents = persist;
+  } catch (error) {
+    if (persistWarnings.has(stateRoot)) return;
+    persistWarnings.add(stateRoot);
+    console.error(
+      `cursor-sdk provider: cannot set persistRunEvents on the local store (${error instanceof Error ? error.message : String(error)}); run events will keep being recorded`,
+    );
+  }
+}
+
+/**
+ * Open (or reuse) the store at an explicit state root. `workspaceRef` only
+ * scopes the SDK's adapters, which retention never builds, so sweeps may
+ * pass any value; the cache is keyed by state root either way.
+ */
+export function openStoreAt(
+  stateRoot: string,
+  workspaceRef: string,
+): Promise<CursorLocalAgentStore> {
+  const existing = openStores.get(stateRoot);
+  if (existing) return existing;
+  return withStoreLock(stateRoot, async () => {
+    const raced = openStores.get(stateRoot);
+    if (raced) return raced;
     const { SqliteLocalAgentStore } = loadCursorSdkSqlite();
-    store = SqliteLocalAgentStore.open({ workspaceRef: cwd, stateRoot });
+    const store = SqliteLocalAgentStore.open({ workspaceRef, stateRoot });
     // A failed open must not be cached: the next session retries it.
     store.catch(() => {
       if (openStores.get(stateRoot) === store) openStores.delete(stateRoot);
     });
     openStores.set(stateRoot, store);
+    return store;
+  });
+}
+
+export async function openLocalStore(
+  root: string,
+  cwd: string,
+  options?: { persistRunEvents?: boolean },
+): Promise<CursorLocalAgentStore> {
+  const stateRoot = sqliteStateRoot(root, cwd);
+  const store = await openStoreAt(stateRoot, cwd);
+  if (options?.persistRunEvents !== undefined) {
+    applyPersistRunEvents(store, options.persistRunEvents, stateRoot);
   }
   return store;
+}
+
+/**
+ * Evict and dispose one store. Callers doing teardown that must not race
+ * opens (VACUUM, directory removal) hold `withStoreLock` around this.
+ */
+export async function closeLocalStore(stateRoot: string): Promise<void> {
+  const store = openStores.get(stateRoot);
+  openStores.delete(stateRoot);
+  if (!store) return;
+  await store.then((opened) => opened.dispose?.()).catch(() => undefined);
 }
 
 export async function closeLocalStores(): Promise<void> {

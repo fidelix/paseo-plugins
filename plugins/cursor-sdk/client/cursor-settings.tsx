@@ -8,6 +8,7 @@ import {
   SettingsInput,
   SettingsRow,
   SettingsSection,
+  SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
@@ -23,6 +24,9 @@ export function CursorSettingsScreen({ theme }: PluginSurfaceProps) {
   const loginStatus = useRpc(cursorLoginStatusRpc);
   const toast = useToast();
   const [draft, setDraft] = useState<string | null>(null);
+  const [retentionDraft, setRetentionDraft] = useState<string | null>(null);
+  const [maxMbDraft, setMaxMbDraft] = useState<string | null>(null);
+  const [persistDraft, setPersistDraft] = useState<boolean | null>(null);
   const [checking, setChecking] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loginPhase, setLoginPhase] = useState<LoginPhase>("idle");
@@ -148,6 +152,52 @@ export function CursorSettingsScreen({ theme }: PluginSurfaceProps) {
     }
   }
 
+  // Retention fields save together with the API key preserved, so the write
+  // is correct whether the host replaces or merges settings values. Empty
+  // numeric fields mean "back to the built-in default"; 0 disables that
+  // prune, which stays expressible under either semantics.
+  async function saveRetention(): Promise<void> {
+    if (settings.status !== "ready") return;
+    const retentionValue =
+      retentionDraft ?? settings.values.storeRetentionDays?.toString() ?? "";
+    const maxMbValue =
+      maxMbDraft ?? settings.values.storeMaxMb?.toString() ?? "";
+    const persistValue =
+      persistDraft ?? settings.values.persistRunEvents ?? false;
+    const parse = (text: string, max: number): number | undefined | null => {
+      const trimmed = text.trim();
+      if (!trimmed) return undefined;
+      if (!/^\d+$/.test(trimmed)) return null;
+      const value = Number(trimmed);
+      return value <= max ? value : null;
+    };
+    const retentionDays = parse(retentionValue, 3650);
+    const maxMb = parse(maxMbValue, 10_000_000);
+    if (retentionDays === null || maxMb === null) {
+      toast.error("Retention values must be whole numbers (days up to 3650, MB up to 10,000,000)");
+      return;
+    }
+    const values: {
+      apiKey?: string;
+      storeRetentionDays?: number;
+      storeMaxMb?: number;
+      persistRunEvents?: boolean;
+    } = {};
+    if (settings.values.apiKey) values.apiKey = settings.values.apiKey;
+    if (retentionDays !== undefined) values.storeRetentionDays = retentionDays;
+    if (maxMb !== undefined) values.storeMaxMb = maxMb;
+    values.persistRunEvents = persistValue;
+    const ok = await settings.save(values, settings.revision);
+    if (ok) {
+      setRetentionDraft(null);
+      setMaxMbDraft(null);
+      setPersistDraft(null);
+      toast.show("Retention settings saved", { variant: "success" });
+    } else {
+      toast.error(settings.saveError ?? "Could not save settings");
+    }
+  }
+
   if (settings.status === "loading") {
     return <Text style={styles.muted}>Loading Cursor settings…</Text>;
   }
@@ -160,6 +210,16 @@ export function CursorSettingsScreen({ theme }: PluginSurfaceProps) {
   const value = draft ?? stored;
   const dirty = value !== stored;
   const busy = checking || saving || settings.saving;
+
+  const storedRetention = settings.values.storeRetentionDays?.toString() ?? "";
+  const storedMaxMb = settings.values.storeMaxMb?.toString() ?? "";
+  const retentionValue = retentionDraft ?? storedRetention;
+  const maxMbValue = maxMbDraft ?? storedMaxMb;
+  const persistValue = persistDraft ?? settings.values.persistRunEvents ?? false;
+  const retentionDirty =
+    retentionValue !== storedRetention ||
+    maxMbValue !== storedMaxMb ||
+    persistValue !== (settings.values.persistRunEvents ?? false);
 
   const connection = stored
     ? { text: "API key", hint: "Agents use the key saved below.", style: styles.ok }
@@ -229,6 +289,45 @@ export function CursorSettingsScreen({ theme }: PluginSurfaceProps) {
           <SettingsRow label="Get a key" hint="Create one in the Cursor dashboard.">
             <ExternalLink href="https://cursor.com/dashboard/api">cursor.com/dashboard/api</ExternalLink>
           </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection
+        title="Local store retention"
+        info="Sessions persist in SQLite under ~/.cursor/sdk/paseo-plugin/sqlite on this host. Retention deletes whole stored sessions so the store cannot grow without bound; Paseo's own timeline is not affected. Daemon env CURSOR_SDK_STORE_RETENTION_DAYS, CURSOR_SDK_STORE_MAX_MB and CURSOR_SDK_PERSIST_RUN_EVENTS override these settings."
+      >
+        <SettingsCard>
+          <SettingsInput
+            label="Retention (days)"
+            hint="Delete stored sessions untouched for this long. Default 30. 0 disables age-based deletion."
+            placeholder="30"
+            initialValue={storedRetention}
+            onChangeText={(text) => setRetentionDraft(text)}
+          />
+          <SettingsInput
+            label="Max per workspace (MB)"
+            hint="Size cap per workspace store (index plus stored conversations); oldest sessions go first. Default 4096 (about 4 GB). 0 disables the cap."
+            placeholder="4096"
+            initialValue={storedMaxMb}
+            onChangeText={(text) => setMaxMbDraft(text)}
+          />
+          <SettingsSwitch
+            label="Persist run events"
+            hint="Off by default. The durable run-event log was most of the store's growth; history replays from checkpoints either way."
+            value={persistValue}
+            onValueChange={(next) => setPersistDraft(next)}
+          />
+          <SettingsAction
+            label="Retention"
+            hint={
+              retentionDirty
+                ? "Saved values apply on the next retention sweep (startup, store open, or daily)."
+                : "Saved. Values apply on the next retention sweep (startup, store open, or daily)."
+            }
+            actionLabel={settings.saving ? "Saving…" : "Save retention"}
+            disabled={settings.saving || !retentionDirty}
+            onPress={() => void saveRetention()}
+          />
         </SettingsCard>
       </SettingsSection>
     </View>

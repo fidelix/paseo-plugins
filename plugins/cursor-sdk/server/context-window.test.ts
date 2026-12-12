@@ -92,6 +92,8 @@ describe("readAgentContextWindow", () => {
           latestCheckpoint: { rootBlobId: "agent-blob" },
         }),
         update: async () => undefined,
+        delete: async () => undefined,
+        list: async () => ({ items: [] }),
       },
       runs: {
         get: async () => ({
@@ -123,6 +125,8 @@ describe("readAgentContextWindow", () => {
           latestCheckpoint: { rootBlobId: "agent-blob" },
         }),
         update: async () => undefined,
+        delete: async () => undefined,
+        list: async () => ({ items: [] }),
       },
       runs: {
         get: async () => ({
@@ -154,6 +158,8 @@ describe("readAgentContextWindow", () => {
           latestCheckpoint: { blobId: "disk" },
         }),
         update: async () => undefined,
+        delete: async () => undefined,
+        list: async () => ({ items: [] }),
       },
       runs: { get: async () => null, update: async () => undefined },
       checkpoints: {
