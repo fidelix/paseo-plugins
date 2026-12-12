@@ -3,11 +3,11 @@ import { type WorkspaceRef, useWorkspaces } from "@getpaseo/plugin/client";
 import { useMemo } from "react";
 import {
   type ForestNode,
-  type ForestUrgency,
   type ForestWorkspaceInput,
   type MaxHierarchyDepth,
   type ProjectForest,
 } from "../shared/forest";
+import { indicatorToUrgency } from "./workspace-status";
 import { buildProjectForest } from "../shared/forest-engine";
 import { readFdxMetadata } from "../shared/metadata-keys";
 import type { WorkspaceExtensionContext } from "../shared/extension-api";
@@ -23,20 +23,6 @@ export interface SidebarWorkspaceInput extends ForestWorkspaceInput {
 
 export type SidebarForestNode = ForestNode<SidebarWorkspaceInput>;
 export type SidebarProjectForest = ProjectForest<SidebarWorkspaceInput>;
-
-function indicatorToUrgency(indicator: WorkspaceIndicator | undefined): ForestUrgency {
-  if (!indicator || indicator === "done") return "idle";
-  return indicator;
-}
-
-function isIndicatorPending(indicator: WorkspaceIndicator | undefined): boolean {
-  return (
-    indicator === "needs_input" ||
-    indicator === "failed" ||
-    indicator === "running" ||
-    indicator === "attention"
-  );
-}
 
 function isOlderThan(iso: string | null | undefined, thresholdMs: number, now: number): boolean {
   if (!iso) return false;
@@ -143,13 +129,11 @@ export function useSidebarForest({
         fallbackProjectName ||
         projectKey;
 
-      const indicator =
-        indicators.get(reference.key) ??
-        (descriptor?.status as WorkspaceIndicator | undefined);
+      const urgency = indicatorToUrgency(indicators.get(reference.key) ?? descriptor?.status);
       const local = localAgents.get(reference.key) ?? EMPTY_LOCAL_AGENT_SUMMARY;
       const lastActivity =
         descriptor?.lastUserMessageAt ?? descriptor?.activityAt ?? descriptor?.createdAt ?? null;
-      const isPending = isIndicatorPending(indicator) || local.urgent !== "idle";
+      const isPending = urgency !== "idle" || local.urgent !== "idle";
       const isStale = !isPending && isOlderThan(lastActivity, FIVE_DAYS_MS, now);
 
       const nativeParentId = nestEnabled
@@ -168,7 +152,7 @@ export function useSidebarForest({
         pinned: pinnedSet.has(reference.key) || descriptor?.pinnedAt != null,
         nativeParentWorkspaceId: nativeParentId,
         metadata: descriptor?.metadata,
-        urgency: indicatorToUrgency(indicator),
+        urgency,
         isStale,
         isPending,
         localAgentCount: local.count,

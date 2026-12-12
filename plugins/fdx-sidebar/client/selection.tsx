@@ -5,6 +5,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { archiveMany } from "./archive-many";
 import { useT } from "./i18n";
+import { byIndicator } from "./workspace-status";
 import { canMarkRead, canMarkUnread, markRead, markUnread, readStateAvailable } from "./read-state";
 import { HoverTooltip } from "./tooltip";
 import { pressModifiers, useEscapeKey } from "./web";
@@ -18,7 +19,6 @@ interface SelectionState {
 }
 
 const perWorkspace = (workspace: PluginWorkspaceSnapshot) => ({ key: workspace.ref.key, title: workspace.title ?? workspace.name });
-const byIndicator = (workspace: PluginWorkspaceSnapshot) => workspace.indicator;
 
 /** How long the Archive button waits for the confirming second press. */
 const CONFIRM_MS = 3000;
