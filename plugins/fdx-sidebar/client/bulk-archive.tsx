@@ -6,7 +6,8 @@ import { Pressable, Text, View } from "react-native";
 import { archiveMany } from "./archive-many";
 import { Button } from "./group-editor";
 import { useT } from "./i18n";
-import { archiveHoldReason, byIndicator, STATUS_ORDER, STATUS_TITLES } from "./workspace-status";
+import { useSidebarIndicator } from "./indicator-context";
+import { archiveHoldReason, STATUS_ORDER, STATUS_TITLES } from "./workspace-status";
 import type { ProjectTarget } from "./move-project";
 import { selectPullRequestFields } from "./pull-request-fields";
 import { Checkbox } from "./selection";
@@ -51,13 +52,11 @@ type ListItem =
 interface RowData {
   title: string;
   branch: string | null;
-  indicator: WorkspaceIndicator;
   kind: Snapshot["kind"];
 }
 const selectRow = (workspace: Snapshot): RowData => ({
   title: workspace.title ?? workspace.name,
   branch: workspace.branch,
-  indicator: byIndicator(workspace),
   kind: workspace.kind,
 });
 const sameRow = (left: RowData | null, right: RowData | null) =>
@@ -66,7 +65,6 @@ const sameRow = (left: RowData | null, right: RowData | null) =>
     !!right &&
     left.title === right.title &&
     left.branch === right.branch &&
-    left.indicator === right.indicator &&
     left.kind === right.kind);
 
 const WorkspaceChoice = memo(function WorkspaceChoice({
@@ -84,7 +82,8 @@ const WorkspaceChoice = memo(function WorkspaceChoice({
 }) {
   const t = useT();
   const row = useWorkspace(reference, selectRow, sameRow);
-  if (!row) return null;
+  const indicator = useWorkspace(reference, useSidebarIndicator());
+  if (!row || !indicator) return null;
   const note = reasons
     .map((reason) => (reason === "waiting" ? t("status.waiting") : t(`bulkArchive.reason.${reason}`)))
     .join(", ");
@@ -107,7 +106,7 @@ const WorkspaceChoice = memo(function WorkspaceChoice({
       <View style={{ height: ROW_LINE_HEIGHT, justifyContent: "center" }}>
         <Checkbox checked={checked} theme={theme} />
       </View>
-      <StatusIndicator indicator={row.indicator} kind={row.kind} theme={theme} height={ROW_LINE_HEIGHT} />
+      <StatusIndicator indicator={indicator} kind={row.kind} theme={theme} height={ROW_LINE_HEIGHT} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text numberOfLines={1} style={{ color: theme.colors.foreground, fontSize: 13, lineHeight: ROW_LINE_HEIGHT }}>
           {row.title}
@@ -222,6 +221,7 @@ function BulkArchiveBody({
     [identityByProjectKey, project.key, includeBackground],
   );
   const workspaces = useWorkspaces({ where: inProject, orderBy: byStatusTime, groupBy: perWorkspace });
+  const byIndicator = useSidebarIndicator();
   const byStatus = useWorkspaces({ where: inProject, orderBy: byStatusTime, groupBy: byIndicator });
   const pinned = useWorkspaces({ where: useCallback((w: Snapshot) => inProject(w) && w.pinnedAt !== null, [inProject]) });
   const idle = useWorkspaces({ where: useCallback((w: Snapshot) => inProject(w) && isIdle(w, now), [inProject, now]) });

@@ -28,7 +28,7 @@ import { canMarkRead } from "./read-state";
 import { Checkbox } from "./selection";
 import { useServiceFieldValues } from "./service-fields";
 import { lastActivityText, selectSnapshotFields, snapshotFieldText, useMinuteNow } from "./snapshot-fields";
-import { byIndicator } from "./workspace-status";
+import { useSidebarIndicator } from "./indicator-context";
 import { STATUS_SLOT_SIZE, StatusIndicator } from "./status-indicator";
 import { type SidebarForestNode, buildExtensionContext } from "./use-project-forest";
 import { StageTrack, stageColor, useWorkspaceStage } from "./stage";
@@ -690,6 +690,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   const hasPluginBadges = useHasPluginRowBadges();
   const rowRef = useRef<View>(null);
   const [menuPressed, setMenuPressed] = useState(false);
+  const byIndicator = useSidebarIndicator();
   const titleSource = settings.title;
   const workspace = useWorkspace(reference, (item) => ({
     label:
