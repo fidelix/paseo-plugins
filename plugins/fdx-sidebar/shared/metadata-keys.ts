@@ -59,6 +59,9 @@ export const FDX_AGENT_METADATA_KEYS = {
    * - `superseded`: another agent turn started after the wrap-up
    */
   wrapUp: "fdx.wrapUp",
+  /** Written by fdx-grill; the active round is retired on submission or the next user turn. */
+  grillActive: "fdxGrill.active",
+  grillSubmitted: "fdxGrill.submitted",
 } as const;
 
 export type FdxAgentMetadataKey =
