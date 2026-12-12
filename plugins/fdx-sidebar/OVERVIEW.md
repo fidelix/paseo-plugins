@@ -26,7 +26,8 @@ It is built for setups with more than one host: your layout stays the same when 
 
 ## Needs you
 
-- A section above Pinned lists agents on any connected host that are waiting on you, based only on Paseo state: a question prompt, a plan awaiting approval, a permission request, or a failed turn.
+- A section above Pinned lists agents on any connected host that are waiting on you, based only on Paseo state: a question prompt, an unanswered FDX Grill round, a plan awaiting approval, a permission request, or a failed turn.
+- An active grill on a visible agent (including a sub-agent) marks its workspace as needing input until you submit or continue the conversation. Dismissing the entry only hides that round from Needs you.
 - Each entry shows the kind, agent title, and prompt or error summary. Press it to open the agent, or dismiss it until the agent asks again or fails again.
 - Failures older than 14 days and sub-agent failures are excluded. Turn the section off in Display preferences.
 
@@ -42,7 +43,7 @@ It is built for setups with more than one host: your layout stays the same when 
 ## Data access
 
 - Reads workspaces, projects, hosts, pull request, checks, service details, and `workspace.metadata` (`fdx.*`) from your connected Paseo hosts.
-- Reads agents, `agent.metadata` (`fdx.wrapUp`), and recent timeline items to populate the agent drawer and Needs you.
+- Reads agents, `agent.metadata` (`fdx.wrapUp`, `fdxGrill.active`, `fdxGrill.submitted`), and recent timeline items to populate the agent drawer and Needs you.
 - Modifies a workspace or agent (rename, pin, labels, parenting/domain/stage metadata, detach, archive, read state) only when you invoke that action.
 - Groups, project order, domains, project shortcuts, heading appearance, display preferences, manual workspace and Pinned order, and Needs you dismissals are saved on each device and mirrored to the host that owns the view so your devices share them.
 - Filters, focused project, and collapsed state stay on each device.

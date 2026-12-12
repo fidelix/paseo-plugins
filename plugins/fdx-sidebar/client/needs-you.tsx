@@ -14,7 +14,9 @@ import { Pressable, Text, View } from "react-native";
 import { type DensityMetrics, LIST_INSET } from "../shared/display-settings";
 import {
   type Dismissals,
+  type Need,
   type NeedKind,
+  resolveNeed,
   addDismissal,
   dismissalSettings,
   fingerprint,
@@ -22,17 +24,11 @@ import {
   needKindOf,
   requestDetail,
 } from "../shared/needs-you";
+import { pendingGrillId } from "./workspace-status";
 import { CountColumn } from "./count-chip";
 import { HeadingChevron } from "./heading-chevron";
 import { type MessageKey, useT } from "./i18n";
 import { useSyncedSettings } from "./synced-settings";
-
-/** What a probe found; `detail` is null when there is nothing more specific than the kind to show. */
-interface Need {
-  readonly kind: NeedKind;
-  readonly detail: string | null;
-  readonly print: string;
-}
 
 const READS_AT_ONCE = 4;
 const MAX_CACHED = 500;
@@ -52,7 +48,7 @@ function failed(agent: Pick<PluginAgentSnapshot, "status" | "attentionReason">):
  */
 function isCandidate(agent: PluginAgentSnapshot, waiting: ReadonlySet<string>): boolean {
   if (agent.background) return false;
-  if (agent.attentionReason === "permission" || waiting.has(agent.workspace.key)) return true;
+  if (pendingGrillId(agent) || agent.attentionReason === "permission" || waiting.has(agent.workspace.key)) return true;
   if (agent.parentAgent !== null || !failed(agent)) return false;
   return Date.now() - Date.parse(agent.updatedAt) < FAILURE_WINDOW_MS;
 }
@@ -156,30 +152,34 @@ const NeedsYouRow = memo(function NeedsYouRow({
   const paseo = usePaseo();
   const agent = useAgent(reference, (item) => ({
     title: item.title,
+    grillId: pendingGrillId(item),
     status: item.status,
     attentionReason: item.attentionReason,
     updatedAt: item.updatedAt,
     subAgent: item.parentAgent !== null,
     workspaceKey: item.workspace.key,
   }));
-  const [need, setNeed] = useState<Need | null>(null);
+  const [probed, setProbed] = useState<Need | null>(null);
   const [hovered, setHovered] = useState(false);
   const status = agent?.status;
   const attentionReason = agent?.attentionReason ?? null;
   const updatedAt = agent?.updatedAt;
   const subAgent = agent?.subAgent ?? false;
   const waiting = agent ? waitingWorkspaces.has(agent.workspaceKey) : false;
+  const grillId = agent?.grillId;
+  const shouldProbe = waiting || attentionReason === "permission" || !grillId;
   useEffect(() => {
-    if (!status || !updatedAt) return;
+    if (!shouldProbe || !status || !updatedAt) return;
     let live = true;
     probeOnce(paseo, reference, { status, attentionReason, updatedAt, subAgent, waiting }).then(
-      (found) => live && setNeed(found),
+      (found) => live && setProbed(found),
       () => undefined,
     );
     return () => {
       live = false;
     };
-  }, [paseo, reference, status, attentionReason, updatedAt, subAgent, waiting]);
+  }, [paseo, reference, status, attentionReason, updatedAt, subAgent, waiting, shouldProbe]);
+  const need = resolveNeed(grillId, shouldProbe ? probed : null);
   const listed = need !== null && need.print !== dismissedPrint;
   useEffect(() => {
     onReport(reference.key, listed);
