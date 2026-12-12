@@ -4,7 +4,7 @@ Cursor SDK adds Cursor's coding agent to Paseo as the **Cursor SDK** provider. I
 
 Paseo's built-in Cursor provider starts a `cursor-agent` CLI process for each agent and talks to it over ACP. This plugin talks to Cursor's SDK directly, from one worker process shared by all Cursor agents. What that changes:
 
-- **Failed turns are retried.** When Cursor answers with a rate limit, a model capacity error, or a network error, the plugin retries the turn up to 3 times with backoff and shows a notice for each retry. Authentication and configuration errors are not retried. The built-in provider does not retry a failed turn.
+- **Interrupted turns can resume.** The plugin retries transient rejections before work starts. After repeated connection or resume failures, it can continue once from a matching saved step without resending your message. If recovery fails, the turn shows the error.
 - **Stalled connections are visible.** When the connection to Cursor drops and takes more than 20 seconds to come back, the timeline says so, so a stuck turn isn't silent.
 - **You can steer a running turn.** A message sent during a turn goes into that turn. The built-in provider does not support steering.
 - **You can rewind the conversation.** The built-in provider has no revert.

@@ -183,7 +183,7 @@ describe("diagnostics hooks", () => {
 
     const record = await turnRecord("turn-span");
     const flags = record["flags"] as string[];
-    for (const flag of ["multiple_turn_ended", "no_progress", "sdk_span_errors", "cancel:interrupt"]) {
+    for (const flag of ["multiple_turn_ended", "no_progress", "error_after_usage", "sdk_span_errors", "cancel:interrupt"]) {
       assert.ok(flags.includes(flag), `flag ${flag}`);
     }
     assert.deepEqual(record["requestIds"], ["req-span"]);
