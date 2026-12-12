@@ -169,8 +169,12 @@ export const displaySettings = defineSyncedSettings({
     nestSubAgents: z.boolean().default(true),
     /** Maximum total hierarchy levels (3: Root -> Child -> Grandchild; 4 adds Great-grandchild). */
     maxHierarchyDepth: z.union([z.literal(3), z.literal(4)]).default(3),
-    /** Lifecycle stage progress bar on line 2 and hover cards (Ideation, Implementation, Review, CI, Post). */
-    showStage: z.boolean().default(false),
+    /**
+     * Lifecycle stage progress bar on line 2 and hover cards (Ideation, Implementation, Review, CI, Post). Off by
+     * default. Renamed from `showStage`, which saved `true` for everyone while it defaulted on, so the old value is
+     * ignored and the bar starts hidden until turned on again.
+     */
+    showStageTrack: z.boolean().default(false),
     /** Show the dedicated "N children" rollup chip below line 2 on parent workspaces. */
     showChildrenChip: z.boolean().default(true),
     /** Start child workspace subtrees collapsed by default. */

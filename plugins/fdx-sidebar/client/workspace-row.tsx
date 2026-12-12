@@ -915,7 +915,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   const hasLine2Field = line2.some(
     (field) => values[field] != null && values[field] !== false && values[field] !== "",
   );
-  const showStageTrack = settings.showStage && !simple && !pinned && !workspace.pinnedNow;
+  const showStageTrack = settings.showStageTrack && !simple && !pinned && !workspace.pinnedNow;
   const hasLine2 = hasLine2Field || showStageTrack || Boolean(hierarchyPills) || Boolean(line2Badges);
   const hasLine3Field = line3.some(
     (field) => values[field] != null && values[field] !== false && values[field] !== "",
