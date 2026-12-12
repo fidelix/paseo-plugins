@@ -123,7 +123,13 @@
     "archiveSkippedRunningToast_one": "Archived {{archived}} ({{count}} running kept)",
     "archiveSkippedRunningToast_other": "Archived {{archived}} ({{count}} running kept)",
     "archiveDetachAgents_one": "{{count}} subagent will detach",
-    "archiveDetachAgents_other": "{{count}} subagents will detach"
+    "archiveDetachAgents_other": "{{count}} subagents will detach",
+    "waiting_one": "{{count}} waiting",
+    "waiting_other": "{{count}} waiting",
+    "failed_one": "{{count}} failed",
+    "failed_other": "{{count}} failed",
+    "running_one": "{{count}} running",
+    "running_other": "{{count}} running"
   },
   "status": {
     "needs_input": "needs input",

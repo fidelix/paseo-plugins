@@ -37,8 +37,9 @@ function StatusCountPip({
 }
 
 /**
- * Optional Orca-style `"N children"` summary chip rendered below line 2 on parent workspaces.
- * Clicking expands or collapses the child workspace subtree and displays live urgency rollups.
+ * The `"› N children · 1 running"` summary at the end of a parent's last line: quiet text, no box. Only states that
+ * want a look (waiting, failed, running) are counted; finished children are not. Pressing it expands or collapses the
+ * child workspaces.
  */
 export const ChildrenSummaryChip = memo(function ChildrenSummaryChip({
   parentName,
@@ -59,88 +60,47 @@ export const ChildrenSummaryChip = memo(function ChildrenSummaryChip({
 }) {
   const t = useT();
   if (descendantCount <= 0) return null;
-
-  const chipFontSize = Math.max(10, metrics.secondaryFontSize - 1);
-  const label = t("hierarchy.childrenCount", { count: descendantCount });
+  const fontSize = metrics.secondaryFontSize;
+  const lineHeight = metrics.secondaryLineHeight;
   const a11yLabel = t(collapsed ? "hierarchy.expandChildren" : "hierarchy.collapseChildren", {
     count: descendantCount,
     name: parentName,
   });
-
+  const states = [
+    { count: counts.needsInput, color: indicatorColor(theme, "needs_input"), text: t("hierarchy.waiting", { count: counts.needsInput }) },
+    { count: counts.failed, color: indicatorColor(theme, "failed"), text: t("hierarchy.failed", { count: counts.failed }) },
+    { count: counts.running, color: indicatorColor(theme, "running"), text: t("hierarchy.running", { count: counts.running }) },
+  ].filter((state) => state.count > 0);
   return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        paddingLeft: STATUS_SLOT_SIZE + DOT_GAP,
-        marginTop: 2,
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={a11yLabel}
+      accessibilityState={{ expanded: !collapsed }}
+      onPress={(event) => {
+        (event as { stopPropagation?: () => void }).stopPropagation?.();
+        onToggle();
       }}
+      hitSlop={4}
+      style={{ flexDirection: "row", alignItems: "center", flexShrink: 0 }}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={a11yLabel}
-        accessibilityState={{ expanded: !collapsed }}
-        onPress={(event) => {
-          (event as { stopPropagation?: () => void }).stopPropagation?.();
-          onToggle();
-        }}
-        hitSlop={4}
-        style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 5,
-          paddingHorizontal: collapsed ? 6 : 4,
-          paddingVertical: collapsed ? 1.5 : 1,
-          marginLeft: collapsed ? 0 : -4,
-          borderRadius: 5,
-          borderWidth: collapsed ? 1 : 0,
-          borderColor: collapsed ? theme.colors.border : "transparent",
-          backgroundColor:
-            pressed || hovered
-              ? theme.colors.surface2
-              : collapsed
-                ? theme.colors.surface1
-                : "transparent",
-        })}
-      >
-        <Icon
-          name={collapsed ? "ChevronRight" : "ChevronDown"}
-          size={10}
-          color={theme.colors.foregroundMuted}
-        />
-        <Text
-          numberOfLines={1}
-          style={{
-            color: theme.colors.foregroundMuted,
-            fontSize: chipFontSize,
-            lineHeight: chipFontSize + 3,
-            fontWeight: "500",
-          }}
-        >
-          {label}
-        </Text>
-        <StatusCountPip
-          count={counts.needsInput}
-          color={indicatorColor(theme, "needs_input")}
-          fontSize={chipFontSize}
-        />
-        <StatusCountPip
-          count={counts.failed}
-          color={indicatorColor(theme, "failed")}
-          fontSize={chipFontSize}
-        />
-        <StatusCountPip
-          count={counts.running}
-          color={indicatorColor(theme, "running")}
-          fontSize={chipFontSize}
-        />
-        <StatusCountPip
-          count={counts.attention}
-          color={indicatorColor(theme, "attention")}
-          fontSize={chipFontSize}
-        />
-      </Pressable>
-    </View>
+      {({ hovered }: { pressed: boolean; hovered?: boolean }) => {
+        const muted = hovered ? theme.colors.foreground : theme.colors.foregroundMuted;
+        return (
+          <>
+            <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={fontSize - 2} color={muted} />
+            <Text numberOfLines={1} style={{ color: muted, fontSize, lineHeight, marginLeft: 3 }}>
+              {t("hierarchy.childrenCount", { count: descendantCount })}
+              {states.map((state) => (
+                <Text key={state.color}>
+                  <Text style={{ color: muted }}>{" · "}</Text>
+                  <Text style={{ color: state.color }}>{state.text}</Text>
+                </Text>
+              ))}
+            </Text>
+          </>
+        );
+      }}
+    </Pressable>
   );
 });
 
