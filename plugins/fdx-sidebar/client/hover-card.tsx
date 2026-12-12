@@ -43,7 +43,7 @@ interface CardFields {
   readonly pinned: boolean;
 }
 
-function selectCard(titleSource: DisplaySettings["title"]) {
+function selectCard(titleSource: DisplaySettings["title"], indicator: WorkspaceIndicator | undefined) {
   return (workspace: PluginWorkspaceSnapshot): CardFields => ({
     label:
       titleSource === "name"
@@ -57,8 +57,8 @@ function selectCard(titleSource: DisplaySettings["title"]) {
     project: workspace.projectDisplayName,
     directory: workspace.directory,
     hostId: workspace.hostId,
-    indicator: byIndicator(workspace),
-    indicatorLabel: workspace.indicatorLabel,
+    indicator: indicator ?? byIndicator(workspace),
+    indicatorLabel: indicator && indicator !== workspace.indicator ? null : workspace.indicatorLabel,
     createdAt: workspace.createdAt,
     lastPromptAt: workspace.lastPromptAt,
     labels: workspace.labels.join(", "),
@@ -274,7 +274,7 @@ export function WorkspaceHoverCard({
   const t = useT();
   const toast = useToast();
   const now = useMinuteNow();
-  const select = useMemo(() => selectCard(settings.title), [settings.title]);
+  const select = useMemo(() => selectCard(settings.title, indicator), [settings.title, indicator]);
   const fields = useWorkspace(reference, select);
   const descriptor = useWorkspaceDescriptor(reference);
   const hosts = useHosts();

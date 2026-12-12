@@ -126,7 +126,7 @@ Companion Paseo plugins can contribute declarative row metadata, hover-card / mo
 
 ## What is stored where
 
-Groups, project order, heading colors and icons, display preferences, manual workspace and Pinned order, and Needs you dismissals are saved on each device and mirrored to the host that owns the view, so your devices share them. Workspace domain, stage, and parenting overrides live in Paseo `workspace.metadata` on each workspace's host; wrap-up state (`fdx.wrapUp`) lives in Paseo `agent.metadata` written by `fdx-lifecycle`. Filters and collapsed state stay on the device. To fill Needs you, the plugin fetches each blocked agent's pending request or last error from its host. FDX Sidebar performs zero background LLM calls and contacts no service outside Paseo.
+Groups, project order, heading colors and icons, display preferences, manual workspace and Pinned order, and Needs you dismissals are saved on each device and mirrored to the host that owns the view, so your devices share them. Workspace domain, stage, and parenting overrides live in Paseo `workspace.metadata` on each workspace's host; wrap-up state (`fdx.wrapUp`) lives in Paseo `agent.metadata` written by `fdx-lifecycle`. Filters and collapsed state stay on the device. Needs you reads pending FDX Grill rounds from agent metadata (`fdxGrill.active` and `fdxGrill.submitted`) and fetches native pending requests or last errors from the host. FDX Sidebar performs zero background LLM calls and contacts no service outside Paseo.
 
 ## Development
 

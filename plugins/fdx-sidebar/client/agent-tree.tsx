@@ -26,6 +26,8 @@ import { EMPTY_TREE, type TreeKind, setExpanded, treeSettings } from "../shared/
 import { useDisplaySettings } from "./display-settings";
 import { rowHoverColor, useHoverState } from "./hover";
 import { useT } from "./i18n";
+import { IndicatorContext } from "./indicator-context";
+import { pendingGrillId, sidebarIndicator } from "./workspace-status";
 import { LineageRailsContinuation } from "./lineage-guides";
 import { formatRelativeTime, useMinuteNow } from "./snapshot-fields";
 import { StatusIndicator } from "./status-indicator";
@@ -80,28 +82,21 @@ const listed = (agent: PluginAgentSnapshot) => !agent.background;
 const byWorkspace = (agent: PluginAgentSnapshot) => agent.workspace.key;
 const byParent = (agent: PluginAgentSnapshot) => agent.parentAgent?.key ?? [];
 const byUrgency = (agent: PluginAgentSnapshot) => agentUrgency(agent);
+const hasPendingGrill = (agent: PluginAgentSnapshot) => pendingGrillId(agent) !== null;
 const byRunningWorkspace = (agent: PluginAgentSnapshot) =>
   agent.status === "running" || agent.status === "initializing" ? agent.workspace.key : [];
 const byWrapUpReadyWorkspace = (agent: PluginAgentSnapshot) =>
   readFdxAgentWrapUp(agent.metadata)?.status === "ready" ? agent.workspace.key : [];
 
-function agentUrgency(agent: {
-  status: PluginAgentSnapshot["status"];
-  attentionReason: PluginAgentSnapshot["attentionReason"];
-  requiresAttention: boolean;
-}): ForestUrgency {
-  if (agent.attentionReason === "permission") return "needs_input";
+function agentUrgency(agent: PluginAgentSnapshot): ForestUrgency {
+  if (agent.attentionReason === "permission" || hasPendingGrill(agent)) return "needs_input";
   if (agent.status === "error" || agent.attentionReason === "error") return "failed";
   if (agent.status === "running" || agent.status === "initializing") return "running";
   if (agent.requiresAttention) return "attention";
   return "idle";
 }
 
-function agentIndicator(agent: {
-  status: PluginAgentSnapshot["status"];
-  attentionReason: PluginAgentSnapshot["attentionReason"];
-  requiresAttention: boolean;
-}): WorkspaceIndicator {
+function agentIndicator(agent: PluginAgentSnapshot): WorkspaceIndicator {
   const u = agentUrgency(agent);
   return u === "idle" ? "done" : u;
 }
@@ -186,6 +181,8 @@ export function AgentTreeProvider({
   // `localAgentCount`, `localAgentUrgent`, and safe-archive subagent detach counts.
   const workspaceGroups = useAgents({ where: listed, orderBy: ["createdAt", "asc"], groupBy: byWorkspace });
   const parentGroups = useAgents({ where: listed, orderBy: ["createdAt", "asc"], groupBy: byParent });
+  const grillGroups = useAgents({ where: hasPendingGrill, groupBy: byWorkspace });
+  const indicator = useMemo(() => sidebarIndicator(new Set(grillGroups.map((group) => String(group.key)))), [grillGroups]);
   const urgencyGroups = useAgents({ where: listed, groupBy: byUrgency });
   const runningGroups = useAgents({ where: listed, groupBy: byRunningWorkspace });
   const wrapUpReadyGroups = useAgents({ where: listed, groupBy: byWrapUpReadyWorkspace });
@@ -287,7 +284,11 @@ export function AgentTreeProvider({
     [showAgents, autoExpandMultiAgent, structure, isWorkspaceExpandedBound, isAgentExpanded, toggle, expandWorkspace, openAgent, active.agent?.key],
   );
 
-  return <TreeContext.Provider value={tree}>{children}</TreeContext.Provider>;
+  return (
+    <TreeContext.Provider value={tree}>
+      <IndicatorContext.Provider value={indicator}>{children}</IndicatorContext.Provider>
+    </TreeContext.Provider>
+  );
 }
 
 /** Returns a callback that expands a workspace's local agent drawer when it has >1 live local agent. */
@@ -422,9 +423,7 @@ const AgentRow = memo(function AgentRow({
 
   const agent = useAgent(reference, (item) => ({
     title: item.title,
-    status: item.status,
-    attentionReason: item.attentionReason,
-    requiresAttention: item.requiresAttention,
+    indicator: agentIndicator(item),
     lastActivityAt: item.lastActivityAt,
     hasParent: item.parentAgent !== null,
   }));
@@ -503,7 +502,7 @@ const AgentRow = memo(function AgentRow({
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <View style={{ opacity: subAgents.length > 0 && HAS_HOVER && hovered ? 0 : 1 }}>
             <StatusIndicator
-              indicator={agentIndicator(agent)}
+              indicator={agent.indicator}
               kind="directory"
               theme={theme}
               height={metrics.primaryLineHeight}

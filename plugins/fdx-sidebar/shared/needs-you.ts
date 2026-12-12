@@ -3,9 +3,22 @@ import { defineSyncedSettings, syncStamp } from "./synced-settings";
 
 /**
  * What an agent is blocked on, read only from what Paseo reports: a question asked through the provider's
- * ask tool, a plan waiting for approval, any other permission prompt, or a failed turn.
+ * ask tool or FDX Grill, a plan waiting for approval, any other permission prompt, or a failed turn.
  */
 export type NeedKind = "question" | "plan" | "permission" | "failed";
+
+/** One actionable request; `detail` is null when there is nothing more specific than the kind to show. */
+export interface Need {
+  readonly kind: NeedKind;
+  readonly detail: string | null;
+  readonly print: string;
+}
+
+/** Keep native prompts first. Reading or dismissing a grill does not answer it. */
+export function resolveNeed(grillId: string | null | undefined, native: Need | null): Need | null {
+  if (!grillId || (native && native.kind !== "failed")) return native;
+  return { kind: "question", detail: "FDX Grill", print: `grill:${grillId}` };
+}
 
 /**
  * Dismissed entries by agent ref key, each tied to the fingerprint of what was dismissed, so the agent

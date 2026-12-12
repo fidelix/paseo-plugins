@@ -1,4 +1,5 @@
-import type { PluginWorkspaceSnapshot, WorkspaceIndicator } from "@getpaseo/plugin";
+import type { PluginAgentSnapshot, PluginWorkspaceSnapshot, WorkspaceIndicator } from "@getpaseo/plugin";
+import { FDX_AGENT_METADATA_KEYS } from "../shared/metadata-keys";
 import type { ForestUrgency } from "../shared/forest";
 import type { MessageKey } from "./i18n";
 
@@ -20,6 +21,29 @@ export function normalizeIndicator(value: string): WorkspaceIndicator {
 
 export function byIndicator(workspace: Pick<PluginWorkspaceSnapshot, "indicator">): WorkspaceIndicator {
   return normalizeIndicator(workspace.indicator);
+}
+
+/** The tool writes the active id before the card appears. Only prompt once the turn is over. */
+export function pendingGrillId(agent: Pick<PluginAgentSnapshot, "background" | "status" | "metadata">): string | null {
+  if (agent.background || agent.status !== "idle") return null;
+  const active = agent.metadata?.[FDX_AGENT_METADATA_KEYS.grillActive];
+  if (!active || typeof active !== "object" || Array.isArray(active)) return null;
+  const { roundId, at } = active;
+  if (typeof roundId !== "string" || !roundId.trim() || typeof at !== "string") return null;
+  const history = agent.metadata[FDX_AGENT_METADATA_KEYS.grillSubmitted];
+  if (history && typeof history === "object" && !Array.isArray(history)) {
+    const end = history[roundId];
+    if (end && typeof end === "object" && !Array.isArray(end)) {
+      if (end.status === "submitted" || end.status === "superseded") return null;
+    }
+  }
+  return roundId;
+}
+
+/** Use the same host-qualified keys for rows, status groups, rollups and bulk archive. */
+export function sidebarIndicator(pending: ReadonlySet<string>) {
+  return (workspace: Pick<PluginWorkspaceSnapshot, "indicator" | "ref">): WorkspaceIndicator =>
+    pending.has(workspace.ref.key) ? "needs_input" : byIndicator(workspace);
 }
 
 /** Waiting on background work counts as running for family rollups and descendant archive safety. */

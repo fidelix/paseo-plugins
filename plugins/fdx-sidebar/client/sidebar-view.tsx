@@ -50,7 +50,8 @@ import {
   hostColorValue,
 } from "./group-editor";
 import { useT } from "./i18n";
-import { byIndicator, STATUS_ORDER, STATUS_TITLES } from "./workspace-status";
+import { useSidebarIndicator } from "./indicator-context";
+import { STATUS_ORDER, STATUS_TITLES } from "./workspace-status";
 import { HeadingChevron } from "./heading-chevron";
 import { paseoHostColor, usePaseoHostAppearance } from "./host-appearance";
 import { HostTag } from "./host-tag";
@@ -974,6 +975,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
     [narrowedCollapse, reveal],
   );
   const { isCollapsed, toggle, pinnedCollapsed, togglePinned } = viewCollapse;
+  const byIndicator = useSidebarIndicator();
   /** Status or label sections; matches nothing in project grouping. */
   const sectionGroups = useWorkspaces({
     where: projectTree ? matchNone : where,
