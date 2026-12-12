@@ -49,7 +49,8 @@ import {
   headingNameColor,
   hostColorValue,
 } from "./group-editor";
-import { type MessageKey, useT } from "./i18n";
+import { useT } from "./i18n";
+import { byIndicator, STATUS_ORDER, STATUS_TITLES } from "./workspace-status";
 import { HeadingChevron } from "./heading-chevron";
 import { paseoHostColor, usePaseoHostAppearance } from "./host-appearance";
 import { HostTag } from "./host-tag";
@@ -142,18 +143,6 @@ const SORTERS: Record<SortOrder, (a: Snapshot, b: Snapshot) => number> = {
   created: (a, b) => byTimeDesc(a.createdAt, b.createdAt) || SORTERS.name(a, b),
 };
 
-/**
- * Status section order and names, as in Paseo's sidebar (`STATUS_BUCKET_ORDER`, `sidebar.statusBucket.*`):
- * "Ready to review" ranks above "Working".
- */
-const STATUS_SECTIONS: readonly { readonly indicator: WorkspaceIndicator; readonly title: MessageKey }[] = [
-  { indicator: "needs_input", title: "statusSection.needsInput" },
-  { indicator: "failed", title: "statusSection.failed" },
-  { indicator: "attention", title: "statusSection.readyToReview" },
-  { indicator: "running", title: "statusSection.working" },
-  { indicator: "done", title: "statusSection.done" },
-];
-
 /** Paseo's status section row order: longest-standing status last, then project, then name. */
 const byStatusTime = (a: Snapshot, b: Snapshot) =>
   byTimeDesc(a.statusEnteredAt, b.statusEnteredAt) ||
@@ -163,7 +152,6 @@ const byStatusTime = (a: Snapshot, b: Snapshot) =>
 
 /** Section key for workspaces with no labels; real label keys are trimmed and never empty. */
 const UNLABELLED_SECTION = "unlabelled";
-const byStatusSection = (workspace: Snapshot) => workspace.indicator;
 /** One section per label (deduplicated by label key), or Unlabelled. */
 const byLabelSection = (workspace: Snapshot) => {
   const sections = new Map<string, string>();
@@ -990,7 +978,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
   const sectionGroups = useWorkspaces({
     where: projectTree ? matchNone : where,
     orderBy: grouping === "status" ? byStatusTime : SORTERS[settings.sort],
-    groupBy: grouping === "status" ? byStatusSection : byLabelSection,
+    groupBy: grouping === "status" ? byIndicator : byLabelSection,
   });
   const indicators = useWorkspaceIndicators(settings.showBackground ? undefined : hideBackground);
   const { order: pinnedOrder, setOrder: setPinnedOrder } = usePinnedOrder();
@@ -1038,9 +1026,9 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
       .map((group) => ({ ...group, items: group.items.filter((reference) => !pinnedKeys.has(reference.key)) }))
       .filter((group) => group.items.length > 0);
     if (grouping === "status") {
-      return STATUS_SECTIONS.flatMap(({ indicator, title }) => {
+      return STATUS_ORDER.flatMap((indicator) => {
         const group = withItems.find((entry) => entry.key === indicator);
-        return group ? [{ key: `status:${indicator}`, title: t(title), indicator, items: group.items }] : [];
+        return group ? [{ key: `status:${indicator}`, title: t(STATUS_TITLES[indicator]), indicator, items: group.items }] : [];
       });
     }
     return withItems
@@ -1379,7 +1367,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         entry.workspaces += 1;
         const indicator = indicators.get(item.key);
         if (indicator === "needs_input") entry.waiting += 1;
-        if (indicator === "running") entry.running += 1;
+        if (indicator === "running" || indicator === "waiting") entry.running += 1;
       }
       counts.set(key, entry);
     }

@@ -34,6 +34,7 @@ const DOT_COLORS = {
 
 export function indicatorColor(theme: PluginTheme, indicator: string): string {
   const band = DOT_COLORS[isDark(theme) ? "dark" : "light"];
+  if (indicator === "waiting") return band.running;
   return indicator in band ? band[indicator as keyof typeof band] : theme.colors.border;
 }
 
@@ -136,6 +137,8 @@ export const StatusIndicator = memo(function StatusIndicator({
   let content;
   if (indicator === "running") {
     content = <StatusRing color={indicatorColor(theme, "running")} />;
+  } else if (indicator === "waiting") {
+    content = <View style={[circle, { borderStyle: "dashed", borderColor: indicatorColor(theme, indicator) }]} />;
   } else if (indicator === "needs_input") {
     content = <NeedsInputAlert theme={theme} />;
   } else if (indicator === "attention" || indicator === "done") {
