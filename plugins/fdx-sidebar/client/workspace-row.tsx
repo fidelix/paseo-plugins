@@ -28,6 +28,7 @@ import { canMarkRead } from "./read-state";
 import { Checkbox } from "./selection";
 import { useServiceFieldValues } from "./service-fields";
 import { lastActivityText, selectSnapshotFields, snapshotFieldText, useMinuteNow } from "./snapshot-fields";
+import { byIndicator } from "./workspace-status";
 import { STATUS_SLOT_SIZE, StatusIndicator } from "./status-indicator";
 import { type SidebarForestNode, buildExtensionContext } from "./use-project-forest";
 import { StageTrack, stageColor, useWorkspaceStage } from "./stage";
@@ -697,7 +698,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         : titleSource === "branch"
           ? (item.branch ?? item.title ?? item.name)
           : (item.title ?? item.name),
-    indicator: item.indicator,
+    indicator: byIndicator(item),
     kind: item.kind,
     additions: item.diffStat?.additions ?? 0,
     deletions: item.diffStat?.deletions ?? 0,

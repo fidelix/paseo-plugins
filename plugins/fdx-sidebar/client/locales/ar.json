@@ -48,6 +48,7 @@
     "needs_input": "بانتظار إدخال",
     "failed": "فشل",
     "running": "قيد التشغيل",
+    "waiting": "قيد الانتظار",
     "attention": "تنبيه",
     "done": "اكتمل"
   },
@@ -56,6 +57,7 @@
     "failed": "فاشلة",
     "readyToReview": "جاهزة للمراجعة",
     "working": "قيد العمل",
+    "waiting": "قيد الانتظار",
     "done": "مكتملة"
   },
   "pullRequest": {

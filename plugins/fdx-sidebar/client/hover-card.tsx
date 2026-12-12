@@ -11,6 +11,7 @@ import type { ExtensionTone, HoverCardSection, WorkspaceExtensionContext } from 
 import { EMPTY_FDX_METADATA } from "../shared/metadata-keys";
 import { type ResolvedStage, STAGES } from "../shared/stage";
 import { useHoverCardSections } from "./extension-api";
+import { byIndicator, STATUS_TITLES } from "./workspace-status";
 import { stageColor } from "./stage";
 import { type InfoCardRow, type InfoCardSection, type InfoCardStage, hideInfoCard, showInfoCard } from "./web";
 import { type WorkspaceDescriptor, useWorkspaceDescriptor } from "./workspace-descriptors";
@@ -56,7 +57,7 @@ function selectCard(titleSource: DisplaySettings["title"]) {
     project: workspace.projectDisplayName,
     directory: workspace.directory,
     hostId: workspace.hostId,
-    indicator: workspace.indicator,
+    indicator: byIndicator(workspace),
     indicatorLabel: workspace.indicatorLabel,
     createdAt: workspace.createdAt,
     lastPromptAt: workspace.lastPromptAt,
@@ -66,14 +67,6 @@ function selectCard(titleSource: DisplaySettings["title"]) {
     pinned: workspace.pinnedAt !== null,
   });
 }
-
-const STATUS_TEXT = {
-  needs_input: "statusSection.needsInput",
-  failed: "statusSection.failed",
-  running: "statusSection.working",
-  attention: "statusSection.readyToReview",
-  done: "statusSection.done",
-} as const satisfies Record<PluginWorkspaceSnapshot["indicator"], string>;
 
 type PullRequest = NonNullable<NonNullable<WorkspaceDescriptor["githubRuntime"]>["pullRequest"]>;
 
@@ -104,7 +97,7 @@ function buildRows(
   copy: (value: string) => void,
 ): InfoCardRow[] {
   const rows: InfoCardRow[] = [];
-  rows.push({ icon: "status", label: t("card.status"), value: fields.indicatorLabel ?? t(STATUS_TEXT[fields.indicator]) });
+  rows.push({ icon: "status", label: t("card.status"), value: fields.indicatorLabel ?? t(STATUS_TITLES[fields.indicator]) });
   if (fields.label !== fields.name && settings.title !== "name") rows.push({ icon: "name", label: t("card.name"), value: fields.name });
   if (!shows.fields.has("diffStats") && (fields.additions > 0 || fields.deletions > 0)) {
     rows.push({

@@ -4,6 +4,7 @@ import { useWorkspaces } from "@getpaseo/plugin/client";
 import { useMemo } from "react";
 import { View } from "react-native";
 import { useT } from "./i18n";
+import { byIndicator } from "./workspace-status";
 import { indicatorColor } from "./status-indicator";
 
 /** Paseo's workspace status priority: lower is more urgent. */
@@ -11,11 +12,10 @@ const URGENCY: Record<WorkspaceIndicator, number> = {
   needs_input: 0,
   failed: 1,
   running: 2,
-  attention: 3,
-  done: 4,
+  waiting: 3,
+  attention: 4,
+  done: 5,
 };
-
-const byIndicator = (workspace: PluginWorkspaceSnapshot) => workspace.indicator;
 
 /** Live status per workspace key, for the same workspaces the view lists. */
 export function useWorkspaceIndicators(where?: (workspace: PluginWorkspaceSnapshot) => boolean) {
