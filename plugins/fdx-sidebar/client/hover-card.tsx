@@ -289,7 +289,7 @@ export function WorkspaceHoverCard({
         toast.show(failure instanceof Error ? failure.message : String(failure), { variant: "error" }),
       );
     const cardStage: InfoCardStage | undefined =
-      settings.showStage && !fields.pinned
+      settings.showStageTrack && !fields.pinned
         ? {
             heading: t("stage.heading", { stage: stage.stage.label, index: stage.index + 1, total: STAGES.length }),
             note: stage.detail ?? (stage.source === "derived" ? t("stage.derived") : t(`stage.markedBy_${stage.source}`)),

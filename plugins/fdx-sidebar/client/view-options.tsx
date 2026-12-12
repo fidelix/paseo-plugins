@@ -950,8 +950,8 @@ export function ViewOptionsModal({
             />
             <SwitchRow
               label={t("options.showStage")}
-              value={settings.showStage}
-              onChange={(value) => void setOption("showStage", value)}
+              value={settings.showStageTrack}
+              onChange={(value) => void setOption("showStageTrack", value)}
               disabled={disabled}
               theme={theme}
             />
