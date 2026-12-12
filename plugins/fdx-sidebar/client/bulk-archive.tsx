@@ -5,7 +5,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { archiveMany } from "./archive-many";
 import { Button } from "./group-editor";
-import { type MessageKey, useT } from "./i18n";
+import { useT } from "./i18n";
+import { archiveHoldReason, byIndicator, STATUS_ORDER, STATUS_TITLES } from "./workspace-status";
 import type { ProjectTarget } from "./move-project";
 import { selectPullRequestFields } from "./pull-request-fields";
 import { Checkbox } from "./selection";
@@ -18,17 +19,9 @@ type Snapshot = PluginWorkspaceSnapshot;
 
 const IDLE_MS = 7 * 24 * 60 * 60 * 1000;
 const ROW_LINE_HEIGHT = 18;
-/** Height of the list body; the header and footer stay fixed around it. */
+const SELECTABLE_SECTIONS = STATUS_ORDER.filter((indicator) => !archiveHoldReason(indicator));
 
-/** Sections selected by default, in Paseo's status order. Running and needs input are never selected by default. */
-const SELECTABLE_SECTIONS: readonly { indicator: WorkspaceIndicator; title: MessageKey }[] = [
-  { indicator: "failed", title: "statusSection.failed" },
-  { indicator: "attention", title: "statusSection.readyToReview" },
-  { indicator: "done", title: "statusSection.done" },
-];
-const STATUS_ORDER: readonly WorkspaceIndicator[] = ["needs_input", "failed", "attention", "running", "done"];
-
-type Reason = "running" | "needsInput" | "pinned" | "open" | "openPr";
+type Reason = NonNullable<ReturnType<typeof archiveHoldReason>> | "pinned" | "open" | "openPr";
 type Chip = "done" | "merged" | "idle" | "all" | "none";
 const CHIPS: readonly Chip[] = ["done", "merged", "idle", "all", "none"];
 
@@ -43,7 +36,6 @@ function byTimeDesc(a: string | null, b: string | null): number {
 const byStatusTime = (a: Snapshot, b: Snapshot) =>
   byTimeDesc(a.statusEnteredAt, b.statusEnteredAt) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
 const perWorkspace = (workspace: Snapshot) => ({ key: workspace.ref.key, title: workspace.title ?? workspace.name });
-const byIndicator = (workspace: Snapshot) => workspace.indicator;
 
 function isIdle(workspace: Snapshot, now: number): boolean {
   const last = workspace.lastPromptAt ?? workspace.createdAt;
@@ -65,7 +57,7 @@ interface RowData {
 const selectRow = (workspace: Snapshot): RowData => ({
   title: workspace.title ?? workspace.name,
   branch: workspace.branch,
-  indicator: workspace.indicator,
+  indicator: byIndicator(workspace),
   kind: workspace.kind,
 });
 const sameRow = (left: RowData | null, right: RowData | null) =>
@@ -93,7 +85,9 @@ const WorkspaceChoice = memo(function WorkspaceChoice({
   const t = useT();
   const row = useWorkspace(reference, selectRow, sameRow);
   if (!row) return null;
-  const note = reasons.map((reason) => t(`bulkArchive.reason.${reason}`)).join(", ");
+  const note = reasons
+    .map((reason) => (reason === "waiting" ? t("status.waiting") : t(`bulkArchive.reason.${reason}`)))
+    .join(", ");
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -265,9 +259,8 @@ function BulkArchiveBody({
     const reasons = new Map<string, Reason[]>();
     for (const key of refs.keys()) {
       const list: Reason[] = [];
-      const indicator = indicatorOf.get(key);
-      if (indicator === "running") list.push("running");
-      if (indicator === "needs_input") list.push("needsInput");
+      const hold = archiveHoldReason(indicatorOf.get(key));
+      if (hold) list.push(hold);
       if (pinnedKeys.has(key)) list.push("pinned");
       if (key === activeKey) list.push("open");
       const pr = prState.get(key);
@@ -289,10 +282,10 @@ function BulkArchiveBody({
 
   const items = useMemo(() => {
     const list: ListItem[] = [];
-    for (const section of SELECTABLE_SECTIONS) {
-      const keys = (model.statusKeys.get(section.indicator) ?? []).filter((key) => visible.has(key) && !model.reasons.has(key));
+    for (const indicator of SELECTABLE_SECTIONS) {
+      const keys = (model.statusKeys.get(indicator) ?? []).filter((key) => visible.has(key) && !model.reasons.has(key));
       if (keys.length === 0) continue;
-      list.push({ type: "header", id: `h:${section.indicator}`, title: t(section.title), keys });
+      list.push({ type: "header", id: `h:${indicator}`, title: t(STATUS_TITLES[indicator]), keys });
       for (const key of keys) list.push({ type: "row", id: key, ref: model.refs.get(key)!, reasons: [] });
     }
     const held = STATUS_ORDER.flatMap((indicator) =>
