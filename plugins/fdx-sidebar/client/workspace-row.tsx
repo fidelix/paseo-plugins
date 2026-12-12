@@ -43,6 +43,7 @@ type Navigation = PluginSidebarViewProps["navigation"];
 export type RowFieldValues = Partial<Record<RowField, ReactNode | null>>;
 
 const EMPTY_VALUES: RowFieldValues = {};
+const NO_FIELDS: RowField[] = [];
 const EMPTY_META_ITEMS: readonly WorkspaceMetaItem[] = [];
 const DOT_GAP = 6;
 /** Opacity of a quiet row title, as in Paseo's sidebar. */
@@ -204,6 +205,7 @@ function FieldLine({
   fields,
   values,
   track,
+  trailing,
   leading,
   badges,
   theme,
@@ -213,6 +215,8 @@ function FieldLine({
   values: RowFieldValues;
   /** The stage track, right-aligned on line 2 beneath the line-1 timestamp. */
   track?: ReactNode;
+  /** Right-aligned at the very end of the line, after the track (the children summary on a row's last line). */
+  trailing?: ReactNode;
   leading?: ReactNode;
   badges: ReactNode;
   theme: PluginTheme;
@@ -221,7 +225,7 @@ function FieldLine({
   const present = fields.filter(
     (field) => values[field] != null && values[field] !== false && values[field] !== "",
   );
-  if (present.length === 0 && !leading && !badges && !track) return null;
+  if (present.length === 0 && !leading && !badges && !track && !trailing) return null;
   const text = {
     color: theme.colors.foregroundMuted,
     fontSize: metrics.secondaryFontSize,
@@ -293,6 +297,11 @@ function FieldLine({
       {track ? (
         <View style={{ marginLeft: hasLeft ? 0 : "auto", flexShrink: 0, justifyContent: "center" }}>
           {track}
+        </View>
+      ) : null}
+      {trailing ? (
+        <View style={{ marginLeft: hasLeft || track ? 0 : "auto", flexShrink: 0, justifyContent: "center" }}>
+          {trailing}
         </View>
       ) : null}
     </View>
@@ -922,6 +931,26 @@ export const WorkspaceRow = memo(function WorkspaceRow({
   );
   const hasLine3Badges = Boolean(PluginRowBadges && hasPluginBadges && line3.includes("pluginBadges"));
   const hasExtraLines = hasLine2 || hasLine3Field || hasLine3Badges || showDedicatedChildrenChip;
+  const childrenSummary =
+    showDedicatedChildrenChip && forestNode && onToggleChildren ? (
+      <ChildrenSummaryChip
+        parentName={workspace.label}
+        descendantCount={descendantCount}
+        counts={forestNode.descendantStatusCounts}
+        collapsed={childrenCollapsed}
+        onToggle={onToggleChildren}
+        theme={theme}
+        metrics={metrics}
+      />
+    ) : null;
+  /** The summary sits at the end of the row's last line: line 3, else line 2, else a line of its own. */
+  const summaryOn: "line2" | "line3" | "own" | null = !childrenSummary
+    ? null
+    : hasLine3Field || hasLine3Badges
+      ? "line3"
+      : hasLine2
+        ? "line2"
+        : "own";
   const rowPaddingVertical = hasExtraLines
     ? metrics.rowPaddingVertical
     : Math.min(metrics.rowPaddingVertical, 3);
@@ -1142,12 +1171,14 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         }
         leading={hierarchyPills}
         badges={line2Badges}
+        trailing={summaryOn === "line2" ? childrenSummary : undefined}
         theme={theme}
         metrics={metrics}
       />
       <FieldLine
         fields={line3}
         values={values}
+        trailing={summaryOn === "line3" ? childrenSummary : undefined}
         badges={
           PluginRowBadges && hasPluginBadges && line3.includes("pluginBadges") ? (
             <PluginRowBadges workspace={reference} theme={theme} />
@@ -1156,16 +1187,8 @@ export const WorkspaceRow = memo(function WorkspaceRow({
         theme={theme}
         metrics={metrics}
       />
-      {showDedicatedChildrenChip && forestNode && onToggleChildren ? (
-        <ChildrenSummaryChip
-          parentName={workspace.label}
-          descendantCount={descendantCount}
-          counts={forestNode.descendantStatusCounts}
-          collapsed={childrenCollapsed}
-          onToggle={onToggleChildren}
-          theme={theme}
-          metrics={metrics}
-        />
+      {summaryOn === "own" ? (
+        <FieldLine fields={NO_FIELDS} values={values} trailing={childrenSummary} badges={null} theme={theme} metrics={metrics} />
       ) : null}
     </Pressable>
   );
