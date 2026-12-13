@@ -53,6 +53,7 @@ import type {
   CursorInteractionUpdate,
   CursorModelListItem,
   CursorRun,
+  CursorRunResult,
   CursorSDKMessage,
   CursorTaskUpdate,
 } from "./cursor-sdk-types.js";
@@ -1615,7 +1616,12 @@ function createConnection(
         return { status: "cancelled" };
       attempt += 1;
       turnDiag.attempt(attempt);
-      const delivery = { usage: false, accepted: false };
+      const delivery = {
+        usage: false,
+        usageCount: 0,
+        repeatCancel: false,
+        accepted: false,
+      };
       const markAccepted = (): void => {
         if (delivery.accepted) return;
         delivery.accepted = true;
@@ -1658,42 +1664,61 @@ function createConnection(
         }
         state.activeRun = run;
         await drainRun(state, run, turnId, delivery, turnDiag, markAccepted);
-        const result = await run.wait();
-        if (result.status !== "finished") {
+        // After a repeat-turnEnded cancel the answer is already delivered;
+        // wait() settles cancelled promptly in the normal case, but never
+        // let a stuck cancel hold the turn hostage behind the SDK's
+        // reconnect backoff.
+        const result = delivery.repeatCancel
+          ? await Promise.race([
+              run.wait().then((settled) => ({ settled })),
+              sleep(15_000, signal).then(() => ({ settled: null })),
+            ]).catch(() => ({ settled: null }))
+          : { settled: await run.wait() };
+        if (delivery.repeatCancel && !result.settled) {
+          if (state.activeTurnId !== turnId) return { status: "cancelled" };
+          turnDiag.note("repeat_turn_ended_wait_timeout", { attempt });
+          markAccepted();
+          return { status: "finished" };
+        }
+        const runResult = result.settled as CursorRunResult;
+        if (runResult.status !== "finished") {
           turnDiag.note("run_result", {
             attempt,
             runId: run.id,
-            status: result.status,
-            ...(result.error
-              ? { error: result.error.message, code: result.error.code }
+            status: runResult.status,
+            ...(runResult.error
+              ? { error: runResult.error.message, code: runResult.error.code }
               : {}),
           });
         }
         if (state.activeTurnId !== turnId) return { status: "cancelled" };
         emitTurnUsage(state, turnId, {
-          ...toUsageWithCost(result.usage, await readTurnCostUsd(state)),
+          ...toUsageWithCost(runResult.usage, await readTurnCostUsd(state)),
           ...(await contextUsage(state, run.id)),
         });
         if (state.activeTurnId !== turnId) return { status: "cancelled" };
-        if (result.status === "finished") {
+        if (runResult.status === "finished") {
           markAccepted();
           return { status: "finished" };
         }
-        if (result.status === "cancelled") return { status: "cancelled" };
+        // A repeat-turnEnded cancel lands here as cancelled with the answer
+        // already delivered; the delivery.usage branch below finishes it.
+        if (runResult.status === "cancelled" && !delivery.repeatCancel)
+          return { status: "cancelled" };
         // The answer already arrived (`usage` is the SDK's turnEnded). A
         // following error is the checkpoint/resume race, not a missing reply.
         if (delivery.usage) {
           turnDiag.note("error_after_answer", {
             attempt,
-            error: result.error?.message,
-            code: result.error?.code,
+            error: runResult.error?.message,
+            code: runResult.error?.code,
           });
           return { status: "finished" };
         }
         const classified = classifyCursorError(
-          result.error
-            ? { message: result.error.message, code: result.error.code }
-            : result.error,
+          runResult.error
+            ? { message: runResult.error.message, code: runResult.error.code }
+            : runResult.error,
         );
         const delay = retryDelayFor(
           classified,
@@ -1880,7 +1905,7 @@ function createConnection(
     state: SessionState,
     run: CursorRun,
     turnId: string,
-    delivery: { usage: boolean },
+    delivery: { usage: boolean; usageCount: number; repeatCancel: boolean },
     turnDiag: TurnDiagnostics,
     markAccepted?: () => void,
   ): Promise<void> {
@@ -1903,6 +1928,21 @@ function createConnection(
         continue;
       }
       if (event.type === "usage") {
+        delivery.usageCount += 1;
+        if (delivery.usageCount > 1) {
+          // A second turnEnded in one turn only happens when a transport
+          // reset makes the SDK reconnect and replay the whole turn (in
+          // 700+ recorded turns, every multi-usage turn had this shape and
+          // every healthy turn — however long — had exactly one). The
+          // answer already arrived above; cancel the replay instead of
+          // draining it behind the SDK's reconnect backoff.
+          delivery.repeatCancel = true;
+          turnDiag.note("repeat_turn_ended_cancel", {
+            usageCount: delivery.usageCount,
+          });
+          state.cancelPending = cancelRun(run);
+          break;
+        }
         delivery.usage = true;
         emit({
           type: "session.usage",
