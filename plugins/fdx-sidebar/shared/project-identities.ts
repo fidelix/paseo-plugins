@@ -21,6 +21,16 @@ export function normalizeProjectPath(path: string | null | undefined): string {
   return normalized.replace(/\/+$/, "");
 }
 
+/** Git reports the main checkout even for worktrees created outside Paseo. */
+export function worktreeOwnerRoot(
+  projectRootPath: string | null | undefined,
+  checkout: { readonly mainRepoRoot?: string | null } | null | undefined,
+): string | null {
+  const root = normalizeProjectPath(projectRootPath);
+  const main = normalizeProjectPath(checkout?.mainRepoRoot);
+  return root && main && root !== main ? main : null;
+}
+
 /** True when a project's root path is inside a known worktree container rather than a primary checkout. */
 export function isWorktreeProjectPath(rootPath: string | null | undefined): boolean {
   const normalized = normalizeProjectPath(rootPath);

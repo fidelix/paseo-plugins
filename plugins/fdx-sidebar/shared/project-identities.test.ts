@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   computeProjectIdentities,
+  worktreeOwnerRoot,
   isWorktreeProjectPath,
   normalizeProjectPath,
   type HostProjectEntry,
@@ -134,4 +135,27 @@ test("folds worktree-only host projects into the shared remote key", () => {
   assert.equal(identities.get(JSON.stringify(["srv_macos", "prj_wt"])), shared);
   assert.equal(identities.get(JSON.stringify(["srv_linux", "prj_linux"])), shared);
   assert.equal(worktreeProjectKeys.has(JSON.stringify(["srv_macos", "prj_wt"])), true);
+});
+
+test("an external Git worktree keeps the primary project merged across hosts", () => {
+  const projectKey = "remote:github.com/dboltbr/dbolt";
+  const main = { projectId: "main", projectKey, rootPath: "/dev/dbolt" };
+  const ios = { projectId: "ios", projectKey, rootPath: "/dbolt-eng1789-ios" };
+  const checkout = { isPaseoOwnedWorktree: false, mainRepoRoot: main.rootPath + "/" };
+  const owner = worktreeOwnerRoot(ios.rootPath, checkout);
+  assert.equal(owner, main.rootPath);
+  assert.equal(worktreeOwnerRoot(main.rootPath, checkout), null);
+  assert.equal(worktreeOwnerRoot(ios.rootPath, { mainRepoRoot: null }), null);
+
+  const hosts = new Map([
+    ["mac", [main, ios]],
+    ["linux", [{ ...main, rootPath: "/home/ubuntu/dev/dbolt" }]],
+  ]);
+  const { identities, worktreeProjectKeys } = computeProjectIdentities(
+    hosts, new Map([["mac", new Map([[ios.projectId, owner]])]]),
+  );
+  for (const ref of [["mac", "main"], ["mac", "ios"], ["linux", "main"]]) {
+    assert.equal(identities.get(JSON.stringify(ref)), projectKey);
+  }
+  assert.deepEqual([...worktreeProjectKeys], [JSON.stringify(["mac", "ios"])]);
 });

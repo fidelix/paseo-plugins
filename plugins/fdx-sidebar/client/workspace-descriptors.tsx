@@ -1,7 +1,7 @@
 import type { PluginHostSummary, WorkspaceRef } from "@getpaseo/plugin/client";
 import { getPaseoClient } from "@getpaseo/plugin/client";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { computeProjectIdentities, normalizeProjectPath, type HostProjectEntry } from "../shared/project-identities";
+import { computeProjectIdentities, worktreeOwnerRoot, type HostProjectEntry } from "../shared/project-identities";
 
 // Derived from the SDK so the plugin builds without @getpaseo/client installed.
 type PaseoApi = ReturnType<typeof getPaseoClient>;
@@ -141,18 +141,15 @@ class DescriptorStore {
 
     const worktreeMainRootsByHost = new Map<string, Map<string, string>>();
     for (const { hostId, descriptor } of this.entries.values()) {
-      const checkout = descriptor.project?.checkout;
-      if (!checkout?.isPaseoOwnedWorktree || !checkout.mainRepoRoot) continue;
-      const projectRoot = normalizeProjectPath(descriptor.projectRootPath);
-      const mainRoot = normalizeProjectPath(checkout.mainRepoRoot);
-      if (!mainRoot || projectRoot === mainRoot) continue;
+      const mainRoot = worktreeOwnerRoot(descriptor.projectRootPath, descriptor.project?.checkout);
+      if (!mainRoot) continue;
       let byProject = worktreeMainRootsByHost.get(hostId);
       if (!byProject) {
         byProject = new Map<string, string>();
         worktreeMainRootsByHost.set(hostId, byProject);
       }
       if (!byProject.has(descriptor.projectId)) {
-        byProject.set(descriptor.projectId, checkout.mainRepoRoot);
+        byProject.set(descriptor.projectId, mainRoot);
       }
     }
 
