@@ -33,7 +33,7 @@ function parseWorkspaceRefKey(key: string): { hostId: string; workspaceId: strin
  * - Never overwrites a workspace that already has `fdx.parentWorkspaceId` or `fdx.detached`.
  * - Records each handled key in device-scoped `legacy-migration` settings so future edits
  *   are never clobbered by old `hierarchy.json` entries.
- * - Cross-host legacy parent entries are left untouched (workspace metadata is host-local).
+ * - Keep the host for cross-host parents.
  */
 export function useMigrateLegacyHierarchyToMetadata(workspaces: readonly WorkspaceRef[]): void {
   const paseo = usePaseo();
@@ -74,15 +74,14 @@ export function useMigrateLegacyHierarchyToMetadata(workspaces: readonly Workspa
       }
 
       const parsedParent = parseWorkspaceRefKey(parentKey);
-      if (!parsedParent || parsedParent.hostId !== workspace.hostId) {
-        // Cross-host or malformed parent cannot be stored in host-local workspace metadata.
+      if (!parsedParent) {
         pending.push({ workspace, patch: null });
         continue;
       }
 
       pending.push({
         workspace,
-        patch: buildParentWorkspacePatch(parsedParent.workspaceId),
+        patch: buildParentWorkspacePatch(parsedParent.workspaceId, parsedParent.hostId === workspace.hostId ? null : parsedParent.hostId),
       });
     }
 

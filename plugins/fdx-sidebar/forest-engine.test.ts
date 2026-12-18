@@ -7,9 +7,10 @@ import {
   collectDescendantNodesPostOrder,
   flattenForestNodes,
   getAncestorKeys,
+  remoteWorkspaceParent,
   planArchiveWithDescendants,
 } from "./shared/forest-engine";
-import { FDX_METADATA_KEYS } from "./shared/metadata-keys";
+import { buildDetachParentPatch, buildParentWorkspacePatch, buildResetParentPatch, FDX_METADATA_KEYS } from "./shared/metadata-keys";
 
 function ws(
   id: string,
@@ -352,8 +353,8 @@ test("helpers: getAncestorKeys, post-order descendants, and canReparentWorkspace
   assert.equal(canReparentWorkspace(forest, standalone.key, g.key, 4), true);
   // Allowed under c (depth 1 -> child lands at depth 2 < 3).
   assert.equal(canReparentWorkspace(forest, standalone.key, c.key, 3), true);
-  // Cross-host prevented.
-  assert.equal(canReparentWorkspace(forest, standalone.key, otherHost.key, 3), false);
+  // Cross-host reparenting uses the host-qualified key.
+  assert.equal(canReparentWorkspace(forest, standalone.key, otherHost.key, 3), true);
   // Detach to root always allowed.
   assert.equal(canReparentWorkspace(forest, g.key, null, 3), true);
 });
@@ -468,4 +469,51 @@ test("planArchiveWithDescendants skips running workspaces, promotes survivors, a
   assert.deepEqual(allRunningPlan.toArchive, []);
   assert.equal(allRunningPlan.skippedRunning.length, 4);
   assert.deepEqual(allRunningPlan.promotions, []);
+});
+
+test("cross-host agent parents survive host changes without matching unrelated local IDs", () => {
+  const windows = ws("root", { hostId: "windows" });
+  const panel = ws("panel", { hostId: "linux", remoteParentKey: windows.key });
+  const ios = ws("panel", { hostId: "mac", remoteParentKey: panel.key });
+  const forest = (allWorkspaces: ForestWorkspaceInput[]) => buildProjectForest({ activeProjectKey: "proj_a", allWorkspaces });
+  const online = forest([ios, panel, windows]);
+  assert.deepEqual(getAncestorKeys(online, ios.key), [windows.key, panel.key]);
+  assert.equal(online.nodeByKey.get(ios.key)?.crossHost, true);
+  assert.equal(online.nodeByKey.get(windows.key)?.descendantCount, 2);
+  assert.equal(canReparentWorkspace(online, windows.key, ios.key), false);
+  const offline = forest([ios, panel]);
+  assert.deepEqual(offline.roots.map(n => n.workspace.key), [panel.key]);
+  assert.equal(offline.nodeByKey.get(panel.key)?.crossHost, false);
+  assert.equal(offline.nodeByKey.get(ios.key)?.parentKey, panel.key);
+});
+
+test("explicit remote links, local overrides, detach and reset respect host boundaries", () => {
+  const local = ws("target"), remote = ws("target", { hostId: "linux" });
+  const child = ws("child", { remoteParentKey: remote.key });
+  function parent(metadata: Record<string, unknown>, online = true) {
+    return buildProjectForest({
+      activeProjectKey: "proj_a",
+      allWorkspaces: [local, ...(online ? [remote] : []), { ...child, metadata }],
+    }).nodeByKey.get(child.key)?.parentKey;
+  }
+  const link = buildParentWorkspacePatch(remote.id, remote.hostId);
+  assert.equal(parent(link), remote.key);
+  assert.equal(parent(link, false), null);
+  assert.equal(parent({ ...link, ...buildParentWorkspacePatch(local.id) }), local.key);
+  assert.equal(parent({ ...link, ...buildDetachParentPatch() }), null);
+  assert.equal(parent(buildResetParentPatch()), remote.key);
+});
+
+test("infer a cross-host workspace only when all local roots share a visible parent workspace", () => {
+  const roots = [{ key: "mac/a", hostId: "mac" }, { key: "mac/b", hostId: "mac" }];
+  const parents = new Map([["mac/a", "linux/x"], ["mac/b", "linux/y"]]);
+  const workspace = { key: "linux/panel", hostId: "linux" };
+  const locations = new Map([["linux/x", workspace], ["linux/y", workspace]]);
+  assert.equal(remoteWorkspaceParent(roots, parents, locations), workspace.key);
+  locations.set("linux/y", { ...workspace, key: "linux/other" });
+  assert.equal(remoteWorkspaceParent(roots, parents, locations), null);
+  locations.delete("linux/y");
+  assert.equal(remoteWorkspaceParent(roots, parents, locations), null);
+  parents.delete("mac/b");
+  assert.equal(remoteWorkspaceParent(roots, parents, locations), null);
 });

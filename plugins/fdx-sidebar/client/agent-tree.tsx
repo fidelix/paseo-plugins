@@ -21,6 +21,7 @@ import {
 import { Platform, Pressable, Text, View } from "react-native";
 import { type DensityMetrics, densityMetrics } from "../shared/display-settings";
 import { type ForestUrgency, moreUrgent } from "../shared/forest";
+import { remoteWorkspaceParent } from "../shared/forest-engine";
 import { readFdxAgentWrapUp } from "../shared/metadata-keys";
 import { EMPTY_TREE, type TreeKind, setExpanded, treeSettings } from "../shared/tree";
 import { useDisplaySettings } from "./display-settings";
@@ -42,6 +43,7 @@ export interface LocalAgentSummary {
   readonly hasRunningAgent: boolean;
   /** Live local agents in this workspace that have a parentAgent (can be detached). */
   readonly attachedSubAgents: readonly AgentRef[];
+  readonly remoteParentKey: string | null;
   /** True when at least one local agent has `fdx.wrapUp.status === "ready"`. */
   readonly hasWrapUpReady: boolean;
 }
@@ -51,6 +53,7 @@ export const EMPTY_LOCAL_AGENT_SUMMARY: LocalAgentSummary = {
   urgent: "idle",
   hasRunningAgent: false,
   attachedSubAgents: [],
+  remoteParentKey: null,
   hasWrapUpReady: false,
 };
 
@@ -190,10 +193,10 @@ export function AgentTreeProvider({
   const { isWorkspaceExpanded, isAgentExpanded, toggle, expandWorkspace } = useExpansion();
 
   const structure = useMemo(() => {
-    const workspaceKeyOf = new Map<string, string>();
+    const workspaceOf = new Map<string, { key: string; hostId: string }>();
     for (const group of workspaceGroups) {
       const workspaceKey = String(group.key);
-      for (const agent of group.items) workspaceKeyOf.set(agent.key, workspaceKey);
+      for (const agent of group.items) workspaceOf.set(agent.key, { key: workspaceKey, hostId: agent.hostId });
     }
 
     const urgencyOf = new Map<string, ForestUrgency>();
@@ -213,11 +216,11 @@ export function AgentTreeProvider({
     const localChildren = new Map<string, AgentRef[]>();
     for (const group of parentGroups) {
       const parentKey = String(group.key);
-      const parentWorkspace = workspaceKeyOf.get(parentKey);
+      const parentWorkspace = workspaceOf.get(parentKey);
       for (const child of group.items) {
         parentOf.set(child.key, parentKey);
         // Strictly local: only nest child under parent agent when BOTH live in the SAME workspace.
-        if (parentWorkspace && workspaceKeyOf.get(child.key) === parentWorkspace && child.key !== parentKey) {
+        if (parentWorkspace && workspaceOf.get(child.key)?.key === parentWorkspace.key && child.key !== parentKey) {
           let list = localChildren.get(parentKey);
           if (!list) {
             list = [];
@@ -241,7 +244,7 @@ export function AgentTreeProvider({
         const parentKey = parentOf.get(agent.key);
         if (parentKey !== undefined) attachedSubAgents.push(agent);
         // Root inside this workspace if no parent OR parent runs in another workspace.
-        if (parentKey === undefined || workspaceKeyOf.get(parentKey) !== workspaceKey) {
+        if (parentKey === undefined || workspaceOf.get(parentKey)?.key !== workspaceKey) {
           localRoots.push(agent);
         }
         const agentU = urgencyOf.get(agent.key) ?? "idle";
@@ -254,6 +257,7 @@ export function AgentTreeProvider({
         urgent,
         hasRunningAgent: runningWorkspaces.has(workspaceKey),
         attachedSubAgents,
+        remoteParentKey: remoteWorkspaceParent(localRoots, parentOf, workspaceOf),
         hasWrapUpReady: wrapUpReadyWorkspaces.has(workspaceKey),
       });
     }

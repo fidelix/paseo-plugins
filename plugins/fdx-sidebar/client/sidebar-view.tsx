@@ -1566,7 +1566,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         const parentNode = globalForest.nodeByKey.get(parentKey);
         if (!parentNode) return;
         if (!canReparentWorkspace(globalForest, workspaceKey, parentKey, settings.maxHierarchyDepth)) return;
-        void setWorkspaceParentMetadata(paseo, childNode.workspace.reference, parentNode.workspace.id).catch(
+        void setWorkspaceParentMetadata(paseo, childNode.workspace.reference, parentNode.workspace.reference).catch(
           (error: unknown) =>
             toast.show(error instanceof Error ? error.message : String(error), { variant: "error" }),
         );
@@ -1940,11 +1940,11 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
   const metrics = useMemo(() => densityMetrics(settings), [settings]);
   const paseoHosts = usePaseoHostAppearance();
   const hostLabel = (hostId: string) => hostLabels.get(hostId) ?? hostId;
-  const hostBadge = (reference: WorkspaceRef) => {
+  const hostBadge = (reference: WorkspaceRef, crossHost = false) => {
     if (!multiHost) return {};
     const paseo = paseoHosts?.get(reference.hostId);
     if (paseo) {
-      if (paseo.display === "hidden") return {};
+      if (!crossHost && paseo.display === "hidden") return {};
       return {
         hostTag: hostLabel(reference.hostId),
         hostColor: paseoHostColor(paseo, theme),
@@ -1988,7 +1988,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
               navigation={navigation}
               theme={theme}
               settings={settings}
-              {...hostBadge(rowRef)}
+              {...hostBadge(rowRef, node.crossHost)}
               depth={node.depth}
               forestNode={node}
               childrenCollapsed={childrenCollapsed}

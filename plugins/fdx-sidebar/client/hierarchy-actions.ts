@@ -14,9 +14,11 @@ import type { SidebarForestNode } from "./use-project-forest";
 export async function setWorkspaceParentMetadata(
   paseo: PluginPaseoApi,
   child: WorkspaceRef,
-  parentWorkspaceId: string,
+  parent: WorkspaceRef,
 ): Promise<void> {
-  await paseo.workspaces.ref(child).setMetadata(buildParentWorkspacePatch(parentWorkspaceId));
+  await paseo.workspaces.ref(child).setMetadata(
+    buildParentWorkspacePatch(parent.id, child.hostId === parent.hostId ? null : parent.hostId),
+  );
 }
 
 /** Explicitly detaches `workspace` to root (`fdx.detached: true`) in Paseo `workspace.metadata`. */
@@ -60,10 +62,7 @@ export async function archiveWorkspacePromoteChildren(
   attachedSubAgents: readonly AgentRef[],
 ): Promise<void> {
   for (const child of node.children) {
-    // Only touch children on the same host (metadata is host-local).
-    if (child.workspace.hostId === node.workspace.hostId) {
-      await paseo.workspaces.ref(child.workspace.reference).setMetadata(buildDetachParentPatch());
-    }
+    await detachWorkspaceToRoot(paseo, child.workspace.reference);
   }
   if (attachedSubAgents.length > 0) {
     await detachLocalSubAgents(paseo, attachedSubAgents);
@@ -105,11 +104,9 @@ export async function archiveWorkspaceWithDescendants(
 
   // Promote/re-parent surviving running descendants first so none are orphaned when a parent archives.
   for (const promotion of plan.promotions) {
-    const patch =
-      promotion.newParent && promotion.child.workspace.hostId === promotion.newParent.workspace.hostId
-        ? buildParentWorkspacePatch(promotion.newParent.workspace.id)
-        : buildDetachParentPatch();
-    await paseo.workspaces.ref(promotion.child.workspace.reference).setMetadata(patch);
+    const child = promotion.child.workspace.reference;
+    if (promotion.newParent) await setWorkspaceParentMetadata(paseo, child, promotion.newParent.workspace.reference);
+    else await detachWorkspaceToRoot(paseo, child);
   }
 
   for (const target of plan.toArchive) {

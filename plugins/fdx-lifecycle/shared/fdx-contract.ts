@@ -35,8 +35,10 @@ export const FDX_METADATA_KEYS = {
   /** ISO-8601 timestamp when `fdx.stage` was last updated. */
   stageSetAt: "fdx.stageSetAt",
 
-  /** Explicit parent workspace id on the same host (overrides Paseo's native `parentWorkspace`). */
+  /** Explicit parent workspace id (overrides Paseo's native `parentWorkspace`). */
   parentWorkspaceId: "fdx.parentWorkspaceId",
+  /** Only set for explicit links to another host. Legacy links are local. */
+  parentHostId: "fdx.parentHostId",
   /** When `true`, explicitly detaches this workspace to root even when Paseo reports a native `parentWorkspace`. */
   detached: "fdx.detached",
 } as const;
@@ -59,6 +61,9 @@ export const FDX_AGENT_METADATA_KEYS = {
    * - `superseded`: another agent turn started after the wrap-up
    */
   wrapUp: "fdx.wrapUp",
+  /** Written by fdx-grill; the active round is retired on submission or the next user turn. */
+  grillActive: "fdxGrill.active",
+  grillSubmitted: "fdxGrill.submitted",
 } as const;
 
 export type FdxAgentMetadataKey =
@@ -170,6 +175,7 @@ export interface FdxMetadata {
   readonly stageSource: FdxSource | null;
   readonly stageSetAt: string | null;
   readonly parentWorkspaceId: string | null;
+  readonly parentHostId: string | null;
   readonly detached: boolean;
 }
 
@@ -182,6 +188,7 @@ export const EMPTY_FDX_METADATA: FdxMetadata = {
   stageSource: null,
   stageSetAt: null,
   parentWorkspaceId: null,
+  parentHostId: null,
   detached: false,
 };
 
@@ -220,6 +227,7 @@ export function readFdxMetadata(
     stageDetail: normalizeStageDetail(readNonEmptyString(metadata, FDX_METADATA_KEYS.stageDetail)),
     stageSource: readSource(metadata, FDX_METADATA_KEYS.stageSource),
     stageSetAt: readNonEmptyString(metadata, FDX_METADATA_KEYS.stageSetAt),
+    parentHostId: readNonEmptyString(metadata, FDX_METADATA_KEYS.parentHostId),
     parentWorkspaceId: readNonEmptyString(metadata, FDX_METADATA_KEYS.parentWorkspaceId),
     detached: metadata[FDX_METADATA_KEYS.detached] === true,
   };
@@ -284,9 +292,10 @@ export function buildStageMetadataPatch(input: {
 }
 
 /** Explicitly parents a workspace under `parentWorkspaceId` and clears any prior `fdx.detached` flag. */
-export function buildParentWorkspacePatch(parentWorkspaceId: string): FdxMetadataPatch {
+export function buildParentWorkspacePatch(parentWorkspaceId: string, remoteHostId: string | null = null): FdxMetadataPatch {
   return {
     [FDX_METADATA_KEYS.parentWorkspaceId]: parentWorkspaceId,
+    [FDX_METADATA_KEYS.parentHostId]: remoteHostId,
     [FDX_METADATA_KEYS.detached]: null,
   };
 }
@@ -295,6 +304,7 @@ export function buildParentWorkspacePatch(parentWorkspaceId: string): FdxMetadat
 export function buildDetachParentPatch(): FdxMetadataPatch {
   return {
     [FDX_METADATA_KEYS.parentWorkspaceId]: null,
+    [FDX_METADATA_KEYS.parentHostId]: null,
     [FDX_METADATA_KEYS.detached]: true,
   };
 }
@@ -303,6 +313,7 @@ export function buildDetachParentPatch(): FdxMetadataPatch {
 export function buildResetParentPatch(): FdxMetadataPatch {
   return {
     [FDX_METADATA_KEYS.parentWorkspaceId]: null,
+    [FDX_METADATA_KEYS.parentHostId]: null,
     [FDX_METADATA_KEYS.detached]: null,
   };
 }

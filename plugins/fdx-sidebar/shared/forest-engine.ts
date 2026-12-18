@@ -23,7 +23,7 @@ function hostWorkspaceKey(hostId: string, id: string): string {
 interface ResolvedWorkspace<TWorkspace extends ForestWorkspaceInput> {
   readonly ws: TWorkspace;
   readonly fdx: FdxMetadata;
-  /** Resolved same-host parent key in `allWorkspaces`, after `fdx.detached` / `fdx.parentWorkspaceId` / native fallback + cycle breaking. */
+  /** Resolved host-qualified parent key in `allWorkspaces`, after `fdx.detached` / `fdx.parentWorkspaceId` / native fallback + cycle breaking. */
   parentKey: string | null;
 }
 
@@ -111,12 +111,13 @@ export function buildProjectForest<TWorkspace extends ForestWorkspaceInput>(
       item.parentKey = null;
       continue;
     }
-    const preferredParentId = item.fdx.parentWorkspaceId ?? item.ws.nativeParentWorkspaceId;
-    if (!preferredParentId || preferredParentId === item.ws.id) {
-      item.parentKey = null;
-      continue;
-    }
-    const parent = byHostId.get(hostWorkspaceKey(item.ws.hostId, preferredParentId));
+    const explicit = item.fdx.parentWorkspaceId;
+    const parentId = explicit ?? item.ws.nativeParentWorkspaceId;
+    const hostId = (explicit && item.fdx.parentHostId) || item.ws.hostId;
+    // Never fall back to a different host when a specified parent goes offline.
+    const parent = parentId
+      ? byHostId.get(hostWorkspaceKey(hostId, parentId))
+      : item.ws.remoteParentKey ? byKey.get(item.ws.remoteParentKey) : undefined;
     item.parentKey = parent && parent.ws.key !== item.ws.key ? parent.ws.key : null;
   }
 
@@ -407,6 +408,7 @@ export function buildProjectForest<TWorkspace extends ForestWorkspaceInput>(
       workspace: node.ws,
       depth: node.depth,
       parentKey: node.parentKey,
+      crossHost: node.parentKey !== null && byKey.get(node.parentKey)?.ws.hostId !== node.ws.hostId,
       children: finalizedChildren,
       descendantCount: counts.total,
       descendantStatusCounts: counts,
@@ -598,7 +600,6 @@ export function canReparentWorkspace<TWorkspace extends ForestWorkspaceInput>(
   const dragged = forest.nodeByKey.get(draggedKey);
   const target = forest.nodeByKey.get(targetParentKey);
   if (!dragged || !target) return false;
-  if (dragged.workspace.hostId !== target.workspace.hostId) return false;
   // Prevent cycles: `targetParentKey` must not be a descendant of `draggedKey`.
   const targetAncestors = getAncestorKeys(forest, targetParentKey);
   if (targetAncestors.includes(draggedKey)) return false;
@@ -606,4 +607,21 @@ export function canReparentWorkspace<TWorkspace extends ForestWorkspaceInput>(
   // and its deepest leaf will land at `target.depth + 1 + subtreeHeight(dragged)`.
   const resultingMaxDepth = target.depth + 1 + subtreeHeight(dragged);
   return resultingMaxDepth < maxDepth;
+}
+
+/** A shared checkout must never move under one agent's parent if other roots are unrelated. */
+export function remoteWorkspaceParent(
+  roots: readonly { key: string; hostId: string }[],
+  parentOf: ReadonlyMap<string, string>,
+  workspaceOf: ReadonlyMap<string, { key: string; hostId: string }>,
+): string | null {
+  let result: string | null = null;
+  for (const root of roots) {
+    const parentKey = parentOf.get(root.key);
+    if (!parentKey) return null;
+    const parent = workspaceOf.get(parentKey);
+    if (!parent || parent.hostId === root.hostId || (result && result !== parent.key)) return null;
+    result = parent.key;
+  }
+  return result;
 }
