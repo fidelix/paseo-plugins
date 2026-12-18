@@ -34,6 +34,7 @@ export const CURSOR_MODES = [
       "Cursor's classifier reviews tool calls. Calls it would ask about are denied; local runs cannot prompt.",
     icon: "ShieldCheck",
     colorTier: "moderate",
+    permissionTier: "moderate",
   },
   {
     id: CURSOR_MODE_BYPASS,
@@ -41,6 +42,7 @@ export const CURSOR_MODES = [
     description: "Run every tool call without review (use with caution)",
     icon: "ShieldOff",
     colorTier: "dangerous",
+    permissionTier: "dangerous",
     isUnattended: true,
   },
   {
@@ -49,6 +51,7 @@ export const CURSOR_MODES = [
     description: "Explores and plans first, read-only",
     icon: "ShieldEllipsis",
     colorTier: "planning",
+    permissionTier: "planning",
   },
 ] as const;
 
