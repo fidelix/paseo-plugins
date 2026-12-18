@@ -2,13 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   EMPTY_ANSWER,
-  acceptRemainingQuestions,
+  answerSummaryChip,
   buildGrillAttachmentItem,
   countAnswered,
   formatGrillAnswers,
   selectQuestionChoice,
   setQuestionNote,
-  toggleQuestionAgree,
   type RoundAnswers,
 } from "./answers";
 import type { GrillQuestion } from "./contract";
@@ -54,58 +53,48 @@ const QUESTIONS: GrillQuestion[] = [
   },
 ];
 
-test("toggleQuestionAgree selects recommendedOption when present and preserves typed notes", () => {
-  const withNote = setQuestionNote(EMPTY_ANSWER, "only for admin");
-  const checked = toggleQuestionAgree(QUESTIONS[0], withNote);
-  assert.deepEqual(checked, { agreed: true, choice: "A", note: "only for admin" });
-
-  const unchecked = toggleQuestionAgree(QUESTIONS[0], checked);
-  assert.deepEqual(unchecked, { agreed: false, choice: null, note: "only for admin" });
+test("an option alone answers the question, including a non-recommended choice", () => {
+  const picked = selectQuestionChoice(QUESTIONS[0], EMPTY_ANSWER, "b");
+  assert.equal(countAnswered(QUESTIONS, { Q34: picked }), 1);
+  assert.equal(formatGrillAnswers(QUESTIONS, { Q34: picked }, "compact"), "Q34 - B");
+  assert.deepEqual(selectQuestionChoice(QUESTIONS[0], picked, "B"), EMPTY_ANSWER);
 });
 
-test("selectQuestionChoice sets choice and tracks recommendation match", () => {
-  const pickedB = selectQuestionChoice(QUESTIONS[1], EMPTY_ANSWER, "b");
-  assert.deepEqual(pickedB, { agreed: false, choice: "B", note: "" });
-
-  const pickedA = selectQuestionChoice(QUESTIONS[1], pickedB, "A");
-  assert.deepEqual(pickedA, { agreed: true, choice: "A", note: "" });
-
-  const toggledOff = selectQuestionChoice(QUESTIONS[1], pickedA, "A");
-  assert.deepEqual(toggledOff, { agreed: false, choice: null, note: "" });
+test("notes survive revising or clearing a choice", () => {
+  const custom = setQuestionNote(EMPTY_ANSWER, "only for admins");
+  const picked = selectQuestionChoice(QUESTIONS[0], custom, "A");
+  assert.equal(answerSummaryChip(picked), "A + note");
+  const revised = selectQuestionChoice(QUESTIONS[0], picked, "B");
+  assert.equal(revised.note, custom.note);
+  assert.deepEqual(selectQuestionChoice(QUESTIONS[0], revised, "B"), custom);
 });
 
-test("acceptRemainingQuestions fills only unanswered items without clobbering custom choices or notes", () => {
-  const initial: RoundAnswers = {
-    Q35: { agreed: false, choice: "B", note: "" },
-    Q37: { agreed: false, choice: null, note: "keep 90 days only" },
-  };
-  const next = acceptRemainingQuestions(QUESTIONS, initial);
-  assert.deepEqual(next.Q34, { agreed: true, choice: "A", note: "" });
-  assert.deepEqual(next.Q35, { agreed: false, choice: "B", note: "" });
-  assert.deepEqual(next.Q36, { agreed: true, choice: null, note: "" });
-  assert.deepEqual(next.Q37, { agreed: false, choice: null, note: "keep 90 days only" });
-  assert.equal(countAnswered(QUESTIONS, next), 4);
+test("note-only answers work even on questions without options", () => {
+  const custom = setQuestionNote(EMPTY_ANSWER, "30 days");
+  assert.equal(countAnswered(QUESTIONS, { Q36: custom }), 1);
+  assert.equal(answerSummaryChip(custom), "Note");
+  assert.equal(countAnswered(QUESTIONS, { Q36: setQuestionNote(custom, "  ") }), 0);
 });
 
 test("formats ultra-simple compact answers and JSON answers", () => {
   const answers: RoundAnswers = {
-    Q34: { agreed: true, choice: "A", note: "" },
-    Q35: { agreed: false, choice: "B", note: "use streams" },
-    Q36: { agreed: true, choice: null, note: "" },
-    Q37: { agreed: false, choice: null, note: "90 days in Postgres" },
+    Q34: { choice: "A", note: "" },
+    Q35: { choice: "B", note: "use streams" },
+    Q36: { choice: null, note: "30 days" },
+    Q37: { choice: null, note: "90 days in Postgres" },
   };
 
   const compact = formatGrillAnswers(QUESTIONS, answers, "compact");
   assert.equal(
     compact,
-    ["Q34 - A", "Q35 - B (use streams)", "Q36 - OK", "Q37 - 90 days in Postgres"].join("\n"),
+    ["Q34 - A", "Q35 - B (use streams)", "Q36 - 30 days", "Q37 - 90 days in Postgres"].join("\n"),
   );
 
   const jsonStr = formatGrillAnswers(QUESTIONS, answers, "json");
   assert.deepEqual(JSON.parse(jsonStr), {
     Q34: "A",
     Q35: { choice: "B", note: "use streams" },
-    Q36: "agree",
+    Q36: "30 days",
     Q37: "90 days in Postgres",
   });
 });
@@ -116,7 +105,7 @@ test("builds a clean Paseo composer attachment item when answers exist", () => {
 
   const item = buildGrillAttachmentItem(
     { roundId: "r1", questions: QUESTIONS },
-    { Q34: { agreed: true, choice: "A", note: "" }, Q35: { agreed: false, choice: "B", note: "" } },
+    { Q34: { choice: "A", note: "" }, Q35: { choice: "B", note: "" } },
     "compact",
   );
   assert.ok(item);

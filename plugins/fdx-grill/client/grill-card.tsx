@@ -32,7 +32,6 @@ import { withAlpha } from "./color";
 import { messages } from "./i18n";
 import { QuestionCard } from "./question-card";
 import {
-  acceptRemainingInStore,
   clearRoundDraftInStore,
   markRoundSubmittedInStore,
   registerRenderedRound,
@@ -40,7 +39,6 @@ import {
   setFormatOverrideInStore,
   setNoteInStore,
   setRoundDetachedInStore,
-  toggleAgreeInStore,
   useAgentGrillState,
 } from "./store";
 
@@ -73,9 +71,6 @@ function makeStyles(theme: Theme, allDone: boolean, compact: boolean) {
       columnGap: 8,
       paddingHorizontal: 10,
       paddingVertical: 7,
-      backgroundColor: allDone
-        ? withAlpha(c.statusSuccess, 0.08, c.surface1)
-        : withAlpha(c.accent, 0.06, c.surface1),
     } satisfies ViewStyle,
     headerLeft: {
       flexDirection: "row",
@@ -91,19 +86,8 @@ function makeStyles(theme: Theme, allDone: boolean, compact: boolean) {
       fontWeight: "700" as const,
       color: c.foreground,
     },
-    progressPill: {
-      paddingHorizontal: 6,
-      paddingVertical: 1.5,
-      borderRadius: 999,
-      backgroundColor: withAlpha(accentColor, 0.15, c.surface2),
-      flexShrink: 0,
-    } satisfies ViewStyle,
-    progressPillText: {
-      fontFamily: "Menlo, ui-monospace, monospace",
-      fontSize: 10.5,
-      fontWeight: "700" as const,
-      color: accentColor,
-    },
+    progressPill: { flexShrink: 0 } satisfies ViewStyle,
+    progressPillText: { fontSize: 11, color: c.foregroundMuted },
     streamingPill: {
       paddingHorizontal: 6,
       paddingVertical: 1.5,
@@ -131,13 +115,7 @@ function makeStyles(theme: Theme, allDone: boolean, compact: boolean) {
       paddingHorizontal: 7,
       paddingVertical: 3,
       borderRadius: 6,
-      borderWidth: 1,
-      borderColor: active ? withAlpha(c.accent, 0.45, c.border) : c.border,
-      backgroundColor: active
-        ? withAlpha(c.accent, 0.14, c.surface2)
-        : hovered
-          ? c.surface2
-          : c.surface0,
+      backgroundColor: active || hovered ? c.surface2 : "transparent",
     }),
     smallBtnText: (active: boolean) => ({
       fontSize: 11,
@@ -172,11 +150,7 @@ function makeStyles(theme: Theme, allDone: boolean, compact: boolean) {
       width: `${Math.max(0, Math.min(100, pct))}%`,
       backgroundColor: accentColor,
     }),
-    body: {
-      paddingHorizontal: 7,
-      paddingVertical: 6,
-      gap: 5,
-    } satisfies ViewStyle,
+    rawBody: { padding: 10 } satisfies ViewStyle,
     previewBox: {
       marginHorizontal: 7,
       marginBottom: 6,
@@ -377,7 +351,6 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
 
   const totalCount = card.questions.length;
   const answeredCount = countAnswered(card.questions, answers);
-  const remainingCount = totalCount - answeredCount;
   const allDone = totalCount > 0 && answeredCount === totalCount;
   const progressPct = totalCount > 0 ? Math.round((answeredCount / totalCount) * 100) : 0;
 
@@ -699,7 +672,7 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
               size={14}
               color={allDone ? c.statusSuccess : c.accent}
             />
-            <Text style={styles.title} numberOfLines={1}>
+            <Text style={styles.title}>
               {titleText}
             </Text>
             <View
@@ -707,7 +680,7 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
               accessibilityLabel={t("card.answeredOf", { answered: answeredCount, total: totalCount })}
             >
               <Text style={styles.progressPillText}>
-                {t("card.answeredShort", { answered: answeredCount, total: totalCount })}
+                {t("card.answeredOf", { answered: answeredCount, total: totalCount })}
               </Text>
             </View>
             {card.streaming ? (
@@ -718,30 +691,15 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
           </View>
 
           <View style={styles.headerControls}>
-            {active && !showRaw ? (
-              remainingCount > 0 ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => acceptRemainingInStore(host.id, agentId, card.roundId, card.questions)}
-                  style={(press: Interaction) => styles.smallBtn(false, !!press.hovered)}
-                >
-                  <Icon name="CheckCheck" size={12} color={c.statusSuccess} />
-                  <Text style={styles.smallBtnText(false)}>
-                    {answeredCount === 0
-                      ? t("card.acceptAll")
-                      : t("card.acceptRemaining", { count: remainingCount })}
-                  </Text>
-                </Pressable>
-              ) : (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => clearRoundDraftInStore(host.id, agentId, card.roundId)}
-                  style={(press: Interaction) => styles.smallBtn(false, !!press.hovered)}
-                >
-                  <Icon name="RotateCcw" size={11} color={c.foregroundMuted} />
-                  <Text style={styles.smallBtnText(false)}>{t("card.clearAnswers")}</Text>
-                </Pressable>
-              )
+            {active && !showRaw && answeredCount > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => clearRoundDraftInStore(host.id, agentId, card.roundId)}
+                style={(press: Interaction) => styles.smallBtn(false, !!press.hovered)}
+              >
+                <Icon name="RotateCcw" size={11} color={c.foregroundMuted} />
+                <Text style={styles.smallBtnText(false)}>{t("card.clearAnswers")}</Text>
+              </Pressable>
             ) : null}
 
             {active && !showRaw && answeredCount > 0 ? (
@@ -812,20 +770,20 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
           <View style={styles.progressFill(progressPct)} />
         </View>
 
-        <View style={styles.body}>
+        <View style={showRaw ? styles.rawBody : undefined}>
           {showRaw ? (
             <Markdown>{rawMarkdown}</Markdown>
           ) : (
-            card.questions.map((question) => (
+            card.questions.map((question, index) => (
               <QuestionCard
-                key={question.id}
+                key={card.roundId + ":" + question.id + ":" + String(effectiveAutoCollapse)}
+                first={index === 0}
                 question={question}
                 answer={getAnswer(answers, question.id)}
                 theme={theme}
                 compact={layout.compact}
                 autoCollapse={effectiveAutoCollapse}
                 interactive={active}
-                onToggleAgree={() => toggleAgreeInStore(host.id, agentId, card.roundId, question)}
                 onSelectChoice={(optKey) => selectChoiceInStore(host.id, agentId, card.roundId, question, optKey)}
                 onChangeNote={(note) => setNoteInStore(host.id, agentId, card.roundId, question.id, note)}
               />
