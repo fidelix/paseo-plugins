@@ -2,7 +2,7 @@
   "id": "fdx-grill",
   "name": "FDX Grill",
   "description": "Rich interactive cards for grill rounds: check off agreed recommendations, pick options, type inline notes, and send ultra-compact answers or JSON with your next prompt.",
-  "media": [],
+  "media": ["assets/decision-card.png"],
   "requirements": {
     "paseo": ">=0.20.0"
   }
