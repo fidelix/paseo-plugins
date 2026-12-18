@@ -17,7 +17,7 @@ FDX Grill gives Paseo agents a dedicated `grill_round` tool so grill rounds alwa
 - Requires Paseo 0.20.0 or later on the daemon and the app.
 - Works out of the box across Claude, Codex, Cursor SDK, and other Paseo providers.
 - Open **Settings > Plugins > FDX Grill** to change default answer format, auto-collapse of completed questions, and auto-attach behavior.
-- Available in English and Portuguese (Brazil).
+- The interface is in English.
 
 ## Data access
 
