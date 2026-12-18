@@ -42,7 +42,7 @@ import path from "node:path";
 import {
   agentStoreDbPathAt,
   closeLocalStore,
-  hasProtectedAgents,
+  storeInUse,
   isAgentProtected,
   openStoreAt,
   protectedAgentIds,
@@ -285,10 +285,15 @@ async function pruneStoreAtLocked(
 
   if (result.remainingAgents === 0 && existsSync(stateRoot)) {
     await withStoreLock(stateRoot, async () => {
+      // The snapshot above may predate a first write. Recheck both the
+      // database and session ownership before evicting the shared handle.
+      if (storeInUse(stateRoot)) return;
+      const fresh = await store.agents.list({ filter: { limit: 1 } });
+      if (fresh.items.length || storeInUse(stateRoot)) return;
       await closeLocalStore(stateRoot);
       rmSync(stateRoot, { recursive: true, force: true });
+      result.storeRemoved = true;
     });
-    result.storeRemoved = true;
   } else if (result.prunedAgents > 0) {
     result.vacuumed = await vacuumIfWorthwhile(stateRoot);
   }
@@ -319,7 +324,7 @@ async function pruneStoreAtLocked(
  * freelist is worth it, and the volume has room for VACUUM's working copy.
  */
 async function vacuumIfWorthwhile(stateRoot: string): Promise<boolean> {
-  if (hasProtectedAgents(stateRoot)) return false;
+  if (storeInUse(stateRoot)) return false;
   const stats = probeIndex(stateRoot);
   if (!stats) return false;
   if (stats.freelistBytes < MIN_VACUUM_FREELIST_BYTES) return false;
@@ -328,7 +333,7 @@ async function vacuumIfWorthwhile(stateRoot: string): Promise<boolean> {
   if (free !== undefined && free < stats.fileBytes + 64 * MB) return false;
   let vacuumed = false;
   await withStoreLock(stateRoot, async () => {
-    if (hasProtectedAgents(stateRoot)) return;
+    if (storeInUse(stateRoot)) return;
     await closeLocalStore(stateRoot);
     const db = new DatabaseSync(path.join(stateRoot, "index.db"));
     try {

@@ -25,6 +25,7 @@ import {
   agentStoreDbPath,
   openLocalStore,
   protectAgent,
+  withSessionOpening,
   releaseAgent,
   settleOrphanedRun,
   sqliteStateRoot,
@@ -845,7 +846,8 @@ function createConnection(
 
   async function dispatch(input: ProviderInput): Promise<void> {
     if (isRevertInput(input)) {
-      await revertSession(session(input.sessionId), input);
+      const state = session(input.sessionId);
+      await withSessionOpening(stateRootFor(state.config), () => revertSession(state, input));
       emit({ type: "request.completed", requestId: input.requestId });
       return;
     }
@@ -938,12 +940,8 @@ function createConnection(
         };
         sessions.set(input.sessionId, state);
         try {
-          await openSession(
-            state,
-            state.config,
-            input.persistence,
-            input.requestId,
-            input.history,
+          await withSessionOpening(stateRootFor(state.config), () =>
+            openSession(state, state.config, input.persistence, input.requestId, input.history),
           );
         } catch (error) {
           sessions.delete(input.sessionId);
