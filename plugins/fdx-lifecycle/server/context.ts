@@ -90,7 +90,8 @@ export async function loadProjectContext(paseo: PaseoApi, workspace: WorkspaceEn
 /** The parent `fdx-sidebar` shows: `fdx.detached` and `fdx.parentWorkspaceId` override Paseo's own. */
 export function effectiveParent(workspace: WorkspaceEntry): string | null {
   const fdx = readFdxMetadata(workspace.metadata);
-  if (fdx.detached) return null;
+  // This lookup only has the local host's workspaces.
+  if (fdx.detached || fdx.parentHostId) return null;
   return fdx.parentWorkspaceId ?? workspace.parentWorkspaceId ?? null;
 }
 

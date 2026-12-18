@@ -19,9 +19,10 @@ It is built for setups with more than one host: your layout stays the same when 
 ## Workspace hierarchy and agents
 
 - Workspaces started by a sub-agent nest automatically under their parent workspace, up to 3 levels deep by default (configurable to 4).
+- When the parent runs on another host, the child shows its host icon beside the title. If the parent is unavailable, the child stays visible at the top level until the parent returns.
 - Drag a workspace onto another to nest it, or between rows to reorder and choose nesting depth. Use the workspace menu to set a parent, detach to root, or reset to automatic parenting.
 - Expand a workspace to view its local agents and sub-agents, or detach local sub-agents.
-- Archiving a workspace with nested children lets you either archive only that workspace (promoting its children to root) or archive non-running workspaces in the subtree while keeping running workspaces alive.
+- Archiving a workspace with nested children lets you either archive only that workspace (promoting its children to root) or archive non-running workspaces in the subtree across hosts while keeping running workspaces alive.
 - Nested rows show line 1 only by default, unless **Full details on nested rows** is enabled.
 
 ## Needs you

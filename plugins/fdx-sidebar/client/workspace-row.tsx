@@ -735,7 +735,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       additions > 0 || deletions > 0 ? (
         <DiffStats additions={additions} deletions={deletions} theme={theme} metrics={metrics} />
       ) : null;
-    const host = hostTag ? (
+    const host = hostTag && !forestNode?.crossHost ? (
       <HostTag
         name={hostTag}
         color={hostColor ?? theme.colors.foregroundMuted}
@@ -754,6 +754,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     additions,
     deletions,
     hostTag,
+    forestNode?.crossHost,
     hostColor,
     hostFill,
     hostIcon,
@@ -1064,6 +1065,17 @@ export const WorkspaceRow = memo(function WorkspaceRow({
             />
           </View>
         )}
+        {forestNode?.crossHost && hostTag ? (
+          <HostTag
+            name={hostTag}
+            color={hostColor ?? theme.colors.foregroundMuted}
+            icon={hostIcon}
+            fill={false}
+            showLabel={false}
+            fontSize={metrics.primaryFontSize + 1}
+            lineHeight={metrics.primaryLineHeight}
+          />
+        ) : null}
         <Text
           numberOfLines={1}
           style={{

@@ -318,7 +318,7 @@ export function WorkspaceActionsMenu({
     return [...names].sort((a, b) => a.localeCompare(b));
   }, [labelGroups, target?.labels]);
 
-  // Eligible same-host parent candidates (preventing cycles and exceeding maxDepth).
+  // Eligible parent candidates (preventing cycles and exceeding maxDepth).
   const eligibleParents = useMemo(() => {
     if (!reference || !forestNode) return [];
     const needle = parentQuery.trim().toLowerCase();
@@ -409,7 +409,7 @@ export function WorkspaceActionsMenu({
   const chooseParent = (parent: SidebarForestNode) => {
     if (busy || !reference) return;
     void run(async () => {
-      await setWorkspaceParentMetadata(paseo, reference, parent.workspace.id);
+      await setWorkspaceParentMetadata(paseo, reference, parent.workspace.reference);
       toast.show(t("hierarchy.parentUpdated", { name: parent.workspace.title }), { variant: "success" });
     }, true);
   };

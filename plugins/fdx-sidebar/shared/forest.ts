@@ -102,6 +102,8 @@ export interface ForestWorkspaceInput {
   readonly projectName: string;
   readonly pinned: boolean;
   readonly nativeParentWorkspaceId: string | null;
+  /** Host-qualified workspace key obtained from the creating agent on another host. */
+  readonly remoteParentKey?: string | null;
   readonly metadata: Readonly<Record<string, unknown>> | null | undefined;
   readonly urgency: ForestUrgency;
   /** True when this workspace alone qualifies as stale (e.g. >5 days idle and not pending). */
@@ -120,6 +122,7 @@ export interface ForestNode<TWorkspace extends ForestWorkspaceInput = ForestWork
   /** 0 = root, 1 = child, 2 = grandchild, 3 = great-grandchild (when `maxDepth === 4`). */
   readonly depth: number;
   readonly parentKey: string | null;
+  readonly crossHost: boolean;
   readonly children: readonly ForestNode<TWorkspace>[];
   /** Total recursive count of descendant workspaces under this node. */
   readonly descendantCount: number;

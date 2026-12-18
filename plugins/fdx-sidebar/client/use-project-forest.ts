@@ -151,6 +151,7 @@ export function useSidebarForest({
         projectName,
         pinned: pinnedSet.has(reference.key) || descriptor?.pinnedAt != null,
         nativeParentWorkspaceId: nativeParentId,
+        remoteParentKey: nestEnabled ? local.remoteParentKey : null,
         metadata: descriptor?.metadata,
         urgency,
         isStale,
