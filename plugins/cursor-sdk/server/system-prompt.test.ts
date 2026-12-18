@@ -91,21 +91,4 @@ describe("provider SDK boundary", () => {
       "provider.ts must not forward Paseo's additive systemPrompt to SDK AgentOptions.systemPrompt (server-gated and replaces Cursor's harness prompt)",
     );
   });
-
-  it("cancels a replayed turn instead of draining it (repeat turnEnded)", () => {
-    const providerPath = path.join(import.meta.dirname, "provider.ts");
-    const source = readFileSync(providerPath, "utf8");
-    // In 700+ recorded turns every multi-usage turn was a transport-reset
-    // replay and every healthy turn had exactly one usage (turnEnded).
-    assert.match(source, /delivery\.usageCount > 1/);
-    assert.match(source, /delivery\.repeatCancel = true/);
-    assert.match(source, /state\.cancelPending = cancelRun\(run\)/);
-    assert.match(source, /repeat_turn_ended_cancel/);
-    // The repeat-cancelled result must finish, not report cancelled: the
-    // answer already arrived before the cancel.
-    assert.match(
-      source,
-      /runResult\.status === "cancelled" && !delivery\.repeatCancel/,
-    );
-  });
 });

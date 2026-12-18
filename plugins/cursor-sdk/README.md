@@ -13,8 +13,8 @@ Paseo already ships a Cursor provider. It starts the `cursor-agent` CLI for ever
 agent and talks to it over ACP, and for long-running work that falls short:
 
 - **A hiccup kills the turn.** A rate limit, a busy model, or a dropped connection
-  ends the turn with an error, and you resend by hand. This plugin retries those
-  failures up to 3 times with backoff and tells you in the timeline each time.
+  ends the turn with an error, and you resend by hand. This plugin retries transient
+  rejections and can resume an interrupted turn once from a saved step.
 - **Stalls are silent.** When the connection to Cursor hangs, nothing says so. Here a
   reconnect that takes more than 20 seconds shows up as a notice, so you know the
   agent is waiting on Cursor and not on you.
@@ -170,8 +170,8 @@ output, and headers other than request ids are never recorded.
 
 Each turn writes one `kind: "turn"` record. Its main fields:
 
-- `flags`: `no_progress`, `multiple_turn_ended` (the SDK resumed after the answer),
-  `error_after_answer`, `sdk_retry`, `plugin_retry`, `stream_reset_by_peer`,
+- `flags`: `no_progress`, `multiple_turn_ended` (multiple model turns, not necessarily a replay),
+  `error_after_usage`, `checkpoint_resume`, `sdk_retry`, `plugin_retry`, `stream_reset_by_peer`,
   `stream_lost_with_session`, `stream_cancelled_by_client`, `http2_goaway`,
   `http2_session_error`, `loop_stall_1s`/`loop_stall_5s`, `sdk_span_errors`, and
   `cancel:<reason>`.
@@ -226,7 +226,17 @@ jq -cs 'map(select(.kind=="loop_stall")) | sort_by(-.ms) | .[:10][] | {at,ms,sql
   provider-owned child sessions (`restoration: "parent"`). Their text,
   reasoning and tool calls stream into the child through the `send` option
   `onDelta`; `run.stream()` only carries the parent's `task` card.
-- Transient-failure retry: network (5xx / timeout / unavailable) errors retry
+- A stream `usage` ends one model turn, not the run. Later goal replies, tools
+  and revisions remain visible. Two consecutive exact replays of a delivered
+  reply without progress stop the loop and keep the answer. Token counts
+  use each run's cumulative usage once, including cached reads.
+- After repeated connection failures or a no-progress stop, attempt one local
+  `resumeTurn` (SDK 1.6) only for a confirmed failed run with a new matching
+  checkpoint and no pending tools. Keep the same agent, model, mode and MCP
+  configuration. Never send a continuation prompt, repeat the original message,
+  reset context or force compaction. A refusal or another error fails visibly.
+  This does not automatically restart past failures, cancellations or `/compact`.
+- Before acceptance only: network (5xx / timeout / unavailable) errors retry
   up to 3 total attempts with 1s → 15s capped exponential backoff and a visible
   warning notice per retry (`server/retry.ts`). Capacity errors
   (`resource_exhausted`, the 429 / rate-limit family) are resent once, after
@@ -291,7 +301,7 @@ jq -cs 'map(select(.kind=="loop_stall")) | sort_by(-.ms) | .[:10][] | {at,ms,sql
   (SDK ≥ 1.4, passed on create and resume) reports transport retries. Paseo
   appends every notification and can't remove one, so a reconnect that
   succeeds within 20s posts nothing; a longer stall posts one "still
-  reconnecting" warning. Each state lands in the turn diagnostics as a
+  reconnecting" warning and a notice on recovery. Each state lands in the turn diagnostics as a
   `connection` note with `attempt`, `errorClass` and `stallAborted`.
 - **Permission level is the mode, like Claude and Codex.** Local SDK runs have
   no approval channel, so the provider never raises a permission. The stream's
