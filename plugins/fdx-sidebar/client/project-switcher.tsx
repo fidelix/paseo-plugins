@@ -97,6 +97,66 @@ function IconButton({
   );
 }
 
+function ProjectShortcut({
+  project,
+  on,
+  onFocus,
+  onMenu,
+  theme,
+}: {
+  project: SwitcherProject;
+  on: boolean;
+  onFocus(key: string): void;
+  onMenu(event: unknown, project: SwitcherProject): void;
+  theme: PluginTheme;
+}) {
+  const t = useT();
+  const tileRef = useRef<View>(null);
+  const openMenu = (event: unknown) => onMenu(event, project);
+  useContextMenu(tileRef, openMenu);
+  const pip = project.waiting > 0 ? "needs_input" : project.running > 0 ? "running" : null;
+  return (
+    <Pressable
+      ref={tileRef}
+      accessibilityRole="button"
+      accessibilityLabel={t("switcher.openProject", { name: project.title })}
+      accessibilityState={{ selected: on }}
+      onPress={() => onFocus(project.key)}
+      onLongPress={openMenu}
+      style={({ hovered }: { pressed: boolean; hovered?: boolean }) => ({
+        flex: 1,
+        maxWidth: 72,
+        height: TILE_HEIGHT,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: on ? theme.colors.foregroundMuted : theme.colors.border,
+        backgroundColor: on || hovered ? theme.colors.surface2 : theme.colors.surface1,
+        alignItems: "center",
+        justifyContent: "center",
+      })}
+    >
+      {project.ref ? (
+        <ProjectIcon reference={project.ref} identity={project.key} title={project.title} size={18} />
+      ) : (
+        <Text style={{ color: theme.colors.foreground, fontSize: 14 }}>{project.title.slice(0, 1)}</Text>
+      )}
+      {pip ? (
+        <View
+          style={{
+            position: "absolute",
+            top: 5,
+            right: 6,
+            width: 6,
+            height: 6,
+            borderRadius: 3,
+            backgroundColor: indicatorColor(theme, pip),
+          }}
+        />
+      ) : null}
+    </Pressable>
+  );
+}
+
 /**
  * The project switcher at the top of project mode: optional shortcut tiles (pinned projects, Ctrl+1 to Ctrl+9),
  * then the current project's button, which opens a searchable list of every project with what waits on you and what
@@ -121,7 +181,7 @@ export function ProjectSwitcher({
   onFocus(key: string): void;
   onToggleShortcut(key: string): void;
   onNewWorkspace: (() => void) | null;
-  onMenu(event: unknown): void;
+  onMenu(event: unknown, project?: SwitcherProject): void;
   theme: PluginTheme;
   fontSize: number;
 }) {
@@ -176,49 +236,16 @@ export function ProjectSwitcher({
     <View style={{ paddingHorizontal: 10, paddingTop: 8, paddingBottom: 8, gap: 8 }}>
       {tiles.length > 0 ? (
         <View style={{ flexDirection: "row", gap: 6 }}>
-          {tiles.map((project) => {
-            const on = project.key === focusKey;
-            const pip = project.waiting > 0 ? "needs_input" : project.running > 0 ? "running" : null;
-            return (
-              <Pressable
-                key={project.key}
-                accessibilityRole="button"
-                accessibilityLabel={t("switcher.openProject", { name: project.title })}
-                accessibilityState={{ selected: on }}
-                onPress={() => onFocus(project.key)}
-                style={({ hovered }: { pressed: boolean; hovered?: boolean }) => ({
-                  flex: 1,
-                  maxWidth: 72,
-                  height: TILE_HEIGHT,
-                  borderRadius: 10,
-                  borderWidth: 1,
-                  borderColor: on ? theme.colors.foregroundMuted : theme.colors.border,
-                  backgroundColor: on || hovered ? theme.colors.surface2 : theme.colors.surface1,
-                  alignItems: "center",
-                  justifyContent: "center",
-                })}
-              >
-                {project.ref ? (
-                  <ProjectIcon reference={project.ref} identity={project.key} title={project.title} size={18} />
-                ) : (
-                  <Text style={{ color: theme.colors.foreground, fontSize: 14 }}>{project.title.slice(0, 1)}</Text>
-                )}
-                {pip ? (
-                  <View
-                    style={{
-                      position: "absolute",
-                      top: 5,
-                      right: 6,
-                      width: 6,
-                      height: 6,
-                      borderRadius: 3,
-                      backgroundColor: indicatorColor(theme, pip),
-                    }}
-                  />
-                ) : null}
-              </Pressable>
-            );
-          })}
+          {tiles.map((project) => (
+            <ProjectShortcut
+              key={project.key}
+              project={project}
+              on={project.key === focusKey}
+              onFocus={onFocus}
+              onMenu={onMenu}
+              theme={theme}
+            />
+          ))}
         </View>
       ) : null}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>

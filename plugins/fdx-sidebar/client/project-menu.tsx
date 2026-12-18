@@ -67,6 +67,7 @@ export function ProjectMenu({
   onArchiveMany,
   onOpenSettings,
   onNewDomain,
+  onUnpin,
   onClose,
   theme,
 }: {
@@ -83,6 +84,7 @@ export function ProjectMenu({
   onArchiveMany(project: ProjectTarget): void;
   /** Project mode: opens the new domain editor for the project. Absent elsewhere. */
   onNewDomain?(project: ProjectTarget): void;
+  onUnpin?(key: string): void;
   onClose(): void;
   theme: PluginTheme;
 }) {
@@ -115,6 +117,18 @@ export function ProjectMenu({
     <Dropdown open={project !== null} anchor={anchor} onClose={onClose} theme={theme}>
         {project ? (
           <>
+            {onUnpin ? (
+              <MenuItem
+                label={t("row.unpin", { name: project.title })}
+                icon="PinOff"
+                disabled={busy}
+                onPress={() => {
+                  onClose();
+                  onUnpin(project.key);
+                }}
+                theme={theme}
+              />
+            ) : null}
             {project.ref ? (
               <ProjectItems
                 reference={project.ref}

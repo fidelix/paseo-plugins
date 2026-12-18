@@ -19,6 +19,8 @@ Requires Paseo 0.18.0 or later on the daemon and the app.
 
 3. Choose **FDX Sidebar** in **Settings > Sidebar**. Pick the default view there to switch back.
 
+To remove a project shortcut, right-click or long-press its icon and choose **Unpin**. For the current project, you can also choose **Unpin** from the **⋯** menu. Your workspaces stay open.
+
 ## Upgrading from `better-sidebar`
 
 When `fdx-sidebar` boots for the first time on a host that previously ran `better-sidebar`, it runs a one-time, non-destructive migration:
