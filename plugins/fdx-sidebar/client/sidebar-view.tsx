@@ -2518,10 +2518,11 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
                       }
                     : null
                 }
-                onMenu={(event) => {
-                  if (!focusKey) return;
-                  const title = switcherProjects.find((project) => project.key === focusKey)?.title ?? focusKey;
-                  openMenuAt(event, () => setProjectMenu({ key: focusKey, title, ref: projectRefs.get(focusKey) ?? null }));
+                onMenu={(event, shortcut) => {
+                  const key = shortcut?.key ?? focusKey;
+                  if (!key) return;
+                  const project = shortcut ?? switcherProjects.find((candidate) => candidate.key === key);
+                  openMenuAt(event, () => setProjectMenu({ key, title: project?.title ?? key, ref: projectRefs.get(key) ?? null }));
                 }}
                 theme={theme}
                 fontSize={metrics.primaryFontSize}
@@ -2681,8 +2682,9 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
           setProjectMenu(null);
           setArchivingMany(target);
         }}
+        onUnpin={projectMenu && focus.shortcuts.includes(projectMenu.key) ? focus.toggleShortcut : undefined}
         onNewDomain={
-          focusMode
+          focusMode && projectMenu?.key === focusKey
             ? () => {
                 setProjectMenu(null);
                 setDomainUi({ kind: "edit", domainId: null });
