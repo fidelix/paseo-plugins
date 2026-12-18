@@ -54,7 +54,7 @@ import type {
   CursorInteractionUpdate,
   CursorModelListItem,
   CursorRun,
-  CursorRunResult,
+  CursorTokenUsage,
   CursorSDKMessage,
   CursorTaskUpdate,
 } from "./cursor-sdk-types.js";
@@ -104,7 +104,8 @@ import {
   toUsage,
   toUsageWithCost,
 } from "./mapping.js";
-import { readAgentContextWindow } from "./context-window.js";
+import { TurnDelivery, addUsage } from "./turn-delivery.js";
+import { checkpointBlobId, readAgentContextWindow } from "./context-window.js";
 import { cancelRun } from "./run-cancel.js";
 import { sessionResourceProviderOptions } from "./session-env.js";
 import {
@@ -116,6 +117,7 @@ import {
   classifyCursorError,
   DEFAULT_RETRY_POLICY,
   isCapacityError,
+  isInterruptedTurn,
   retryDelayFor,
   sleep,
   type ClassifiedError,
@@ -198,7 +200,7 @@ interface SessionState {
   /** Summarization Cursor started on its own inside a regular turn. */
   autoCompaction: CompactionState | null;
   /** Transport outage in progress, with its delayed "still reconnecting" notice. */
-  reconnect: { turnId: string; timer: ReturnType<typeof setTimeout> } | null;
+  reconnect: { turnId: string; warned: boolean; timer: ReturnType<typeof setTimeout> } | null;
   /** Window size from the last checkpoint read, for mid-turn fill updates. */
   contextMaxTokens: number | null;
   /**
@@ -584,6 +586,8 @@ function createConnection(
       // background, then cancel whatever it produced.
       state.cancelPending = state.sendPending.then(cancelRun, () => undefined);
     }
+    clearReconnect(state);
+    finishTasks(state, "failed");
     if (emitCanceled && turnId) {
       emit({
         type: "session.turn",
@@ -1513,6 +1517,8 @@ function createConnection(
         outcome = { ...outcome, status: "canceled" };
         return;
       }
+      clearReconnect(state);
+      finishTasks(state, result.status === "finished" ? "completed" : "failed");
       state.activeTurnId = null;
       state.activeRun = null;
       state.turnAbort = null;
@@ -1562,6 +1568,8 @@ function createConnection(
         error: failure,
       };
       if (state.activeTurnId !== turnId) return;
+      clearReconnect(state);
+      finishTasks(state, "failed");
       state.activeTurnId = null;
       state.activeRun = null;
       state.turnAbort = null;
@@ -1608,183 +1616,180 @@ function createConnection(
     | { status: "finished" | "cancelled" }
     | { status: "error"; error: { message: string; code?: string } }
   > {
-    let attempt = 0;
-    for (;;) {
-      if (state.activeTurnId !== turnId || signal.aborted)
-        return { status: "cancelled" };
-      attempt += 1;
+    const agent = state.agent!;
+    const active = () => !signal.aborted && !state.closed && state.activeTurnId === turnId && state.agent === agent;
+    const delivery = new TurnDelivery(newId, ({ id, text }) => {
+      if (active()) emit({
+        type: "timeline.item",
+        sessionId: state.id,
+        item: { type: "assistant_message", id, messageId: id, text },
+      });
+    });
+    let accepted = false;
+    const markAccepted = () => {
+      if (accepted || !active()) return;
+      accepted = true;
+      onAccepted?.();
+    };
+    // Snapshot the selection and tools once. No prompt, mode override, new agent
+    // or additional system instructions on a checkpoint continuation.
+    const model = resolveModelSelection(state);
+    const mcpServers = toMcpServers(state.config);
+    const mode = toAgentMode(state.config.mode);
+    let total: CursorTokenUsage | undefined;
+    let recovery: string | undefined;
+    await waitForPriorCancel(state);
+    for (let attempt = 1; active(); attempt++) {
+      const started = Date.now();
       turnDiag.attempt(attempt);
-      const delivery = {
-        usage: false,
-        usageCount: 0,
-        repeatCancel: false,
-        accepted: false,
+      let run: CursorRun | undefined;
+      let failure: unknown;
+      let settled = false;
+      let failedRun = false;
+      let streamed: CursorTokenUsage | undefined;
+      const options = {
+        model, mcpServers,
+        onDelta: ({ update }: { update: CursorInteractionUpdate }) => {
+          if (settled || !active()) return;
+          turnDiag.delta(update.type);
+          if (update.type === "model-call-completed" || update.type === "tool-call-delta") markAccepted();
+          acceptDelta(state, turnId, update);
+        },
       };
-      const markAccepted = (): void => {
-        if (delivery.accepted) return;
-        delivery.accepted = true;
-        onAccepted?.();
-      };
-      const attemptStartedAt = Date.now();
       try {
-        await waitForPriorCancel(state);
-        if (state.activeTurnId !== turnId || signal.aborted)
-          return { status: "cancelled" };
-        const sending = (
-          message === null
-            ? state.agent!.summarize()
-            : state.agent!.send(
-                message.images.length > 0 ? message : message.text,
-                {
-                  model: resolveModelSelection(state),
-                  mode: toAgentMode(state.config.mode),
-                  mcpServers: toMcpServers(state.config),
-                  onDelta: ({ update }) => {
-                    turnDiag.delta(update.type);
-                    acceptDelta(state, turnId, update);
-                  },
-                },
-              )
-        ) as Promise<CursorRun>;
+        const sending = recovery
+          ? agent.resumeTurn!(options)
+          : message === null
+            ? agent.summarize()
+            : agent.send(message.images.length ? message : message.text, { ...options, mode });
         state.sendPending = sending;
-        let run: CursorRun;
         try {
           run = await sending;
         } finally {
           if (state.sendPending === sending) state.sendPending = null;
         }
         turnDiag.run(run);
-        // Interrupted while `send` was in flight: the turn is already settled
-        // for the daemon, so cancel this run without adopting it.
-        if (state.activeTurnId !== turnId || signal.aborted || state.closed) {
-          void cancelRun(run);
-          return { status: "cancelled" };
-        }
+        // cancelActiveTurn owns cancellation of an in-flight send or resume.
+        if (!active()) return { status: "cancelled" };
         state.activeRun = run;
-        await drainRun(state, run, turnId, delivery, turnDiag, markAccepted);
-        // After a repeat-turnEnded cancel the answer is already delivered;
-        // wait() settles cancelled promptly in the normal case, but never
-        // let a stuck cancel hold the turn hostage behind the SDK's
-        // reconnect backoff.
-        const result = delivery.repeatCancel
-          ? await Promise.race([
-              run.wait().then((settled) => ({ settled })),
-              sleep(15_000, signal).then(() => ({ settled: null })),
-            ]).catch(() => ({ settled: null }))
-          : { settled: await run.wait() };
-        if (delivery.repeatCancel && !result.settled) {
-          if (state.activeTurnId !== turnId) return { status: "cancelled" };
-          turnDiag.note("repeat_turn_ended_wait_timeout", { attempt });
-          markAccepted();
-          return { status: "finished" };
-        }
-        const runResult = result.settled as CursorRunResult;
-        if (runResult.status !== "finished") {
-          turnDiag.note("run_result", {
-            attempt,
-            runId: run.id,
-            status: runResult.status,
-            ...(runResult.error
-              ? { error: runResult.error.message, code: runResult.error.code }
-              : {}),
-          });
-        }
-        if (state.activeTurnId !== turnId) return { status: "cancelled" };
-        emitTurnUsage(state, turnId, {
-          ...toUsageWithCost(runResult.usage, await readTurnCostUsd(state)),
-          ...(await contextUsage(state, run.id)),
+        const repeatCancel = await drainRun(state, run, turnId, delivery, turnDiag, markAccepted, (usage) => {
+          streamed = addUsage(streamed, usage);
+          emitTurnUsage(state, turnId, toUsage(addUsage(total, streamed)));
         });
-        if (state.activeTurnId !== turnId) return { status: "cancelled" };
-        if (runResult.status === "finished") {
-          markAccepted();
-          return { status: "finished" };
-        }
-        // A repeat-turnEnded cancel lands here as cancelled with the answer
-        // already delivered; the delivery.usage branch below finishes it.
-        if (runResult.status === "cancelled" && !delivery.repeatCancel)
-          return { status: "cancelled" };
-        // The answer already arrived (`usage` is the SDK's turnEnded). A
-        // following error is the checkpoint/resume race, not a missing reply.
-        if (delivery.usage) {
-          turnDiag.note("error_after_answer", {
-            attempt,
-            error: runResult.error?.message,
-            code: runResult.error?.code,
-          });
-          return { status: "finished" };
-        }
-        const classified = classifyCursorError(
-          runResult.error
-            ? { message: runResult.error.message, code: runResult.error.code }
-            : runResult.error,
-        );
-        const delay = retryDelayFor(
-          classified,
-          attempt,
-          Date.now() - attemptStartedAt,
-          retry,
-        );
-        if (delay !== undefined) {
+        if (!active()) return { status: "cancelled" };
+        if (repeatCancel) {
+          // The answer was delivered. Keep cancellation registered for the
+          // next send without blocking this turn on a stalled SDK wait().
           state.activeRun = null;
-          turnDiag.note("plugin_retry", {
-            attempt,
-            error: classified.message,
-            code: classified.code,
-            delayMs: delay,
-          });
-          emitRetryNotice(state, turnId, attempt, classified.message);
-          try {
-            await sleep(delay, signal);
-          } catch {
-            if (signal.aborted) return { status: "cancelled" };
-            throw new Error(classified.message);
-          }
-          continue;
-        }
-        return {
-          status: "error",
-          error: {
-            message: failureMessage(classified, Date.now() - attemptStartedAt),
-            code: classified.code,
-          },
-        };
-      } catch (error) {
-        turnDiag.note("send_threw", { attempt, error: describeError(error) });
-        if (state.activeTurnId !== turnId || signal.aborted)
-          return { status: "cancelled" };
-        if (delivery.usage) {
-          turnDiag.note("error_after_answer", {
-            attempt,
-            error: describeError(error),
-          });
+          clearReconnect(state);
           return { status: "finished" };
         }
-        const classified = classifyCursorError(error);
-        const delay = retryDelayFor(
-          classified,
-          attempt,
-          Date.now() - attemptStartedAt,
-          retry,
-        );
-        if (delay !== undefined) {
-          turnDiag.note("plugin_retry", {
-            attempt,
-            error: classified.message,
-            code: classified.code,
-            delayMs: delay,
+        const result = await run.wait();
+        settled = true;
+        if (!active()) return { status: "cancelled" };
+        state.activeRun = null;
+        clearReconnect(state);
+        if (result.status !== "finished") {
+          turnDiag.note("run_result", {
+            attempt, runId: run.id, status: result.status,
+            error: result.error?.message, code: result.error?.code,
           });
-          emitRetryNotice(state, turnId, attempt, classified.message);
-          try {
-            await sleep(delay, signal);
-          } catch {
-            if (signal.aborted) return { status: "cancelled" };
-            throw error;
+        }
+        if (result.usage?.inputTokens || result.usage?.outputTokens) markAccepted();
+        total = addUsage(total, result.usage ?? streamed);
+        const usage = {
+          ...toUsageWithCost(total, await readTurnCostUsd(state)),
+          ...(await contextUsage(state, run.id)),
+        };
+        if (!active()) return { status: "cancelled" };
+        emitTurnUsage(state, turnId, usage);
+        if (result.status === "finished") {
+          markAccepted();
+          delivery.finish(message ? result.result : undefined);
+          if (recovery) recoveryNotice(state, "info", "Cursor finished after resuming from the saved step.");
+          return { status: "finished" };
+        }
+        if (result.status === "cancelled") return { status: "cancelled" };
+        failedRun = result.status === "error" && result.id === run.id;
+        failure = result.error ?? new Error("Cursor run failed");
+      } catch (error) {
+        if (!active()) return { status: "cancelled" };
+        turnDiag.note("send_threw", { attempt, error: describeError(error) });
+        // A thrown stream/wait is ambiguous, never a rejection of the prompt.
+        if (run && !settled && run.status === "running") state.cancelPending = cancelRun(run);
+        failure = error;
+      } finally {
+        settled = true;
+        delivery.boundary();
+        if (delivery.replays) turnDiag.note("assistant_replay", { count: delivery.replays });
+      }
+      if (!active()) return { status: "cancelled" };
+      state.activeRun = null;
+      clearReconnect(state);
+      const classified = classifyCursorError(failure);
+      const elapsed = Date.now() - started;
+      let reason = failureMessage(classified, elapsed);
+      if (recovery) {
+        reason = `${recovery}. Checkpoint recovery failed: ${reason}. Prompt not resent.`;
+        turnDiag.note("checkpoint_exhausted", { attempt, code: classified.code });
+        recoveryNotice(state, "error", reason);
+      } else if (isInterruptedTurn(classified)) {
+        // SDK retries have already run. Its resumeTurn also rejects completed
+        // answers, missing saves and busy agents. Never fall back to send().
+        if (failedRun && message && run && agent.resumeTurn && !delivery.pendingTool) {
+          await sleep(retry.baseDelayMs, signal);
+          if (!active()) return { status: "cancelled" };
+          if (await canResume(state, run)) {
+            if (!active()) return { status: "cancelled" };
+            markAccepted();
+            recovery = reason;
+            turnDiag.note("checkpoint_resume", { runId: run.id, attempt });
+            recoveryNotice(state, "warning", `${reason}. Resuming once from the saved step without resending the prompt…`);
+            continue;
           }
+        }
+        if (!active()) return { status: "cancelled" };
+        reason += ". No safe checkpoint recovery available. Prompt not resent.";
+        turnDiag.note("checkpoint_unavailable", { attempt });
+        recoveryNotice(state, "error", reason);
+      } else if (!accepted && !run) {
+        // Once the SDK handed us a Run, even an empty stream is not proof
+        // that no work occurred. Retry only a rejected send, never that run.
+        const delay = retryDelayFor(classified, attempt, elapsed, retry);
+        if (delay !== undefined) {
+          turnDiag.note("plugin_retry", { attempt, error: reason, code: classified.code, delayMs: delay });
+          emitRetryNotice(state, turnId, attempt, classified.message);
+          await sleep(delay, signal);
           continue;
         }
-        throw error;
       }
+      return { status: "error", error: { message: reason, code: classified.code } };
     }
+    return { status: "cancelled" };
+  }
+
+  async function canResume(state: SessionState, run: CursorRun): Promise<boolean> {
+    const agentId = run.agentId;
+    if (state.agent?.agentId !== agentId) return false;
+    try {
+      const store = await openStore(state.config);
+      const saved = await store.runs.get({ agentId, runId: run.id });
+      if (saved?.status !== "error" || saved.runId !== run.id || saved.agentId !== agentId) return false;
+      const blob = checkpointBlobId(saved.latestCheckpointRef);
+      if (!blob || blob === checkpointBlobId(saved.startCheckpointRef)) return false;
+      const owner = await store.agents.get({ agentId });
+      return !!owner && (owner.status === "idle" || owner.status === "error") &&
+        !owner.activeRunId && checkpointBlobId(owner.latestCheckpoint) === blob;
+    } catch {
+      return false;
+    }
+  }
+
+  function recoveryNotice(state: SessionState, level: "warning" | "info" | "error", message: string): void {
+    emit({
+      type: "timeline.item", sessionId: state.id,
+      item: { type: "notification", id: newId("recovery"), level, message },
+    });
   }
 
   function emitRetryNotice(
@@ -1903,101 +1908,68 @@ function createConnection(
     state: SessionState,
     run: CursorRun,
     turnId: string,
-    delivery: { usage: boolean; usageCount: number; repeatCancel: boolean },
+    delivery: TurnDelivery,
     turnDiag: TurnDiagnostics,
-    markAccepted?: () => void,
-  ): Promise<void> {
-    let assistantText = "";
-    let assistantId: string | null = null;
-    const toolItems = new Map<string, string>();
+    markAccepted: () => void,
+    onUsage: (usage: CursorTokenUsage) => void,
+  ): Promise<boolean> {
+    let consecutiveReplays = 0;
     for await (const event of run.stream()) {
-      turnDiag.event(event);
       if (state.closed || state.activeTurnId !== turnId) break;
-      if (
-        event.type === "usage" ||
-        event.type === "assistant" ||
-        event.type === "thinking" ||
-        event.type === "tool_call"
-      ) {
-        markAccepted?.();
-      }
-      if (event.type === "summary") {
-        acceptSummary(state, turnId, event);
-        continue;
-      }
-      if (event.type === "usage") {
-        delivery.usageCount += 1;
-        if (delivery.usageCount > 1) {
-          // A second turnEnded in one turn only happens when a transport
-          // reset makes the SDK reconnect and replay the whole turn (in
-          // 700+ recorded turns, every multi-usage turn had this shape and
-          // every healthy turn — however long — had exactly one). The
-          // answer already arrived above; cancel the replay instead of
-          // draining it behind the SDK's reconnect backoff.
-          delivery.repeatCancel = true;
-          turnDiag.note("repeat_turn_ended_cancel", {
-            usageCount: delivery.usageCount,
-          });
-          state.cancelPending = cancelRun(run);
-          break;
+      turnDiag.event(event);
+      switch (event.type) {
+        case "user":
+          markAccepted();
+          delivery.boundary(true);
+          continue;
+        case "summary":
+          markAccepted();
+          delivery.boundary(true);
+          acceptSummary(state, turnId, event);
+          continue;
+        case "usage": {
+          markAccepted();
+          const before = delivery.replays;
+          delivery.boundary();
+          // A single duplicate may precede a goal continuation. Only stop
+          // a loop of repeated complete replies with no new progress.
+          if (delivery.replays > before && !delivery.pendingTool) {
+            if (++consecutiveReplays >= 2) {
+              turnDiag.note("repeat_turn_ended_cancel", { consecutiveReplays });
+              state.cancelPending = cancelRun(run);
+              return true;
+            }
+            continue;
+          }
+          consecutiveReplays = 0;
+          onUsage(event.usage);
+          continue;
         }
-        delivery.usage = true;
-        emit({
-          type: "session.usage",
-          sessionId: state.id,
-          turnId,
-          usage: toUsage(event.usage),
-        });
-        continue;
+        case "assistant":
+          markAccepted();
+          for (const block of event.message.content) {
+            if (block.type === "text") delivery.append(block.text);
+          }
+          continue;
+        case "status":
+          // Defer terminal errors to wait(): recovery can still succeed.
+          continue;
+        case "tool_call":
+        case "thinking":
+        case "task":
+          markAccepted();
       }
-      // `usage` is turnEnded. Anything the SDK streams after that is a resume
-      // rewriting the answer that already finished; appending it is the repeat.
-      if (
-        delivery.usage &&
-        (event.type === "assistant" ||
-          event.type === "thinking" ||
-          event.type === "status")
-      ) {
-        continue;
-      }
-      if (event.type === "assistant") {
-        const text = event.message.content
-          .filter((block) => block.type === "text")
-          .map((block) => block.text)
-          .join("");
-        if (!text) continue;
-        assistantText += text;
-        assistantId ??= newId("assistant");
-        emit({
-          type: "timeline.item",
-          sessionId: state.id,
-          item: {
-            type: "assistant_message",
-            id: assistantId,
-            messageId: assistantId,
-            text: assistantText,
-          },
-        });
-        continue;
-      }
-      const item = toTimelineItem(event, {
-        itemId:
-          event.type === "tool_call"
-            ? (toolItems.get(event.call_id) ?? newId("tool"))
-            : newId("item"),
-      });
-      if (event.type === "tool_call" && item) {
-        toolItems.set(event.call_id, item.id);
-        trackTaskToolCall(state, event, item);
-      }
-      if (item) {
-        emit({ type: "timeline.item", sessionId: state.id, item });
-      }
+      const itemId = event.type === "tool_call" ? delivery.tool(event) : newId("item");
+      if (!itemId) continue;
+      const item = toTimelineItem(event, { itemId });
+      if (event.type === "tool_call" && item) trackTaskToolCall(state, event, item);
+      if (item) emit({ type: "timeline.item", sessionId: state.id, item });
     }
-    // Any child still marked running when the stream ends finished with the turn.
-    for (const childId of state.taskChildren.values()) {
-      finishChild(childId, "completed");
-    }
+    return false;
+  }
+
+  function finishTasks(state: SessionState, status: "completed" | "failed"): void {
+    for (const childId of state.taskChildren.values()) finishChild(childId, status);
     state.taskChildren.clear();
     state.pendingTaskUpdates.clear();
   }
@@ -2064,6 +2036,9 @@ function createConnection(
         : {}),
     });
     if (change.state === "connected" || state.closed || !turnId) {
+      if (!state.closed && turnId && state.reconnect?.turnId === turnId && state.reconnect.warned) {
+        recoveryNotice(state, "info", "Cursor connection restored.");
+      }
       clearReconnect(state);
       return;
     }
@@ -2071,8 +2046,10 @@ function createConnection(
     clearReconnect(state);
     const outage = {
       turnId,
+      warned: false,
       timer: setTimeout(() => {
         if (state.reconnect !== outage || state.closed) return;
+        outage.warned = true;
         if (state.activeTurnId !== turnId) return;
         emit({
           type: "timeline.item",

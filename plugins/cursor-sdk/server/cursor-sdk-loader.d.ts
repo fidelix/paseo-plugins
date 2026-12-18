@@ -99,6 +99,7 @@ export interface CursorLocalAgentRunDocument {
   status: "queued" | "running" | "finished" | "error" | "cancelled" | "expired";
   updatedAt: number;
   endedAt?: number | null;
+  startCheckpointRef?: CursorCheckpointRef | null;
   latestCheckpointRef?: CursorCheckpointRef | null;
   [key: string]: unknown;
 }

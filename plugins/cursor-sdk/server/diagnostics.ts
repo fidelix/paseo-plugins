@@ -817,7 +817,8 @@ export class Diagnostics {
     const flags: string[] = [];
     if (turn.usageAt.length > 1) flags.push("multiple_turn_ended");
     if (outcome.error && /no progress/i.test(outcome.error.message)) flags.push("no_progress");
-    if (turn.notes.some((note) => note["kind"] === "error_after_answer")) flags.push("error_after_answer");
+    if (outcome.status === "failed" && turn.usageAt.length) flags.push("error_after_usage");
+    if (turn.notes.some((note) => note["kind"] === "checkpoint_resume")) flags.push("checkpoint_resume");
     if (turn.sendAttempts > 1) flags.push("plugin_retry");
     if (sdkAttempts > Math.max(1, turn.sendAttempts) || attempts.length > Math.max(1, turn.sendAttempts)) {
       flags.push("sdk_retry");

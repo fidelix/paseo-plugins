@@ -115,6 +115,12 @@ export function classifyCursorError(error: unknown): ClassifiedError {
   return { message, code, retryable: false };
 }
 
+/** Only these exhausted SDK transport failures warrant a checkpoint continuation. */
+export function isInterruptedTurn({ message, code }: ClassifiedError): boolean {
+  if (code && NON_RETRYABLE_CODES.has(code.toLowerCase())) return false;
+  return /^(?:\[\w+\] )?(?:Connection failed repeatedly|Agent turn stopped after repeated resume attempts made no progress)\.?$/i.test(message.trim());
+}
+
 const CAPACITY_CODES = new Set([
   "resource_exhausted",
   "rate_limited",

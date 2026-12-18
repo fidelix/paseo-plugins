@@ -65,7 +65,7 @@ async function windowFromRef(
   return contextWindowFromCheckpoint(bytes);
 }
 
-function checkpointBlobId(ref: { rootBlobId?: string; blobId?: string } | null | undefined): string | undefined {
+export function checkpointBlobId(ref: { rootBlobId?: string; blobId?: string } | null | undefined): string | undefined {
   if (!ref) return undefined;
   if (typeof ref.rootBlobId === "string" && ref.rootBlobId.length > 0) return ref.rootBlobId;
   if (typeof ref.blobId === "string" && ref.blobId.length > 0) return ref.blobId;

@@ -145,6 +145,8 @@ export interface CursorAgent {
       }) => void | Promise<void>;
     },
   ): Promise<CursorRun>;
+  /** Continue the last saved step without sending a message. Mode is inherited. */
+  resumeTurn?(options: Omit<NonNullable<Parameters<CursorAgent["send"]>[1]>, "mode">): Promise<CursorRun>;
   /** Summarize the conversation to free context (CLI `/summarize`); local agents with a saved conversation only. */
   summarize(): Promise<CursorRun>;
   close(): void;
