@@ -97,6 +97,25 @@ export function hasProtectedAgents(stateRoot: string): boolean {
   return (protectedAgents.get(stateRoot)?.size ?? 0) > 0;
 }
 
+// Agent.create can yield before it assigns an ID or writes its first row.
+// Protect the whole store during that gap, including concurrent opens.
+const openingSessions = new Map<string, number>();
+
+export async function withSessionOpening<T>(stateRoot: string, open: () => Promise<T>): Promise<T> {
+  openingSessions.set(stateRoot, (openingSessions.get(stateRoot) ?? 0) + 1);
+  try {
+    return await open();
+  } finally {
+    const remaining = openingSessions.get(stateRoot)! - 1;
+    if (remaining) openingSessions.set(stateRoot, remaining);
+    else openingSessions.delete(stateRoot);
+  }
+}
+
+export function storeInUse(stateRoot: string): boolean {
+  return openingSessions.has(stateRoot) || hasProtectedAgents(stateRoot);
+}
+
 /** Snapshot of the agents retention must not delete in this state root. */
 export function protectedAgentIds(stateRoot: string): Set<string> {
   return new Set(protectedAgents.get(stateRoot)?.keys() ?? []);
