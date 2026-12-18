@@ -228,10 +228,7 @@ function GrillPillPopover({ theme, host, agentId, close }: PluginComposerPillPop
         {summary.questions.map((q) => {
           const ans = getAnswer(summary.answers, q.id);
           if (!isQuestionAnswered(ans)) return null;
-          const chip = answerSummaryChip(ans, {
-            agreed: t("question.agreedChip"),
-            noteOnly: t("question.noteOnlyChip"),
-          });
+          const chip = answerSummaryChip(ans);
           return (
             <View
               key={q.id}

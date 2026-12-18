@@ -3,13 +3,13 @@
 Turns grill rounds in Paseo conversations into deterministic, interactive cards via a dedicated `grill_round` agent tool:
 
 - **Native `grill_round` agent tool + strict grilling-only instruction**: agents call `grill_round` with a Zod-validated schema whenever they are actively grilling (never during normal chat), eliminating fragile Markdown regex parsing and agent formatting drift.
-- **1-click agree checkboxes** that turn answered questions into calm completed rows
-- **Clickable option pills (`A`, `B`, `C`)** with the recommended option highlighted
-- **Inline observation inputs** right inside each question for quick caveats or custom answers
+- **Single-click answers** with optional compact summaries
+- **Full-width option rows (`A`, `B`, `C`)** with the recommended option highlighted
+- **Optional notes** on each question for quick caveats or custom answers
 - **Automatic next-prompt attachment**: filled answers sync live to a `Grill` attachment in the composer so your next prompt carries them automatically (plus direct **Send** and **Insert in prompt** buttons and a `Grill · N/M` composer pill)
 - **Ultra-compact or JSON output**:
-  - Compact: `Q34 - A`, `Q35 - B (note)`, `Q36 - OK`
-  - JSON: `{ "Q34": "A", "Q35": { "choice": "B", "note": "..." }, "Q36": "agree" }`
+  - Compact: `Q34 - A`, `Q35 - B (note)`, `Q36 - 30 days`
+  - JSON: `{ "Q34": "A", "Q35": { "choice": "B", "note": "..." }, "Q36": "30 days" }`
 
 ## Triggering a round
 

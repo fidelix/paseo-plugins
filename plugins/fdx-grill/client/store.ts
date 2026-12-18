@@ -1,12 +1,10 @@
 import { useSyncExternalStore } from "react";
 import {
   EMPTY_ANSWER,
-  acceptRemainingQuestions,
   countAnswered,
   getAnswer,
   selectQuestionChoice,
   setQuestionNote,
-  toggleQuestionAgree,
   type QuestionAnswer,
   type RoundAnswers,
 } from "../shared/answers";
@@ -161,10 +159,6 @@ function setQuestionAnswer(
   });
 }
 
-export function toggleAgreeInStore(hostId: string, agentId: string, roundId: string, question: GrillQuestion): void {
-  setQuestionAnswer(hostId, agentId, roundId, question.id, (cur) => toggleQuestionAgree(question, cur));
-}
-
 export function selectChoiceInStore(
   hostId: string,
   agentId: string,
@@ -183,30 +177,6 @@ export function setNoteInStore(
   note: string,
 ): void {
   setQuestionAnswer(hostId, agentId, roundId, questionId, (cur) => setQuestionNote(cur, note));
-}
-
-export function acceptRemainingInStore(
-  hostId: string,
-  agentId: string,
-  roundId: string,
-  questions: readonly GrillQuestion[],
-): void {
-  const key = agentKey(hostId, agentId);
-  updateAgentState(key, (prev) => {
-    const current = prev.drafts[roundId] ?? {};
-    const nextRound = acceptRemainingQuestions(questions, current);
-    const nextDetached = { ...prev.detachedRounds };
-    delete nextDetached[roundId];
-    return {
-      ...prev,
-      activeDraftRoundId: roundId,
-      detachedRounds: nextDetached,
-      drafts: {
-        ...prev.drafts,
-        [roundId]: nextRound,
-      },
-    };
-  });
 }
 
 export function clearRoundDraftInStore(hostId: string, agentId: string, roundId: string): void {

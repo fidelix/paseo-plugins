@@ -79,7 +79,7 @@ export const GRILL_SYSTEM_PROMPT = `GRILL ROUNDS (\`${GRILL_TOOL}\` tool):
 - Whenever you ARE presenting a grill round, you MUST call \`${GRILL_TOOL}\` instead of writing \`❓ Q1 / ➡️\` questions in Markdown prose — even if a grilling skill shows a Markdown template.
 - After \`${GRILL_TOOL}\` succeeds, the interactive card renders below your reply once the turn finishes. Do NOT repeat the questions, options, or recommendations in your assistant text; stop and wait for the user's answers.`;
 
-export const GRILL_TOOL_DESCRIPTION = `Renders an interactive grill round card in Paseo so the user can check off agreed recommendations, pick options, type inline notes, and send compact answers back.
+export const GRILL_TOOL_DESCRIPTION = `Renders an interactive grill round card in Paseo so the user can pick options, add optional notes, and send compact answers back.
 
 WHEN TO CALL:
 - ONLY when actively grilling the user (grilling skill, /grill, or structured numbered Q1/Q2/... design-tree decision rounds with recommendations).
