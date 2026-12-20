@@ -49,6 +49,7 @@ const ACTIVE_AGENT_TAB = '[data-testid^="workspace-tab-agent_"][aria-selected="t
 const AGENT_TAB_PREFIX = "workspace-tab-agent_";
 const ATTACHMENT_TRAY = '[data-testid="composer-attachment-tray"]';
 const ATTACHMENT_SUMMARY = '[data-testid="attachment-summary"]';
+const ATTACHMENT_LINE = '[data-testid="attachment-line"]';
 /** Wrapper around a plugin attachment body and its optional remove button. */
 export const PLUGIN_CHIP = '[data-testid="composer-plugin-resource-attachment-pill"]';
 /** A sent user message, inside its chat row. Its attachments render as cards with a title and a subtitle. */
@@ -250,9 +251,12 @@ export function composerEditorOf(node: any): any | null {
 
 /** Attachments of every kind in a tray, uploads in progress included. */
 export function trayEntryCount(tray: any): number {
-  return tray.querySelectorAll(
+  const pills = tray.querySelectorAll(
     '[data-testid^="composer-"][data-testid$="-pill"], [data-testid="composer-pending-file-attachment"]',
   ).length;
+  if (pills > 0) return pills;
+  // A collapsed Paseo 0.22.1 tray is a summary line, a list of untagged entries then the summary button.
+  return tray.querySelector(ATTACHMENT_LINE)?.firstElementChild?.children.length ?? 0;
 }
 
 /** Marks a node of ours placed in the composer; `hideTray` hides the tray right after it. */
@@ -325,7 +329,7 @@ export function sentAttachmentCards(
   const message = row.matches?.(USER_MESSAGE) ? row : row.querySelector(USER_MESSAGE);
   if (!message) return [];
   const cards: SentAttachmentCard[] = [];
-  for (const line of message.querySelectorAll('[data-testid="attachment-line"]')) {
+  for (const line of message.querySelectorAll(ATTACHMENT_LINE)) {
     for (const button of line.querySelectorAll(BUTTON)) {
       if (button.closest(ATTACHMENT_SUMMARY)) continue;
       if (!includeHidden && (button.closest('[aria-hidden="true"]') ||
