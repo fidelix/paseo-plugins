@@ -9,8 +9,8 @@ type Shape<T> = { readonly [K in keyof T]: T[K] extends string ? string : Shape<
 /** FDX Noter's own text. Languages other than English and Portuguese reuse English. */
 const noterEn = {
   field: {
-    placeholder: "Add a note…",
-    placeholderVoice: "Add a note, or Space to dictate…",
+    placeholder: "Note…",
+    placeholderVoice: "Note, or Space to talk…",
     send: "Add note (Enter)",
     copy: "Copy selected text",
   },
@@ -75,8 +75,8 @@ const noterEn = {
 
 const noterPtBR: Shape<typeof noterEn> = {
   field: {
-    placeholder: "Adicione uma nota…",
-    placeholderVoice: "Adicione uma nota, ou Espaço para ditar…",
+    placeholder: "Nota…",
+    placeholderVoice: "Nota, ou Espaço para falar…",
     send: "Adicionar nota (Enter)",
     copy: "Copiar o texto selecionado",
   },

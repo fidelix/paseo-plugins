@@ -189,7 +189,8 @@ const STYLE = `
   -webkit-user-select: none;
 }
 .bar { display: flex; align-items: center; gap: 2px; padding: 3px; }
-.card { display: none; flex-direction: column; gap: 4px; padding: 5px 5px 5px 8px; width: min(400px, calc(100vw - 16px)); }
+.card { display: none; flex-direction: column; gap: 4px; padding: 5px 5px 5px 8px; width: min(280px, calc(100vw - 16px)); }
+.panel[data-filled] .card { width: min(340px, calc(100vw - 16px)); }
 .panel[data-mode="card"], .panel[data-mode="edit"] { border-radius: 18px; background: var(--pa-field); }
 .panel[data-mode="card"] .bar, .panel[data-mode="edit"] .bar { display: none; }
 .panel[data-mode="card"] .card, .panel[data-mode="edit"] .card { display: flex; }
@@ -342,7 +343,7 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
     ["width", "100%"],
     ["min-width", "0"],
     ["min-height", "28px"],
-    ["max-height", "160px"],
+    ["max-height", "85px"],
     ["padding", "5px 6px 4px 2px"],
     ["color", "var(--pa-fg)"],
     ["font-family", "var(--pa-font)"],
@@ -397,6 +398,7 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
 
   const renderSubmit = () => {
     const submit = button("submit");
+    panel.toggleAttribute("data-filled", field.value.trim().length > 0);
     if (mode !== "card" && mode !== "edit") return submit.removeAttribute("data-tone");
     const solid = mode === "card" ? hasContent(draft()) : dirty();
     submit.setAttribute("data-tone", solid ? "solid" : "muted");
@@ -868,9 +870,9 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
     if (!item || (mode !== "card" && mode !== "edit")) return;
     cancelAutoSave();
     label = toggleLabel(label, item);
+    labelsMenu.hidden = true;
     renderThumbs();
     renderTag();
-    renderLabelsMenu();
     renderSubmit();
     reposition();
     if (labelPressSaves(mode, draft(), voice !== "idle" || busyImages > 0)) submit();
