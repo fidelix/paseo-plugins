@@ -1,0 +1,8 @@
+{
+  "id": "fdx-noter",
+  "name": "FDX Noter",
+  "description": "Select text in an agent reply, react or leave a short note (typed or spoken), and send it with your next message",
+  "requirements": {
+    "paseo": ">=0.22.0"
+  }
+}

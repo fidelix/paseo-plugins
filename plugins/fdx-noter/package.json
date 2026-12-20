@@ -1,0 +1,50 @@
+{
+  "name": "paseo-fdx-noter",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Select text in an agent reply, react or leave a short note (typed or spoken), and send it with your next message",
+  "keywords": [
+    "paseo",
+    "paseo-plugin",
+    "annotate",
+    "notes",
+    "quote",
+    "highlight"
+  ],
+  "author": "fidelix",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fidelix/paseo-plugins.git",
+    "directory": "plugins/fdx-noter"
+  },
+  "homepage": "https://github.com/fidelix/paseo-plugins/tree/main/plugins/fdx-noter#readme",
+  "bugs": "https://github.com/fidelix/paseo-plugins/issues",
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "OVERVIEW.*.md",
+    "index.client.ts",
+    "index.client.tsx",
+    "index.server.ts",
+    "index.server.tsx",
+    "client/",
+    "server/",
+    "shared/",
+    "assets/"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test 'test/**/*.test.ts'"
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "0.22.1",
+    "@tanstack/react-query": "^5.90.11",
+    "@types/node": "^22.20.7",
+    "@types/react": "~19.2.0",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "typescript": "^5.9.3",
+    "zod": "^4.4.3"
+  }
+}
