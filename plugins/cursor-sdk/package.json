@@ -37,6 +37,7 @@
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.20.1",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@tanstack/react-query": "^5.90.11",
     "@types/node": "^26.6.4",
     "@types/react": "~19.2.0",
@@ -45,7 +46,9 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
-    "@cursor/sdk": "1.6.0",
+    "@cursor/sdk": "1.6.1",
+    "@earendil-works/pi-codemode": "1.10.0",
+    "@earendil-works/pi-mcp": "1.10.0",
     "esbuild": "0.28.2",
     "zod": "4.4.3"
   }

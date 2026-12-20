@@ -140,7 +140,7 @@ export function CursorSettingsScreen({ theme }: PluginSurfaceProps) {
     }
     setSaving(true);
     try {
-      const ok = await settings.save({ apiKey: trimmed }, revision);
+      const ok = await settings.save({ ...settings.values, apiKey: trimmed }, revision);
       if (ok) {
         setDraft(null);
         toast.show("Cursor API key saved", { variant: "success" });
@@ -152,10 +152,9 @@ export function CursorSettingsScreen({ theme }: PluginSurfaceProps) {
     }
   }
 
-  // Retention fields save together with the API key preserved, so the write
-  // is correct whether the host replaces or merges settings values. Empty
-  // numeric fields mean "back to the built-in default"; 0 disables that
-  // prune, which stays expressible under either semantics.
+  // `save` replaces the whole document, so every save starts from the stored
+  // values. Empty numeric fields mean "back to the built-in default"; 0
+  // disables that prune.
   async function saveRetention(): Promise<void> {
     if (settings.status !== "ready") return;
     const retentionValue =
@@ -177,17 +176,16 @@ export function CursorSettingsScreen({ theme }: PluginSurfaceProps) {
       toast.error("Retention values must be whole numbers (days up to 3650, MB up to 10,000,000)");
       return;
     }
-    const values: {
-      apiKey?: string;
-      storeRetentionDays?: number;
-      storeMaxMb?: number;
-      persistRunEvents?: boolean;
-    } = {};
-    if (settings.values.apiKey) values.apiKey = settings.values.apiKey;
-    if (retentionDays !== undefined) values.storeRetentionDays = retentionDays;
-    if (maxMb !== undefined) values.storeMaxMb = maxMb;
-    values.persistRunEvents = persistValue;
-    const ok = await settings.save(values, settings.revision);
+    const { storeRetentionDays: _days, storeMaxMb: _mb, ...rest } = settings.values;
+    const ok = await settings.save(
+      {
+        ...rest,
+        ...(retentionDays !== undefined ? { storeRetentionDays: retentionDays } : {}),
+        ...(maxMb !== undefined ? { storeMaxMb: maxMb } : {}),
+        persistRunEvents: persistValue,
+      },
+      settings.revision,
+    );
     if (ok) {
       setRetentionDraft(null);
       setMaxMbDraft(null);
@@ -196,6 +194,12 @@ export function CursorSettingsScreen({ theme }: PluginSurfaceProps) {
     } else {
       toast.error(settings.saveError ?? "Could not save settings");
     }
+  }
+
+  async function saveCodeMode(next: boolean): Promise<void> {
+    if (settings.status !== "ready") return;
+    const ok = await settings.save({ ...settings.values, codeMode: next }, settings.revision);
+    if (!ok) toast.error(settings.saveError ?? "Could not save settings");
   }
 
   if (settings.status === "loading") {
@@ -289,6 +293,21 @@ export function CursorSettingsScreen({ theme }: PluginSurfaceProps) {
           <SettingsRow label="Get a key" hint="Create one in the Cursor dashboard.">
             <ExternalLink href="https://cursor.com/dashboard/api">cursor.com/dashboard/api</ExternalLink>
           </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection
+        title="Code mode"
+        info="In Bypass, agents reach Paseo's MCP tools only through a codemode tool that runs JavaScript in a sandbox, so chained calls cost one tool call. Scripts run without review, like every Bypass call. Other modes call the tools directly. Daemon env CURSOR_SDK_CODE_MODE=0 turns it off regardless."
+      >
+        <SettingsCard>
+          <SettingsSwitch
+            label="Code mode"
+            hint="On by default. Applies from the next prompt."
+            value={settings.values.codeMode ?? true}
+            disabled={settings.saving}
+            onValueChange={(next) => void saveCodeMode(next)}
+          />
         </SettingsCard>
       </SettingsSection>
 

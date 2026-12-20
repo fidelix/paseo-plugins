@@ -104,9 +104,16 @@ export interface CursorLocalAgentRunDocument {
   [key: string]: unknown;
 }
 
+/** pi's packages, imported at runtime by `loadCodemode()` and `loadPiMcp()`. */
+export type CodemodeModule = typeof import("@earendil-works/pi-codemode") &
+  typeof import("@earendil-works/pi-codemode/discovery");
+export type PiMcpModule = typeof import("@earendil-works/pi-mcp");
+
 declare const loadCursorSdk: () => CursorSdkModule;
 declare const loadCursorSdkSqlite: () => CursorSdkSqliteModule;
+declare const loadPiMcp: () => Promise<PiMcpModule>;
+declare const loadCodemode: () => Promise<CodemodeModule>;
 
 declare const cursorPluginDirectory: () => string;
 
-export { cursorPluginDirectory, loadCursorSdk, loadCursorSdkSqlite };
+export { cursorPluginDirectory, loadCodemode, loadCursorSdk, loadCursorSdkSqlite, loadPiMcp };
