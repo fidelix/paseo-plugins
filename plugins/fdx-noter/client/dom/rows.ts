@@ -56,7 +56,7 @@ const STYLE = `
 .head { display: flex; align-items: center; gap: 6px; padding: 0 4px; color: var(--pa-muted); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; }
 .head .grow { flex: 1; }
 .head button { color: var(--pa-muted); }
-.rows { max-height: 116px; overflow-y: auto; overscroll-behavior: contain; }
+.rows { max-height: 96px; overflow-y: auto; overscroll-behavior: contain; }
 .rows[hidden] { display: none; }
 .row { position: relative; display: flex; align-items: center; gap: 6px; min-height: 24px; padding: 2px 4px; border-radius: 6px; cursor: default; }
 .row:hover { background: var(--pa-hover); }
