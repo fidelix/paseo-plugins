@@ -29,4 +29,5 @@ Make a note in one step from a selection, react with a thumb, tag with a label, 
 ## Verification
 
 - `npm run typecheck`, `npm test` (unit tests for labels, agent format, draft rules).
-- A headless Chrome harness drove the real client runtime against a page with Paseo 0.22.1's composer and chat markup and a mock plugin client: selection, Enter, Alt+digits, thumb hover, label tag, image paste, dictation with a fake microphone (0 layouts during 1 s of recording), auto-save, focus move, click-away, bar mode with type-to-start, composer list, edit from a row, and a mixed tray.
+- In the Paseo 0.22.1 web app with `agent-browser`, on a host pair where both hosts run the plugin: selection opens a 300 px field on one line that widens to 360 px and grows to four lines as you type; Enter adds a note; the hidden thumb appears on hover and saves a reaction on an empty field; a label from the menu tags a typed note; notes survive a reload; the composer list shows four rows and scrolls; the tray stays hidden when Paseo collapses five notes into a summary line. Alt+digit on web switches workspaces, as documented.
+- Transcription: the server handler returned the spoken sentence for WAV and WebM/Opus audio against the configured OpenAI-compatible service.
