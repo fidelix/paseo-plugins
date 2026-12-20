@@ -189,8 +189,8 @@ const STYLE = `
   -webkit-user-select: none;
 }
 .bar { display: flex; align-items: center; gap: 2px; padding: 3px; }
-.card { display: none; flex-direction: column; gap: 4px; padding: 5px 5px 5px 8px; width: min(280px, calc(100vw - 16px)); }
-.panel[data-filled] .card { width: min(340px, calc(100vw - 16px)); }
+.card { display: none; flex-direction: column; gap: 4px; padding: 5px 5px 5px 8px; width: min(300px, calc(100vw - 16px)); }
+.panel[data-filled] .card { width: min(360px, calc(100vw - 16px)); }
 .panel[data-mode="card"], .panel[data-mode="edit"] { border-radius: 18px; background: var(--pa-field); }
 .panel[data-mode="card"] .bar, .panel[data-mode="edit"] .bar { display: none; }
 .panel[data-mode="card"] .card, .panel[data-mode="edit"] .card { display: flex; }
@@ -352,6 +352,7 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
     ["white-space", "pre-wrap"],
     ["overflow-wrap", "anywhere"],
     ["overflow-y", "auto"],
+    ["overflow-x", "hidden"],
     ["field-sizing", "content"],
     ["user-select", "text"],
     ["-webkit-user-select", "text"],
@@ -398,7 +399,9 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
 
   const renderSubmit = () => {
     const submit = button("submit");
-    panel.toggleAttribute("data-filled", field.value.trim().length > 0);
+    const filled = field.value.length > 0;
+    panel.toggleAttribute("data-filled", filled);
+    field.style.setProperty("white-space", filled ? "pre-wrap" : "pre", "important");
     if (mode !== "card" && mode !== "edit") return submit.removeAttribute("data-tone");
     const solid = mode === "card" ? hasContent(draft()) : dirty();
     submit.setAttribute("data-tone", solid ? "solid" : "muted");
