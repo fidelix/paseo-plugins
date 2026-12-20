@@ -5,6 +5,7 @@ import type {
   ProviderConfigChanges,
   ProviderEvent,
   ProviderInput,
+  ProviderMcpServerConfig,
   ProviderModel,
   ProviderPersistence,
   ProviderPrompt,
@@ -86,6 +87,7 @@ import {
   describeTaskResult,
   findRawModel,
   isAutoReviewMode,
+  codeModeAllowed,
   newId,
   publishableConfig,
   resolveCursorMode,
@@ -98,6 +100,7 @@ import {
   taskUpdateToolCall,
   usesPaseoDelegation,
   toJsonValue,
+  toMcpServers,
   toProviderError,
   toProviderModels,
   toTimelineItem,
@@ -108,6 +111,7 @@ import { TurnDelivery, addUsage } from "./turn-delivery.js";
 import { checkpointBlobId, readAgentContextWindow } from "./context-window.js";
 import { cancelRun } from "./run-cancel.js";
 import { sessionResourceProviderOptions } from "./session-env.js";
+import { codeModeKey, createCodeMode, scriptableServers, type CodeMode, type CodeModeTurn } from "./code-mode.js";
 import {
   normalizeSystemPrompt,
   prependSystemPrompt,
@@ -167,6 +171,8 @@ interface SessionState {
   agent: CursorAgent | null;
   /** `autoReview` the live runtime was built with; the SDK fixes it per runtime. */
   runtimeAutoReview: boolean;
+  /** MCP connections behind `run_code`, kept while the session's remote servers stay the same. */
+  codeMode?: CodeMode;
   activeTurnId: string | null;
   activeRun: CursorRun | null;
   closed: boolean;
@@ -391,17 +397,34 @@ export function createCursorProvider(options: ProviderOptions = {}): {
     retentionCache = { at: Date.now(), config };
     return config;
   }
+  // Read before every send, so cached like retention and dropped on change.
+  let codeModeSetting: Promise<boolean | undefined> | null = null;
+  function readCodeModeSetting(): Promise<boolean | undefined> {
+    if (!codeModeSetting) {
+      const reading = (async () => {
+        const state = settings ? await settings.read() : undefined;
+        return state?.status === "ready" ? state.values.codeMode : undefined;
+      })();
+      codeModeSetting = reading;
+      reading.catch(() => {
+        if (codeModeSetting === reading) codeModeSetting = null;
+      });
+    }
+    return codeModeSetting.catch(() => undefined);
+  }
   let settingsUnsubscribe: (() => void) | null = null;
   function watchSettings(): void {
     if (settingsUnsubscribe || !settings) return;
     settingsUnsubscribe = settings.subscribe(() => {
       discoveredModels = null;
       retentionCache = null;
+      codeModeSetting = null;
     });
   }
   function unwatchSettings(): void {
     settingsUnsubscribe?.();
     settingsUnsubscribe = null;
+    codeModeSetting = null;
   }
   let discoveredModels: {
     models: ProviderModel[];
@@ -450,6 +473,7 @@ export function createCursorProvider(options: ProviderOptions = {}): {
         request.capabilities.includes(CAN_STOP_RUNTIME),
         options.onBackgroundWork,
         readRetentionConfig,
+        readCodeModeSetting,
       );
       const originalClose = connection.close.bind(connection);
       return {
@@ -478,6 +502,7 @@ function createConnection(
   supportsRuntimeVeto: boolean,
   onBackgroundWork: ProviderOptions["onBackgroundWork"],
   resolveRetention: () => Promise<RetentionConfig>,
+  readCodeModeSetting: () => Promise<boolean | undefined>,
 ): {
   version: number;
   capabilities: readonly string[];
@@ -1076,6 +1101,40 @@ function createConnection(
     }) as ["mcp"] | ["read", "grep", "glob", "ls"] | undefined;
   }
 
+  /**
+   * Code mode's custom tools for the next run (`{}` clears them) and the
+   * servers it takes over. Per send because a mode switch does not reopen the
+   * runtime.
+   */
+  async function codeModeTurn(state: SessionState): Promise<CodeModeTurn> {
+    const servers = scriptableServers(state.config.mcpServers);
+    const allowed =
+      Object.keys(servers).length > 0 &&
+      codeModeAllowed({
+        mode: state.config.mode,
+        toolPolicy: state.config.toolPolicy,
+        enabled: await readCodeModeSetting(),
+        env: process.env,
+      });
+    if (!allowed) {
+      closeCodeMode(state);
+      return { tools: {}, covered: [] };
+    }
+    const key = codeModeKey(servers, state.config.cwd);
+    if (state.codeMode?.key !== key) {
+      closeCodeMode(state);
+      state.codeMode = createCodeMode(servers, state.config.cwd);
+    }
+    return state.codeMode.turn();
+  }
+
+  /** Closes in the background: a stalled MCP server must not hold up teardown. */
+  function closeCodeMode(state: SessionState): void {
+    const codeMode = state.codeMode;
+    state.codeMode = undefined;
+    void codeMode?.close().catch(() => undefined);
+  }
+
   async function resumeAgent(
     state: SessionState,
     agentId: string,
@@ -1164,7 +1223,7 @@ function createConnection(
               ? { disallowedTools: ["task"] }
               : {}),
             local: localOptions(state, store),
-            mcpServers: toMcpServers(config),
+            mcpServers: toMcpServers(config.mcpServers),
           })
     ) as CursorAgent;
     state.agent = agent;
@@ -1634,7 +1693,12 @@ function createConnection(
     // Snapshot the selection and tools once. No prompt, mode override, new agent
     // or additional system instructions on a checkpoint continuation.
     const model = resolveModelSelection(state);
-    const mcpServers = toMcpServers(state.config);
+    const codeMode = await codeModeTurn(state);
+    const local = { customTools: codeMode.tools };
+    // `{}`, not undefined, when code mode covers every server: the SDK falls
+    // back to the agent's own servers when a send passes none.
+    const mcpServers =
+      toMcpServers(omitServers(state.config.mcpServers, codeMode.covered)) ?? (codeMode.covered.length > 0 ? {} : undefined);
     const mode = toAgentMode(state.config.mode);
     let total: CursorTokenUsage | undefined;
     let recovery: string | undefined;
@@ -1648,7 +1712,7 @@ function createConnection(
       let failedRun = false;
       let streamed: CursorTokenUsage | undefined;
       const options = {
-        model, mcpServers,
+        model, mcpServers, local,
         onDelta: ({ update }: { update: CursorInteractionUpdate }) => {
           if (settled || !active()) return;
           turnDiag.delta(update.type);
@@ -2356,6 +2420,7 @@ function createConnection(
   ): Promise<void> {
     state.backgroundWork?.close();
     state.backgroundWork = undefined;
+    closeCodeMode(state);
     const agent = state.agent as
       (CursorAgent & { [Symbol.asyncDispose]?: () => Promise<void> }) | null;
     try {
@@ -2499,7 +2564,7 @@ function createConnection(
         ? { disallowedTools: ["task"] }
         : {}),
       local: localOptions(state, store),
-      mcpServers: toMcpServers(state.config),
+      mcpServers: toMcpServers(state.config.mcpServers),
     })) as CursorAgent;
     protectSessionAgent(state);
     state.runtimeAutoReview = isAutoReviewMode(state.config.mode);
@@ -2670,35 +2735,9 @@ function toAgentMode(mode: string | undefined): "agent" | "plan" {
   return mode === "plan" ? "plan" : "agent";
 }
 
-function toMcpServers(
-  config: ProviderSessionConfig,
-):
-  | Record<
-      string,
-      | { command: string; args?: string[]; env?: Record<string, string> }
-      | { url: string; headers?: Record<string, string> }
-    >
-  | undefined {
-  const entries = Object.entries(config.mcpServers ?? {});
-  if (entries.length === 0) return undefined;
-  const servers: Record<
-    string,
-    | { command: string; args?: string[]; env?: Record<string, string> }
-    | { url: string; headers?: Record<string, string> }
-  > = {};
-  for (const [name, server] of entries) {
-    if (server.type === "stdio") {
-      servers[name] = {
-        command: server.command,
-        ...(server.args ? { args: [...server.args] } : {}),
-        ...(server.env ? { env: { ...server.env } } : {}),
-      };
-    } else {
-      servers[name] = {
-        url: server.url,
-        ...(server.headers ? { headers: { ...server.headers } } : {}),
-      };
-    }
-  }
-  return servers;
+function omitServers(
+  servers: Readonly<Record<string, ProviderMcpServerConfig>> | undefined,
+  omitted: readonly string[],
+): Record<string, ProviderMcpServerConfig> {
+  return Object.fromEntries(Object.entries(servers ?? {}).filter(([name]) => !omitted.includes(name)));
 }

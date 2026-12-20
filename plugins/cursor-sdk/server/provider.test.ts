@@ -16,6 +16,8 @@ const bundle = await build({
       ctx.onLoad({ filter: /cursor-sdk-loader\.js$/ }, () => ({ contents: `
         export const loadCursorSdk = () => fixture.sdk;
         export const loadCursorSdkSqlite = () => ({ SqliteLocalAgentStore: { open: async () => fixture.store } });
+        export const loadPiMcp = async () => fixture.piMcp;
+        export const loadCodemode = async () => fixture.codemode;
       ` }));
       ctx.onLoad({ filter: /cursor-remote-commands\.ts$/ }, () => ({ contents: `
         export const createRemoteCommandSource = () => ({}), resolveRemoteCredentials = async () => undefined;
@@ -51,8 +53,29 @@ interface Script {
   waitError?: Error;
 }
 
+// pi-mcp with one HTTP tool; stdio servers fail to connect.
+const piMcp = {
+  McpClient: class {
+    async connect(transport: { stdio?: boolean }) {
+      if (transport.stdio) throw new Error("spawn unused ENOENT");
+      return { instructions: "Paseo agents." };
+    }
+    async listTools() { return [{ name: "list_agents", description: "List agents.", inputSchema: { type: "object" } }]; }
+    async callTool() { return { content: [{ type: "text", text: "[]" }] }; }
+    async close() {}
+  },
+  StdioTransport: class { stdio = true; },
+  StreamableHttpTransport: class {},
+  mcpServerSummary: (_description: unknown, instructions?: string) => instructions ?? "",
+  createMcpToolName: (server: string, name: string) => `mcp__${server}__${name}`,
+  mcpNamespace: (server: string) => `mcp__${server}`,
+  normalizeMcpInputSchema: (schema: unknown) => schema,
+  createMcpResultSchema: () => ({ type: "object" }),
+};
+
 async function exercise(t: TestContext, scripts: Script[], opts: {
-  stale?: boolean; unchanged?: boolean; interrupt?: boolean; compact?: boolean;
+  stale?: boolean; unchanged?: boolean; interrupt?: boolean; compact?: boolean; remote?: boolean; mode?: string;
+  codeMode?: boolean;
 } = {}) {
   const sends: unknown[][] = [], resumes: unknown[][] = [];
   const events: ProviderEvent[] = [];
@@ -83,6 +106,12 @@ async function exercise(t: TestContext, scripts: Script[], opts: {
   };
   const mod = { exports: {} as { createCursorProvider: typeof createCursorProvider } };
   load(mod, createRequire(import.meta.url), {
+    piMcp,
+    codemode: {
+      CODEMODE_DESCRIPTION: "Run JavaScript.",
+      codemodeSection: (catalog: { namespaces: Array<{ name: string; description?: string }> }) =>
+        catalog.namespaces.map((namespace) => `- ${namespace.name}: ${namespace.description}`).join("\n"),
+    },
     sdk: { Cursor: { models: { list: async () => [] } }, Agent: { create: async () => agent } },
     store: {
       agents: { get: async () => ({ agentId, status: "error", latestCheckpoint: opts.stale ? null : checkpoint }) },
@@ -90,7 +119,11 @@ async function exercise(t: TestContext, scripts: Script[], opts: {
         startCheckpointRef: opts.unchanged ? checkpoint : null }) },
     },
   });
-  const provider = mod.exports.createCursorProvider({ retry: { baseDelayMs: 1 } });
+  const settings = opts.codeMode === undefined ? undefined : {
+    read: async () => ({ status: "ready", values: { codeMode: opts.codeMode }, revision: "1" }),
+    subscribe: () => () => {},
+  } as unknown as NonNullable<Parameters<typeof createCursorProvider>[0]>["settings"];
+  const provider = mod.exports.createCursorProvider({ retry: { baseDelayMs: 1 }, ...(settings ? { settings } : {}) });
   const conn = await provider.connect({ versions: [1], capabilities: [] });
   t.after(() => conn.close());
   const send = (input: object) => conn.send({ sessionId: "s", requestId: "q", ...input } as ProviderInput);
@@ -104,8 +137,11 @@ async function exercise(t: TestContext, scripts: Script[], opts: {
     }
   });
   await send({ type: "session.open", history: "skip", config: {
-    cwd: process.cwd(), env: {}, model: "fixture-model", mode: "bypass", systemPrompt: "stable",
-    mcpServers: { fixture: { type: "stdio", command: "unused" } },
+    cwd: process.cwd(), env: {}, model: "fixture-model", mode: opts.mode ?? "bypass", systemPrompt: "stable",
+    mcpServers: {
+      fixture: { type: "stdio", command: "unused" },
+      ...(opts.remote ? { paseo: { type: "http", url: "http://127.0.0.1:1/mcp/agents" } } : {}),
+    },
   } });
   assert.ok(events.some(e => e.type === "session.ready"), JSON.stringify(events));
   await send({ type: "session.prompt", prompt: { clientMessageId: "p", input: {
@@ -134,6 +170,25 @@ test("goal and tools after usage: keep progress, exact replays only, reconcile f
   assert.equal(out.state, "completed");
 });
 
+test("code mode: Bypass reaches connected servers only through codemode; elsewhere every server stays direct", async t => {
+  type Sent = { local: { customTools: Record<string, { description?: string }> }; mcpServers?: Record<string, unknown> };
+  const sent = (out: { sends: unknown[][] }) => out.sends[0]![1] as Sent;
+  const bypass = sent(await exercise(t, [{ result: finished("ok") }], { remote: true }));
+  assert.deepEqual(Object.keys(bypass.local.customTools), ["codemode"]);
+  assert.match(bypass.local.customTools["codemode"]!.description ?? "", /- mcp__paseo: Paseo agents\./);
+  assert.deepEqual(Object.keys(bypass.mcpServers ?? {}), ["fixture"]);
+  const stdioOnly = sent(await exercise(t, [{ result: finished("ok") }]));
+  assert.deepEqual(stdioOnly.local, { customTools: {} });
+  assert.deepEqual(Object.keys(stdioOnly.mcpServers ?? {}), ["fixture"]);
+  for (const opts of [{ mode: "auto-review" }, { codeMode: false }]) {
+    const direct = sent(await exercise(t, [{ result: finished("ok") }], { remote: true, ...opts }));
+    assert.deepEqual(direct.local, { customTools: {} });
+    assert.deepEqual(Object.keys(direct.mcpServers ?? {}), ["fixture", "paseo"]);
+  }
+  const on = sent(await exercise(t, [{ result: finished("ok") }], { remote: true, codeMode: true }));
+  assert.deepEqual(Object.keys(on.local.customTools), ["codemode"]);
+});
+
 test("do not repeat a terminal result composed of two visible turns", async t => {
   const out = await exercise(t, [{ events: [text("one"), end, text("two"), end], result: finished("onetwo") }]);
   assert.deepEqual(out.replies, ["one", "two"]);
@@ -151,8 +206,8 @@ test("resume once with the same model and tools, no injected message, and distin
   assert.equal(out.resumes[0]!.length, 1);
   const sent = out.sends[0]![1] as Record<string, unknown>;
   const resumed = out.resumes[0]![0] as Record<string, unknown>;
-  assert.deepEqual(Object.keys(resumed).sort(), ["mcpServers", "model", "onDelta"]);
-  for (const k of ["model", "mcpServers"]) {
+  assert.deepEqual(Object.keys(resumed).sort(), ["local", "mcpServers", "model", "onDelta"]);
+  for (const k of ["model", "mcpServers", "local"]) {
     assert.ok(sent[k]);
     assert.equal(resumed[k], sent[k]);
   }

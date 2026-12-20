@@ -71,7 +71,7 @@ export function createProviderWorker(
     };
     worker.once("error", (error) => {
       fail(new Error(
-        `Could not start the Cursor provider worker: ${error.message}. Set CURSOR_PROVIDER_NODE to a standalone Node.js 22.13+ executable or check the Paseo daemon PATH.`,
+        `Could not start the Cursor provider worker: ${error.message}. Set CURSOR_PROVIDER_NODE to a standalone Node.js 22.19+ executable or check the Paseo daemon PATH.`,
       ));
     });
     worker.once("exit", (code, signal) => {
