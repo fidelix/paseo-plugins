@@ -150,6 +150,8 @@ type Voice = "idle" | "starting" | "recording" | "transcribing";
 const GAP = 8;
 const AUTO_SAVE_MS = 1800;
 const MULTI_CLICK_MS = 320;
+const LINE_PX = 19;
+const FIELD_LINES = 4;
 const SILENCE_MS = { auto: 1500, button: 2500 } as const;
 const NO_SPEECH_MS = 8000;
 const MAX_RECORDING_MS = 120_000;
@@ -216,8 +218,12 @@ button:disabled { opacity: 0.4; cursor: default; }
 .icon-only { padding: 5px 7px; }
 .divider { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--pa-border); }
 .row { display: flex; align-items: flex-end; gap: 2px; }
-slot[name="input"] { display: block; flex: 1 1 auto; min-width: 0; }
+slot[name="input"] { display: block; flex: 1 1 auto; min-width: 0; padding: 5px 0 4px; }
 .tools { display: flex; align-items: center; gap: 1px; flex: 0 0 auto; }
+.panel[data-stacked] .card { padding-inline-start: 10px; }
+.panel[data-stacked] .row { flex-wrap: wrap; }
+.panel[data-stacked] slot[name="input"] { flex-basis: 100%; padding: 4px 2px 2px 0; }
+.panel[data-stacked] .tools { margin-inline-start: auto; }
 .tool { width: 28px; height: 28px; padding: 0; justify-content: center; border-radius: 14px; color: var(--pa-muted); font-size: 15px; line-height: 1; }
 .tool:hover:not(:disabled) { color: var(--pa-fg); }
 .tool[hidden], .delete[hidden] { display: none; }
@@ -343,13 +349,13 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
     ["flex", "1 1 auto"],
     ["width", "100%"],
     ["min-width", "0"],
-    ["min-height", "28px"],
-    ["max-height", "85px"],
-    ["padding", "5px 6px 4px 2px"],
+    ["min-height", `${LINE_PX}px`],
+    ["max-height", `${LINE_PX * FIELD_LINES}px`],
+    ["padding", "0 6px 0 2px"],
     ["color", "var(--pa-fg)"],
     ["font-family", "var(--pa-font)"],
     ["font-size", "13px"],
-    ["line-height", "19px"],
+    ["line-height", `${LINE_PX}px`],
     ["white-space", "pre-wrap"],
     ["overflow-wrap", "anywhere"],
     ["overflow-y", "auto"],
@@ -403,6 +409,9 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
     const filled = field.value.length > 0;
     panel.toggleAttribute("data-filled", filled);
     field.style.setProperty("white-space", filled ? "pre-wrap" : "pre", "important");
+    // Once stacked the text stays stacked until emptied, otherwise the wider line unwraps it and it flips back.
+    if (!filled) panel.removeAttribute("data-stacked");
+    else if (field.value.includes("\n") || field.scrollHeight > LINE_PX + 1) panel.setAttribute("data-stacked", "");
     if (mode !== "card" && mode !== "edit") return submit.removeAttribute("data-tone");
     const solid = mode === "card" ? hasContent(draft()) : dirty();
     submit.setAttribute("data-tone", solid ? "solid" : "muted");
@@ -727,6 +736,7 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
     label = null;
     busyImages = 0;
     field.value = "";
+    panel.removeAttribute("data-stacked");
     error.textContent = "";
     setStatus("");
     labelsMenu.hidden = true;
