@@ -14,9 +14,10 @@
 // Prompts, output, and headers other than request ids are never recorded.
 
 import { createWriteStream, mkdirSync, statSync, type WriteStream } from "node:fs";
-import { readdir, stat, unlink } from "node:fs/promises";
+import { readdir, readFile, stat, unlink } from "node:fs/promises";
+import { execFile } from "node:child_process";
 import type { ClientHttp2Session, ClientHttp2Stream } from "node:http2";
-import { homedir } from "node:os";
+import { freemem, homedir, totalmem } from "node:os";
 import path from "node:path";
 import { performance, PerformanceObserver } from "node:perf_hooks";
 
@@ -386,6 +387,8 @@ export class Diagnostics {
     this.expectedTick = performance.now() + this.options.loopTickMs;
     this.timers.push(setInterval(() => this.tick(), this.options.loopTickMs));
     this.timers.push(setInterval(() => this.heartbeat(), this.options.heartbeatMs));
+    this.timers.push(setInterval(() => this.sampleMemory(), 10_000));
+    this.sampleMemory();
     for (const timer of this.timers) timer.unref();
     try {
       this.gcObserver = new PerformanceObserver((list) => {
@@ -508,6 +511,26 @@ export class Diagnostics {
     this.window.stalls += 1;
     this.window.stallMs += stall.ms;
     this.notable({ kind: "loop_stall", ...finished, at: new Date(stall.at).toISOString() }, stall.ms >= 2000);
+  }
+
+  // A SIGKILL can't flush a final heartbeat. Keep cheap snapshots separate
+  // from the much larger five-minute aggregates. Free RAM alone isn't pressure.
+  private sampleMemory(): void {
+    const { rss, heapUsed, external } = process.memoryUsage();
+    const sample = { kind: "memory", rssMb: mb(rss), heapUsedMb: mb(heapUsed), externalMb: mb(external),
+      activeTurns: this.activeTurns.size, systemFreeMb: mb(freemem()), systemTotalMb: mb(totalmem()) };
+    if (process.platform === "darwin") {
+      execFile("/usr/sbin/sysctl", ["-n", "kern.memorystatus_vm_pressure_level"],
+        { timeout: 1500, maxBuffer: 1024 }, (error, stdout) => {
+          const levels: Record<string, string> = { 1: "normal", 2: "warning", 4: "critical" };
+          this.write({ ...sample, macPressure: error ? undefined : levels[stdout.trim()] });
+        });
+    } else if (process.platform === "linux") {
+      void readFile("/proc/pressure/memory", "utf8").then((text) => {
+        const avg = /^some avg10=([\d.]+)/m.exec(text)?.[1];
+        this.write({ ...sample, linuxMemoryStallPct10s: avg ? Number(avg) : undefined });
+      }, () => this.write(sample));
+    } else this.write(sample);
   }
 
   private heartbeat(): void {

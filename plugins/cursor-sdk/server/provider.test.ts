@@ -75,12 +75,12 @@ const piMcp = {
 
 async function exercise(t: TestContext, scripts: Script[], opts: {
   stale?: boolean; unchanged?: boolean; interrupt?: boolean; compact?: boolean; remote?: boolean; mode?: string;
-  codeMode?: boolean;
+  codeMode?: boolean; recover?: boolean;
 } = {}) {
   const sends: unknown[][] = [], resumes: unknown[][] = [];
   const events: ProviderEvent[] = [];
   const agentId = "agent-fixture";
-  let n = 0, cancels = 0;
+  let n = 0, cancels = 0, opens = 0;
   const next = async () => {
     const id = `r${++n}`;
     const script = scripts.shift();
@@ -112,7 +112,10 @@ async function exercise(t: TestContext, scripts: Script[], opts: {
       codemodeSection: (catalog: { namespaces: Array<{ name: string; description?: string }> }) =>
         catalog.namespaces.map((namespace) => `- ${namespace.name}: ${namespace.description}`).join("\n"),
     },
-    sdk: { Cursor: { models: { list: async () => [] } }, Agent: { create: async () => agent } },
+    sdk: { Cursor: { models: { list: async () => [] } }, Agent: {
+      create: async () => { assert.ok(!opts.recover); return agent; },
+      resume: async (id: string) => { assert.equal(id, agentId); opens++; return agent; },
+    } },
     store: {
       agents: { get: async () => ({ agentId, status: "error", latestCheckpoint: opts.stale ? null : checkpoint }) },
       runs: { get: async () => ({ agentId, runId: "r1", status: "error", latestCheckpointRef: checkpoint,
@@ -124,7 +127,12 @@ async function exercise(t: TestContext, scripts: Script[], opts: {
     subscribe: () => () => {},
   } as unknown as NonNullable<Parameters<typeof createCursorProvider>[0]>["settings"];
   const provider = mod.exports.createCursorProvider({ retry: { baseDelayMs: 1 }, ...(settings ? { settings } : {}) });
-  const conn = await provider.connect({ versions: [1], capabilities: [] });
+  const conn = await provider.connect({ versions: [1], capabilities: [] }, opts.recover ? [{
+    open: { type: "session.open", sessionId: "s", requestId: "original", history: "skip",
+      persistence: { version: 1, data: { agentId } },
+      config: { cwd: process.cwd(), env: {}, model: "fixture-model", mode: "bypass", mcpServers: {}, settings: {}, persist: true } },
+    turnSeq: 3, userMessageIds: ["user:1", "user:2", "user:3"],
+  }] : []);
   t.after(() => conn.close());
   const send = (input: object) => conn.send({ sessionId: "s", requestId: "q", ...input } as ProviderInput);
   let done!: () => void;
@@ -136,14 +144,22 @@ async function exercise(t: TestContext, scripts: Script[], opts: {
       void send({ type: "session.interrupt" });
     }
   });
-  await send({ type: "session.open", history: "skip", config: {
+  if (opts.recover) {
+    await send({ type: "session.can_stop_runtime" });
+    assert.equal(opens, 0);
+    await Promise.all(["a", "b"].map(requestId => send({ type: "session.configure", requestId, changes: {} })));
+    assert.equal(opens, 1);
+    assert.equal(events.filter(e => e.type === "request.completed").length, 2);
+    assert.equal(events.some(e => e.type === "session.ready" || e.type === "session.opened" || e.type === "timeline.item"), false);
+    assert.equal(sends.length + resumes.length, 0);
+  } else await send({ type: "session.open", history: "skip", config: {
     cwd: process.cwd(), env: {}, model: "fixture-model", mode: opts.mode ?? "bypass", systemPrompt: "stable",
     mcpServers: {
       fixture: { type: "stdio", command: "unused" },
       ...(opts.remote ? { paseo: { type: "http", url: "http://127.0.0.1:1/mcp/agents" } } : {}),
     },
   } });
-  assert.ok(events.some(e => e.type === "session.ready"), JSON.stringify(events));
+  assert.equal(events.some(e => e.type === "session.ready"), !opts.recover, JSON.stringify(events));
   await send({ type: "session.prompt", prompt: { clientMessageId: "p", input: {
     type: "message", content: [{ type: "text", text: opts.compact ? "/compact" : "hello" }],
   } } });
@@ -187,6 +203,13 @@ test("code mode: Bypass reaches connected servers only through codemode; elsewhe
   }
   const on = sent(await exercise(t, [{ result: finished("ok") }], { remote: true, codeMode: true }));
   assert.deepEqual(Object.keys(on.local.customTools), ["codemode"]);
+});
+
+test("worker replacement lazily resumes once, skips history and continues message IDs", async t => {
+  const out = await exercise(t, [{ result: finished("ok") }], { recover: true });
+  assert.equal(out.sends.length, 1);
+  assert.equal(out.resumes.length, 0);
+  assert.equal(out.items.find(item => item.type === "user_message")?.id, "user:4");
 });
 
 test("do not repeat a terminal result composed of two visible turns", async t => {
@@ -248,6 +271,27 @@ for (const option of ["stale", "unchanged", "pendingTool", "compact", "interrupt
     assert.equal(out.state, option === "interrupt" ? "canceled" : "failed");
   });
 }
+
+test("exhausted HTTP/2 reset can resume one verified checkpoint but never resends", async t => {
+  const reset = { status: "error", error: { code: "internal", message: "Stream closed with error code NGHTTP2_INTERNAL_ERROR" } };
+  const out = await exercise(t, [
+    { events: [tool("running"), tool("completed"), text("draft")], result: reset },
+    { result: finished("done") },
+  ]);
+  assert.equal(out.state, "completed");
+  assert.equal(out.sends.length, 1);
+  assert.equal(out.resumes.length, 1);
+  for (const script of [
+    { result: reset, events: [tool("running")] },
+    { result: { ...reset, error: { ...reset.error, message: "unrelated internal error" } } },
+    { streamError: Object.assign(new Error(reset.error.message), { code: "internal" }) },
+  ]) {
+    const failed = await exercise(t, [script]);
+    assert.equal(failed.state, "failed");
+    assert.equal(failed.sends.length, 1);
+    assert.equal(failed.resumes.length, 0);
+  }
+});
 
 test("even a silent run is not safe to send again", async t => {
   const out = await exercise(t, [{ result: failed("[unavailable] disconnected") }]);

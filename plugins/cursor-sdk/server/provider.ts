@@ -11,6 +11,7 @@ import type {
   ProviderPrompt,
   ProviderSessionConfig,
 } from "@getpaseo/plugin/server/provider";
+import type { RecoverySession } from "./provider-worker-protocol.js";
 import type { PluginSettings } from "@getpaseo/plugin/server";
 import type { cursorSettings } from "../shared/settings.js";
 
@@ -365,7 +366,7 @@ export function createCursorProvider(options: ProviderOptions = {}): {
   connect: (request: {
     versions: readonly number[];
     capabilities: readonly string[];
-  }) => Promise<{
+  }, recovery?: RecoverySession[]) => Promise<{
     version: number;
     capabilities: readonly string[];
     send: (input: ProviderInput) => Promise<void>;
@@ -436,7 +437,7 @@ export function createCursorProvider(options: ProviderOptions = {}): {
     description:
       "Cursor coding agent via the official Cursor SDK (local runtime)",
     icon: "icon.svg",
-    async connect(request) {
+    async connect(request, recovery = []) {
       if (!request.versions.includes(1)) {
         throw new Error("Provider protocol version 1 is required");
       }
@@ -474,6 +475,7 @@ export function createCursorProvider(options: ProviderOptions = {}): {
         options.onBackgroundWork,
         readRetentionConfig,
         readCodeModeSetting,
+        recovery,
       );
       const originalClose = connection.close.bind(connection);
       return {
@@ -503,6 +505,7 @@ function createConnection(
   onBackgroundWork: ProviderOptions["onBackgroundWork"],
   resolveRetention: () => Promise<RetentionConfig>,
   readCodeModeSetting: () => Promise<boolean | undefined>,
+  recovery: RecoverySession[],
 ): {
   version: number;
   capabilities: readonly string[];
@@ -529,8 +532,30 @@ function createConnection(
   /** Last team/Cursor command failure logged, same dedup as lastCatalogError. */
   let lastRemoteCommandError: string | null = null;
 
+  // Reserve idle agents against retention before the startup sweep. Only a new
+  // operation needing the runtime pays for Agent.resume, never a catalog poll.
+  const dormant = new Map<string, RecoverySession>();
+  const restoring = new Map<string, { ready: Promise<void>; interrupted: boolean }>();
+  for (const saved of recovery) {
+    const { config, persistence, sessionId } = saved.open;
+    const { agentId } = persistenceSchema.parse(persistence).data;
+    protectAgent(stateRootFor(config), agentId);
+    dormant.set(sessionId, saved);
+  }
+
+  function forget(id: string): void {
+    const saved = dormant.get(id);
+    if (!saved) return;
+    dormant.delete(id);
+    releaseAgent(stateRootFor(saved.open.config), persistenceSchema.parse(saved.open.persistence).data.agentId);
+  }
+
   function emit(event: ProviderEvent): void {
     if (closed) return;
+    // The daemon still owns the original binding. Do not publish a second
+    // open/ready or unsolicited history during the internal reopen.
+    if ("sessionId" in event && restoring.has(event.sessionId) &&
+        event.type !== "session.can_stop_runtime") return;
     for (const listener of listeners) listener(event);
   }
 
@@ -873,7 +898,42 @@ function createConnection(
     state.rawModels = cached.raw;
   }
 
-  async function dispatch(input: ProviderInput): Promise<void> {
+  async function dispatch(input: ProviderInput, saved?: RecoverySession): Promise<void> {
+    if (!saved && "sessionId" in input && dormant.has(input.sessionId)) {
+      const id = input.sessionId;
+      const snapshot = dormant.get(id)!;
+      if (input.type === "session.open") throw new Error(`Session already exists: ${id}`);
+      if (input.type === "session.close") {
+        const opening = restoring.get(id);
+        if (opening) {
+          opening.interrupted = true;
+          await opening.ready.catch(() => undefined);
+        }
+        forget(id);
+      } else if (input.type === "session.can_stop_runtime") {
+        emit({ type: "session.can_stop_runtime", sessionId: id, requestId: input.requestId, canStop: !restoring.has(id) });
+        return;
+      } else if (input.type === "session.interrupt") {
+        const opening = restoring.get(id);
+        if (opening) opening.interrupted = true;
+        emit({ type: "request.completed", requestId: input.requestId });
+        return;
+      } else {
+        let opening = restoring.get(id);
+        if (!opening) {
+          const ready = dispatch({ ...snapshot.open, history: "skip" }, snapshot)
+            .then(() => forget(id))
+            .finally(() => restoring.delete(id));
+          opening = { ready, interrupted: false };
+          restoring.set(id, opening);
+        }
+        await opening.ready;
+        if (closed) throw new Error("Cursor connection is closed");
+        if (opening.interrupted && input.type === "session.prompt") {
+          throw new Error("Prompt canceled while restoring the Cursor session");
+        }
+      }
+    }
     if (isRevertInput(input)) {
       const state = session(input.sessionId);
       await withSessionOpening(stateRootFor(state.config), () => revertSession(state, input));
@@ -954,8 +1014,8 @@ function createConnection(
           turnAbort: null,
           cancelPending: null,
           sendPending: null,
-          turnSeq: 0,
-          userMessageIds: [],
+          turnSeq: saved?.turnSeq ?? 0,
+          userMessageIds: saved?.userMessageIds.slice() ?? [],
           taskChildren: new Map(),
           pendingTaskUpdates: new Map(),
           slashCatalog: new Map(),
@@ -2599,6 +2659,16 @@ function createConnection(
     if (!parsed.success)
       throw new Error("Cursor archive persistence is malformed");
     const agentId = parsed.data.data.agentId;
+    for (const [id, saved] of dormant) {
+      if (persistenceSchema.parse(saved.open.persistence).data.agentId !== agentId) continue;
+      const opening = restoring.get(id);
+      if (opening) {
+        opening.interrupted = true;
+        await opening.ready.catch(() => undefined);
+      }
+      forget(id);
+      if (!sessions.has(id)) emit({ type: "session.closed", sessionId: id });
+    }
     for (const [childId, child] of [...children.entries()]) {
       const parent = sessions.get(child.parentSessionId);
       if (parent?.agent?.agentId === agentId) {
@@ -2666,6 +2736,9 @@ function createConnection(
     },
     async close() {
       if (closed) return;
+      for (const opening of restoring.values()) opening.interrupted = true;
+      if (restoring.size) await Promise.allSettled([...restoring.values()].map(opening => opening.ready));
+      for (const id of dormant.keys()) forget(id);
       // Abort in-flight turns and close provider-owned children while
       // listeners still receive events (emit() is suppressed once `closed`
       // is set). Cancels run in the background: teardown must not wait on a

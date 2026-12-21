@@ -121,6 +121,21 @@ describe("diagnostics hooks", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  it("records worker and system memory before the first aggregate heartbeat", async () => {
+    for (let i = 0; i < 100; i++) {
+      const [sample] = await records("memory");
+      if (sample) {
+        assert.equal(sample["pid"], process.pid);
+        assert.ok(Number(sample["rssMb"]) > 0);
+        assert.ok(Number(sample["systemTotalMb"]) >= Number(sample["systemFreeMb"]));
+        if (sample["macPressure"]) assert.match(String(sample["macPressure"]), /^(normal|warning|critical)$/);
+        return;
+      }
+      await sleep(20);
+    }
+    assert.fail("no startup memory sample");
+  });
+
   it("writes a start record listing the installed hooks", async () => {
     const [start] = await records("start");
     assert.ok(start);

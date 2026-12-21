@@ -33,6 +33,13 @@ by a crash or reload is cancelled on the next resume instead of wedging the agen
 with `already has active run`, and every turn writes local diagnostics (see
 [Diagnostics](#4-diagnostics)) so failures can be explained after the fact.
 
+If the standalone worker dies, the plugin stays registered. It fails interrupted
+turns without resending prompts or tools. Check for partial changes before retrying.
+The plugin reconnects after 0.5, 1, 2, then 4 seconds. After five consecutive
+failures it probes once a minute until a worker stays up for a minute. Persisted
+sessions reopen on demand using their native agent ID, without replaying chat
+history. Sessions without a persistence handle must be opened again.
+
 The slash menu also carries more of Cursor than the CLI does: your team's
 dashboard commands plus the commands Cursor gives local agents in the editor
 (`/code-review`, `/explain`, `/read-branch`, ...), where `cursor-agent` only
@@ -183,7 +190,11 @@ Each turn writes one `kind: "turn"` record. Its main fields:
 Other kinds: `loop_stall`, `sqlite_slow`, `http2_goaway`, `http2_session_error`,
 `http2_ping_failed`, `http2_slow_ping`, `http2_session_close`, `http2_stream`
 (abnormal non-agent streams), and `process`, a 5-minute heartbeat with memory, GC,
-top SQL, and top spans.
+top SQL, and top spans. A smaller `memory` record at startup and every 10 seconds
+captures worker RSS, heap, external memory, active turns, and host free/total RAM.
+Where available it includes `macPressure` (normal/warning/critical) or
+`linuxMemoryStallPct10s` (Linux PSI `some` average). These are context, not proof
+of what sent a kill signal.
 
 ```sh
 D=~/.cursor/sdk/paseo-plugin/diagnostics

@@ -118,6 +118,10 @@ export function classifyCursorError(error: unknown): ClassifiedError {
 /** Only these exhausted SDK transport failures warrant a checkpoint continuation. */
 export function isInterruptedTurn({ message, code }: ClassifiedError): boolean {
   if (code && NON_RETRYABLE_CODES.has(code.toLowerCase())) return false;
+  // SDK 1.6 can return the raw HTTP/2 reset after exhausting reconnects.
+  // A generic `internal` error is not evidence of an interrupted stream.
+  if (code?.toLowerCase() === "internal" &&
+      message.trim() === "Stream closed with error code NGHTTP2_INTERNAL_ERROR") return true;
   return /^(?:\[\w+\] )?(?:Connection failed repeatedly|Agent turn stopped after repeated resume attempts made no progress)\.?$/i.test(message.trim());
 }
 
