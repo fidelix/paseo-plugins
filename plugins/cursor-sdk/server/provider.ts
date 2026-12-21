@@ -202,6 +202,7 @@ interface SessionState {
   slashCatalog: Map<string, CursorSlashEntry>;
   /** Diagnostics for the active turn; cancel paths note their reason here. */
   turnDiag: TurnDiagnostics | null;
+  onTransportRetry?: () => void;
   /** `/compact` turn and its timeline item. */
   compaction: CompactionState | null;
   /** Summarization Cursor started on its own inside a regular turn. */
@@ -1762,6 +1763,13 @@ function createConnection(
     const mode = toAgentMode(state.config.mode);
     let total: CursorTokenUsage | undefined;
     let recovery: string | undefined;
+    let repeatedReset = false;
+    const interruptedReply = (reason: string, code?: string) => {
+      if (delivery.hasDraft) {
+        recoveryNotice(state, "warning", "Connection lost. The last streamed reply above is preserved but may be incomplete. Check tool results before retrying.");
+      }
+      return { status: "error" as const, error: { message: reason, code } };
+    };
     await waitForPriorCancel(state);
     for (let attempt = 1; active(); attempt++) {
       const started = Date.now();
@@ -1796,11 +1804,19 @@ function createConnection(
         // cancelActiveTurn owns cancellation of an in-flight send or resume.
         if (!active()) return { status: "cancelled" };
         state.activeRun = run;
+        state.onTransportRetry = () => {
+          if (!active() || settled || repeatedReset || !run || state.activeRun !== run || !message) return;
+          if (!delivery.interrupted()) return;
+          repeatedReset = true;
+          turnDiag.note("repeated_reset_draft", { attempt });
+          state.cancelPending = cancelRun(run);
+        };
         const repeatCancel = await drainRun(state, run, turnId, delivery, turnDiag, markAccepted, (usage) => {
           streamed = addUsage(streamed, usage);
           emitTurnUsage(state, turnId, toUsage(addUsage(total, streamed)));
         });
         if (!active()) return { status: "cancelled" };
+        if (repeatedReset) break;
         if (repeatCancel) {
           // The answer was delivered. Keep cancellation registered for the
           // next send without blocking this turn on a stalled SDK wait().
@@ -1809,6 +1825,7 @@ function createConnection(
           return { status: "finished" };
         }
         const result = await run.wait();
+        if (repeatedReset) break;
         settled = true;
         if (!active()) return { status: "cancelled" };
         state.activeRun = null;
@@ -1836,6 +1853,12 @@ function createConnection(
         if (result.status === "cancelled") return { status: "cancelled" };
         failedRun = result.status === "error" && result.id === run.id;
         failure = result.error ?? new Error("Cursor run failed");
+        // The final reset has no reconnect callback. Count its draft before
+        // deciding whether a checkpoint would just generate a fourth copy.
+        if (message && failedRun && isInterruptedTurn(classifyCursorError(failure)) && delivery.interrupted()) {
+          repeatedReset = true;
+          turnDiag.note("repeated_reset_draft", { attempt, terminal: true });
+        }
       } catch (error) {
         if (!active()) return { status: "cancelled" };
         turnDiag.note("send_threw", { attempt, error: describeError(error) });
@@ -1844,10 +1867,12 @@ function createConnection(
         failure = error;
       } finally {
         settled = true;
+        if (state.turnDiag === turnDiag) state.onTransportRetry = undefined;
         delivery.boundary();
         if (delivery.replays) turnDiag.note("assistant_replay", { count: delivery.replays });
       }
       if (!active()) return { status: "cancelled" };
+      if (repeatedReset) break;
       state.activeRun = null;
       clearReconnect(state);
       const classified = classifyCursorError(failure);
@@ -1867,7 +1892,8 @@ function createConnection(
             if (!active()) return { status: "cancelled" };
             markAccepted();
             recovery = reason;
-            turnDiag.note("checkpoint_resume", { runId: run.id, attempt });
+            const transport = turnDiag.rotateTransport();
+            turnDiag.note("checkpoint_resume", { runId: run.id, attempt, transport });
             recoveryNotice(state, "warning", `${reason}. Resuming once from the saved step without resending the prompt…`);
             continue;
           }
@@ -1887,7 +1913,12 @@ function createConnection(
           continue;
         }
       }
+      if (recovery || isInterruptedTurn(classified)) return interruptedReply(reason, classified.code);
       return { status: "error", error: { message: reason, code: classified.code } };
+    }
+    if (repeatedReset && active()) {
+      turnDiag.note("repeat_transport_retired", { transport: turnDiag.rotateTransport() });
+      return interruptedReply("Stopped repeated replies after connection resets. Prompt not resent.", "internal");
     }
     return { status: "cancelled" };
   }
@@ -2167,6 +2198,7 @@ function createConnection(
       return;
     }
     if (state.reconnect?.turnId === turnId) return;
+    state.onTransportRetry?.();
     clearReconnect(state);
     const outage = {
       turnId,

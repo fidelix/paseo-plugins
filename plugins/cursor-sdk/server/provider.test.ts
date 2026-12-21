@@ -28,7 +28,7 @@ const bundle = await build({
         export const mergeRemoteSlashEntries = () => [], renderSlashPrompt = () => '', toProviderCommands = () => [];
       ` }));
       ctx.onLoad({ filter: /diagnostics\.ts$/ }, () => ({ contents: `
-        export const beginTurnDiagnostics = () => new Proxy({}, {get: () => () => {}});
+        export const beginTurnDiagnostics = () => new Proxy({}, {get: (_, name) => name === 'rotateTransport' ? fixture.rotate : () => {}});
         export const describeError = String;
       ` }));
     },
@@ -80,7 +80,8 @@ async function exercise(t: TestContext, scripts: Script[], opts: {
   const sends: unknown[][] = [], resumes: unknown[][] = [];
   const events: ProviderEvent[] = [];
   const agentId = "agent-fixture";
-  let n = 0, cancels = 0, opens = 0;
+  let n = 0, cancels = 0, opens = 0, rotations = 0;
+  let connectionChange: (event: { state: string; attempt?: number }) => void;
   const next = async () => {
     const id = `r${++n}`;
     const script = scripts.shift();
@@ -90,7 +91,13 @@ async function exercise(t: TestContext, scripts: Script[], opts: {
       id, agentId, status: script.result?.status ?? "error",
       async cancel() { cancels++; },
       async *stream() {
-        yield* script.events ?? [];
+        for (const event of script.events ?? []) {
+          if (event === "reset") {
+            connectionChange({ state: "reconnecting", attempt: 1 });
+            connectionChange({ state: "connected" });
+            if (cancels) return;
+          } else yield event;
+        }
         if (script.streamError) throw script.streamError;
       },
       wait: async () => {
@@ -102,10 +109,11 @@ async function exercise(t: TestContext, scripts: Script[], opts: {
   const agent = {
     agentId, close() {}, getUsage: async () => undefined, summarize: next,
     send(...args: unknown[]) { sends.push(args); return next(); },
-    resumeTurn(...args: unknown[]) { resumes.push(args); return next(); },
+    resumeTurn(...args: unknown[]) { assert.equal(rotations, 1); resumes.push(args); return next(); },
   };
   const mod = { exports: {} as { createCursorProvider: typeof createCursorProvider } };
   load(mod, createRequire(import.meta.url), {
+    rotate() { rotations++; return "draining"; },
     piMcp,
     codemode: {
       CODEMODE_DESCRIPTION: "Run JavaScript.",
@@ -113,7 +121,10 @@ async function exercise(t: TestContext, scripts: Script[], opts: {
         catalog.namespaces.map((namespace) => `- ${namespace.name}: ${namespace.description}`).join("\n"),
     },
     sdk: { Cursor: { models: { list: async () => [] } }, Agent: {
-      create: async () => { assert.ok(!opts.recover); return agent; },
+      create: async (options: { local: { onConnectionStateChange: typeof connectionChange } }) => {
+        connectionChange = options.local.onConnectionStateChange;
+        assert.ok(!opts.recover); return agent;
+      },
       resume: async (id: string) => { assert.equal(id, agentId); opens++; return agent; },
     } },
     store: {
@@ -305,6 +316,45 @@ test("a rejected send can still retry before acceptance", async t => {
   assert.equal(out.state, "completed");
   assert.equal(out.sends.length, 2);
   assert.equal(out.sends[0]![0], out.sends[1]![0]);
+});
+
+test("near-identical answers across resets without usage stop as failed and retain the latest revision", async t => {
+  const draft = Array.from({ length: 130 }, (_, i) => `project-${i} completed`).join(" ");
+  const last = draft + " Remaining approval: third.";
+  const out = await exercise(t, [{ events: [text(draft), "reset", text(draft + " Second."), "reset", text(last), "reset"],
+    waitError: Error("must not wait") }]);
+  assert.equal(out.cancels, 1);
+  assert.equal(out.sends.length, 1);
+  assert.equal(out.resumes.length, 0);
+  assert.equal(out.state, "failed");
+  assert.equal(out.replies.at(-1), last);
+  assert.ok(out.items.some(item => item.type === "notification" && item.level === "warning" && /incomplete/.test(item.message)));
+});
+
+test("a third draft at terminal reset does not start a fourth generation", async t => {
+  const draft = Array.from({ length: 130 }, (_, i) => `item ${i} unchanged`).join(" ");
+  const out = await exercise(t, [{ events: [text(draft), "reset", text(draft + " revision"), "reset", text(draft + " latest")],
+    result: failed(dropped) }]);
+  assert.equal(out.state, "failed");
+  assert.equal(out.resumes.length, 0);
+  assert.equal(out.cancels, 0);
+  assert.equal(out.replies.at(-1), draft + " latest");
+});
+
+test("real progress between similar reset drafts keeps the turn running", async t => {
+  const draft = "Here is an important update on the work. ".repeat(30);
+  const out = await exercise(t, [{ events: [text(draft), "reset", text(draft), "reset", tool("completed"), text(draft), "reset"],
+    result: finished("done") }]);
+  assert.equal(out.cancels, 0);
+  assert.equal(out.state, "completed");
+});
+
+test("failed checkpoint keeps the latest streamed draft and warns without publishing it twice", async t => {
+  const out = await exercise(t, [{ events: [text("first")], result: failed(dropped) },
+    { events: [text("last draft")], result: failed(dropped) }]);
+  assert.equal(out.state, "failed");
+  assert.deepEqual(out.replies, ["first", "last draft"]);
+  assert.ok(out.items.some(item => item.type === "notification" && /incomplete/.test(item.message)));
 });
 
 test("cancel an exact replay loop without losing the delivered answer or resending", async t => {

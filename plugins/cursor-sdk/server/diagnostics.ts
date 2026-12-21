@@ -59,6 +59,7 @@ export interface TurnDiagnostics {
    * comes when the first attempts fail).
    */
   run(run: { id: string; requestId?: string }): void;
+  rotateTransport(): string;
   /** Every `run.stream()` event, before the provider filters it. */
   event(event: { type: string; run_id?: string; request_id?: string }): void;
   /** Every `send` onDelta update type. */
@@ -81,6 +82,7 @@ export const DEFAULT_DIAGNOSTICS_OPTIONS: Omit<DiagnosticsOptions, "dir"> = {
 
 const NOOP_TURN: TurnDiagnostics = {
   run() {},
+  rotateTransport: () => "untracked",
   event() {},
   delta() {},
   attempt() {},
@@ -135,6 +137,34 @@ interface Hub {
   current: Diagnostics | null;
   attempted: Set<string>;
   hooks: Set<string>;
+  transports?: Map<string, ClientHttp2Session>;
+}
+
+// The SDK pools connections across agents. Retire only the connection used by
+// this Run RPC. Node's close() refuses new streams but drains existing ones;
+// destroy() would also interrupt unrelated agents. Keep no closed sockets.
+function trackTransport(session: ClientHttp2Session, headers: unknown): void {
+  if (!headers || typeof headers !== "object" || Reflect.get(headers, ":path") !== "/agent.v1.AgentService/Run") return;
+  const id = Reflect.get(headers, "x-original-request-id");
+  if (typeof id !== "string" || !id) return;
+  const transports = hub().transports ??= new Map<string, ClientHttp2Session>();
+  remember(transports, id, session, MAX_TRACKED_REQUESTS);
+}
+
+function rotateTransport(ids: Set<string>): string {
+  const transports = hub().transports;
+  for (const id of [...ids].reverse()) {
+    const session = transports?.get(id);
+    if (!session) continue;
+    if (session.destroyed || session.closed) return "already_closed";
+    try {
+      session.close();
+      return "draining";
+    } catch {
+      return "close_failed";
+    }
+  }
+  return "untracked";
 }
 
 function hub(): Hub {
@@ -152,7 +182,11 @@ export function defaultDiagnosticsDir(env: NodeJS.ProcessEnv = process.env): str
 export function installDiagnostics(overrides: Partial<DiagnosticsOptions> = {}): Diagnostics | null {
   const state = hub();
   if (state.current) return state.current;
-  if (process.env["CURSOR_PROVIDER_DIAGNOSTICS"] === "0") return null;
+  if (process.env["CURSOR_PROVIDER_DIAGNOSTICS"] === "0") {
+    // Connection rotation must not depend on writing diagnostics.
+    if (!state.attempted.has("http2")) installHook(state, "http2", hookHttp2);
+    return null;
+  }
   const diagnostics = new Diagnostics({
     ...DEFAULT_DIAGNOSTICS_OPTIONS,
     dir: defaultDiagnosticsDir(),
@@ -172,7 +206,15 @@ export async function closeDiagnostics(): Promise<void> {
 }
 
 export function beginTurnDiagnostics(info: TurnInfo): TurnDiagnostics {
-  return hub().current?.beginTurn(info) ?? NOOP_TURN;
+  const current = hub().current;
+  if (current) return current.beginTurn(info);
+  const ids = new Set<string>();
+  return {
+    ...NOOP_TURN,
+    run(run) { if (run.requestId) ids.add(run.requestId); },
+    event(event) { if (event.type === "request" && event.request_id) ids.add(event.request_id); },
+    rotateTransport: () => rotateTransport(ids),
+  };
 }
 
 export function diagnosticsFileName(at: Date): string {
@@ -272,6 +314,9 @@ interface StreamState {
   lastDataAt: number;
   lastWriteAt: number;
   bytesIn: number;
+  windows?: { streamReceive?: number; connectionReceive?: number; connectionSend?: number;
+    initialReceive?: number; initialSend?: number; minStreamReceive?: number; minConnectionReceive?: number;
+    minConnectionSend?: number; sampledAtBytes: number };
   chunksIn: number;
   chunksOut: number;
   status?: number;
@@ -660,12 +705,7 @@ export class Diagnostics {
     });
 
     const owner = this;
-    const request = session.request;
-    session.request = function requestWithDiagnostics(this: ClientHttp2Session, ...args: unknown[]) {
-      const stream = (request as (...a: unknown[]) => ClientHttp2Stream).apply(this, args);
-      quietly(() => owner.watchStream(stream, args[0], record));
-      return stream;
-    } as typeof session.request;
+    observeRequests(session, (stream, headers) => owner.watchStream(stream, headers, record));
 
     const ping = session.ping;
     session.ping = function pingWithDiagnostics(this: ClientHttp2Session, ...args: unknown[]) {
@@ -708,12 +748,32 @@ export class Diagnostics {
       chunksOut: 0,
       aborted: false,
     };
+    // Native handles are gone by `close`. Sample while data is flowing, not
+    // with a data listener (which would change stream backpressure).
+    const sample = () => {
+      if (!state.originalRequestId || stream.destroyed) return;
+      const connection = stream.session;
+      if (!connection || connection.destroyed) return;
+      const streamReceive = stream.state.localWindowSize;
+      const { localWindowSize: connectionReceive, remoteWindowSize: connectionSend } = connection.state;
+      const prior = state.windows;
+      const min = (a?: number, b?: number) => a == null ? b : b == null ? a : Math.min(a, b);
+      state.windows = {
+        streamReceive, connectionReceive, connectionSend, sampledAtBytes: state.bytesIn,
+        initialReceive: connection.localSettings.initialWindowSize,
+        initialSend: connection.remoteSettings.initialWindowSize,
+        minStreamReceive: min(prior?.minStreamReceive, streamReceive),
+        minConnectionReceive: min(prior?.minConnectionReceive, connectionReceive),
+        minConnectionSend: min(prior?.minConnectionSend, connectionSend),
+      };
+    };
     session.streams += 1;
     session.open += 1;
     this.h2Open.streams += 1;
     stream.once("response", (response: Record<string, unknown>) => {
       state.responseAt = Date.now();
       state.status = Number(response[":status"]);
+      quietly(sample);
       readGrpc(state, response);
     });
     stream.once("trailers", (trailers: Record<string, unknown>) => readGrpc(state, trailers));
@@ -729,6 +789,7 @@ export class Diagnostics {
         state.chunksIn += 1;
         state.bytesIn += byteLength(args[0]);
         state.lastDataAt = Date.now();
+        quietly(sample);
       }
       return (emit as (...a: unknown[]) => boolean).call(this, event, ...args);
     } as typeof stream.emit;
@@ -782,6 +843,7 @@ export class Diagnostics {
       ...(state.aborted ? { aborted: true } : {}),
       ...(state.error ? { error: state.error } : {}),
       bytesIn: state.bytesIn,
+      ...(state.windows ? { windows: state.windows } : {}),
       chunksIn: state.chunksIn,
       chunksOut: state.chunksOut,
       silentMs: now - (state.lastDataAt || state.startedAt),
@@ -966,6 +1028,10 @@ class TurnRecorder implements TurnDiagnostics {
     this.gcAtStart = { ...owner.gcTotal };
   }
 
+  rotateTransport(): string {
+    return rotateTransport(this.requestIds);
+  }
+
   run(run: { id: string; requestId?: string }): void {
     this.runIds.add(run.id);
     if (run.requestId) this.requestIds.add(run.requestId);
@@ -1126,14 +1192,16 @@ function installHooks(state: Hub): void {
     ["http2", hookHttp2],
     ["otel", hookTracer],
   ];
-  for (const [name, install] of hooks) {
-    if (state.attempted.has(name)) continue;
-    state.attempted.add(name);
-    try {
-      if (install()) state.hooks.add(name);
-    } catch (error) {
-      console.error(`cursor-sdk diag: ${name} hook failed: ${describeError(error)}`);
-    }
+  for (const [name, install] of hooks) installHook(state, name, install);
+}
+
+function installHook(state: Hub, name: string, install: () => boolean): void {
+  if (state.attempted.has(name)) return;
+  state.attempted.add(name);
+  try {
+    if (install()) state.hooks.add(name);
+  } catch (error) {
+    console.error(`cursor-sdk diag: ${name} hook failed: ${describeError(error)}`);
   }
 }
 
@@ -1173,13 +1241,33 @@ function timeMethod(target: object, method: string, sql: (self: unknown, args: u
   });
 }
 
+function observeRequests(session: ClientHttp2Session, observe?: (stream: ClientHttp2Stream, headers: unknown) => void): void {
+  const request = session.request;
+  session.request = function requestWithDiagnostics(this: ClientHttp2Session, ...args: unknown[]) {
+    const stream = (request as (...a: unknown[]) => ClientHttp2Stream).apply(this, args);
+    quietly(() => {
+      trackTransport(session, args[0]);
+      observe?.(stream, args[0]);
+    });
+    return stream;
+  } as typeof session.request;
+  session.once("close", () => {
+    const transports = hub().transports;
+    if (transports) for (const [id, conn] of transports) if (conn === session) transports.delete(id);
+  });
+}
+
 function hookHttp2(): boolean {
   const http2 = builtin<Record<string, unknown>>("node:http2");
   const connect = http2?.["connect"];
   if (!http2 || typeof connect !== "function") return false;
   http2["connect"] = function connectWithDiagnostics(this: unknown, ...args: unknown[]) {
     const session = connect.apply(this, args) as ClientHttp2Session;
-    quietly(() => hub().current?.watchSession(session, args[0]));
+    quietly(() => {
+      const owner = hub().current;
+      if (owner) owner.watchSession(session, args[0]);
+      else observeRequests(session);
+    });
     return session;
   };
   builtin<{ syncBuiltinESMExports?: () => void }>("node:module")?.syncBuiltinESMExports?.();

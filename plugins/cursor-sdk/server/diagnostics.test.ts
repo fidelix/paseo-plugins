@@ -257,8 +257,51 @@ describe("diagnostics hooks", () => {
     assert.equal(attempt["aborted"], true);
     assert.equal(attempt["status"], 200);
     assert.equal(attempt["bytesIn"], "partial".length);
+    const windows = attempt["windows"] as Json;
+    assert.equal(windows["sampledAtBytes"], "partial".length);
+    assert.equal(windows["initialReceive"], 65535);
+    for (const field of ["streamReceive", "connectionReceive", "connectionSend", "minStreamReceive"]) {
+      assert.equal(typeof windows[field], "number", field);
+    }
     const goaways = await records("http2_goaway");
     assert.ok(goaways.some((event) => event["code"] === "ENHANCE_YOUR_CALM"));
+  });
+
+  it("drains only the bound Run transport while another stream finishes", async () => {
+    const server = http2.createServer();
+    server.on("stream", (stream: http2.ServerHttp2Stream) => {
+      stream.respond({ ":status": 200 });
+      stream.on("data", () => stream.end("ok"));
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const client = http2.connect(url), other = http2.connect(url);
+    try {
+      const headers = { ":method": "POST", ":path": "/agent.v1.AgentService/Run", "x-original-request-id": "rotate-me" };
+      const stream = client.request(headers);
+      const concurrent = client.request({ ...headers, "x-original-request-id": "unrelated" });
+      const ready = new Promise<void>(resolve => concurrent.once("response", () => resolve()));
+      stream.resume();
+      stream.end("finish");
+      await ready;
+      const turn = beginTurnDiagnostics({ sessionId: "test", turnId: "rotate" });
+      turn.run({ id: "run", requestId: "rotate-me" });
+      assert.equal(turn.rotateTransport(), "draining");
+      assert.equal(client.closed, true);
+      assert.equal(other.closed, false);
+      const drained = new Promise<void>(resolve => client.once("close", () => resolve()));
+      const reply = new Promise<string>((resolve, reject) => {
+        concurrent.once("data", chunk => resolve(String(chunk)));
+        concurrent.once("error", reject);
+      });
+      concurrent.end("finish");
+      assert.equal(await reply, "ok");
+      await drained;
+      assert.equal(client.destroyed, true);
+      turn.end({ status: "failed" });
+    } finally {
+      client.destroy(); other.destroy(); server.close();
+    }
   });
 
   it("returns a no-op tracker when diagnostics are off", async () => {
