@@ -194,7 +194,12 @@ top SQL, and top spans. A smaller `memory` record at startup and every 10 second
 captures worker RSS, heap, external memory, active turns, and host free/total RAM.
 Where available it includes `macPressure` (normal/warning/critical) or
 `linuxMemoryStallPct10s` (Linux PSI `some` average). These are context, not proof
-of what sent a kill signal.
+of what sent a kill signal. Run attempts include `windows`: the last observed
+HTTP/2 stream receive window, connection receive/send windows, their sampled
+minima, negotiated initial stream settings and the received byte count at that
+sample. These are observations at response/data delivery, not a wire trace.
+`checkpoint_resume.transport` records whether the previous connection was
+retired (`draining`), already closed, untracked, or could not be closed.
 
 ```sh
 D=~/.cursor/sdk/paseo-plugin/diagnostics
@@ -267,9 +272,16 @@ jq -cs 'map(select(.kind=="loop_stall")) | sort_by(-.ms) | .[:10][] | {at,ms,sql
 - After repeated connection failures or a no-progress stop, attempt one local
   `resumeTurn` (SDK 1.6) only for a confirmed failed run with a new matching
   checkpoint and no pending tools. Keep the same agent, model, mode and MCP
-  configuration. Never send a continuation prompt, repeat the original message,
+  configuration. Before resuming, gracefully close the HTTP/2 session matched
+  by the run's original request ID so the SDK reconnects. Existing streams
+  drain; an untracked connection is never guessed. This also works with
+  diagnostics disabled. Never send a continuation prompt, repeat the original message,
   reset context or force compaction. A refusal or another error fails visibly.
   This does not automatically restart past failures, cancellations or `/compact`.
+- On transport failure the last streamed reply stays visible with an incomplete
+  response warning. Three very similar long drafts separated by connection
+  resets without intervening progress stop further recovery, even without a
+  `usage` event. This is a failed turn, not a successful completion.
 - Before acceptance only: network (5xx / timeout / unavailable) errors retry
   up to 3 total attempts with 1s → 15s capped exponential backoff and a visible
   warning notice per retry (`server/retry.ts`). Capacity errors
