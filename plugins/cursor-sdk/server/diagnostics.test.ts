@@ -5,6 +5,8 @@ import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import http2 from "node:http2";
+import { connect as connectSocket } from "node:net";
+import { URL } from "node:url";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -265,6 +267,46 @@ describe("diagnostics hooks", () => {
     }
     const goaways = await records("http2_goaway");
     assert.ok(goaways.some((event) => event["code"] === "ENHANCE_YOUR_CALM"));
+  });
+
+  it("raises both receive windows only for Cursor's backend before the first Run", async () => {
+    const server = http2.createServer();
+    server.on("stream", (stream: http2.ServerHttp2Stream) => {
+      stream.respond({ ":status": 200 });
+      stream.end(Buffer.alloc(3 * 77_340));
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    try {
+      for (const [origin, requested, expected, credit] of [
+        ["https://api2.cursor.sh", 65535, 2 << 20, 8 << 20],
+        ["https://api2.cursor.sh", 4 << 20, 4 << 20, 8 << 20],
+        ["https://api2.cursor.sh.example.org", 65535, 65535, 65535],
+      ] as const) {
+        const settings = Object.freeze({ initialWindowSize: requested, enablePush: false });
+        const client = http2.connect(new URL(origin), {
+          createConnection: () => connectSocket(port, "127.0.0.1"), settings,
+        });
+        try {
+          const initial = await new Promise<number | undefined>((resolve, reject) => {
+            client.once("error", reject);
+            client.once("connect", () => resolve(client.state.localWindowSize));
+          });
+          assert.equal(initial, credit);
+          const stream = client.request({ ":path": "/agent.v1.AgentService/Run" });
+          let bytes = 0;
+          for await (const chunk of stream) bytes += chunk.length;
+          assert.equal(bytes, 3 * 77_340);
+          assert.equal(client.localSettings.initialWindowSize, expected);
+          assert.equal(client.localSettings.enablePush, false);
+          assert.equal(settings.initialWindowSize, requested);
+        } finally {
+          client.destroy();
+        }
+      }
+    } finally {
+      server.close();
+    }
   });
 
   it("drains only the bound Run transport while another stream finishes", async () => {

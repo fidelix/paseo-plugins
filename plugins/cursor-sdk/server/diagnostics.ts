@@ -1257,12 +1257,46 @@ function observeRequests(session: ClientHttp2Session, observe?: (stream: ClientH
   });
 }
 
+// Cursor sends several full checkpoint updates in a burst before turn-ended.
+// With Node's 65,535-byte defaults the peer can reset a Run mid-envelope. Both
+// levels matter: SETTINGS_INITIAL_WINDOW_SIZE does not change stream 0's credit.
+const CURSOR_STREAM_WINDOW = 2 * 1024 * 1024;
+const CURSOR_CONNECTION_WINDOW = 8 * 1024 * 1024;
+
+function isCursorBackend(authority: unknown): boolean {
+  try {
+    return new URL(authorityOf(authority)).origin === "https://api2.cursor.sh";
+  } catch {
+    return false;
+  }
+}
+
 function hookHttp2(): boolean {
   const http2 = builtin<Record<string, unknown>>("node:http2");
   const connect = http2?.["connect"];
   if (!http2 || typeof connect !== "function") return false;
   http2["connect"] = function connectWithDiagnostics(this: unknown, ...args: unknown[]) {
+    const cursor = isCursorBackend(args[0]);
+    if (cursor) {
+      // Preserve both connect(authority, listener) and the options overload.
+      if (typeof args[1] === "function") args.splice(1, 0, {});
+      const options = args[1] as { settings?: { initialWindowSize?: number } } | undefined;
+      if ((options?.settings?.initialWindowSize ?? 0) < CURSOR_STREAM_WINDOW) {
+        args[1] = { ...options, settings: { ...options?.settings, initialWindowSize: CURSOR_STREAM_WINDOW } };
+      }
+    }
     const session = connect.apply(this, args) as ClientHttp2Session;
+    if (cursor) {
+      session.prependOnceListener("connect", () => {
+        if (!session.closed && !session.destroyed && (session.state.localWindowSize ?? 0) < CURSOR_CONNECTION_WINDOW) {
+          try {
+            session.setLocalWindowSize(CURSOR_CONNECTION_WINDOW);
+          } catch (error) {
+            console.warn(`cursor-sdk: could not raise HTTP/2 connection window: ${describeError(error)}`);
+          }
+        }
+      });
+    }
     quietly(() => {
       const owner = hub().current;
       if (owner) owner.watchSession(session, args[0]);
