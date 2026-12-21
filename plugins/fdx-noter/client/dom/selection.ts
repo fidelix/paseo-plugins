@@ -1073,6 +1073,8 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
   };
   const onFieldInput = () => {
     renderSubmit();
+    // The browser scrolls only as far as the caret, which leaves a sliver of the line above.
+    if (field.selectionEnd === field.value.length) field.scrollTop = field.scrollHeight;
   };
   const onFieldPaste = (event: any) => {
     const files = (Array.from(event.clipboardData?.items ?? []) as any[])
