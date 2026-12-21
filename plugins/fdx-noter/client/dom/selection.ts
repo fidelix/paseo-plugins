@@ -149,6 +149,7 @@ type Voice = "idle" | "starting" | "recording" | "transcribing";
 
 const GAP = 8;
 const AUTO_SAVE_MS = 1800;
+const MULTI_CLICK_MS = 320;
 const SILENCE_MS = { auto: 1500, button: 2500 } as const;
 const NO_SPEECH_MS = 8000;
 const MAX_RECORDING_MS = 120_000;
@@ -1118,7 +1119,9 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
 
   const inside = (event: any) => event.target !== null && host.contains(event.target);
 
+  let multiClick = 0;
   const onPointerDown = (event: any) => {
+    window.clearTimeout(multiClick);
     if (inside(event) || callbacks.isBadgeEvent(event) || mode === "hidden") return;
     if (mode === "bar") return hide();
     // A dictation in progress survives a stray click; Escape cancels it.
@@ -1129,7 +1132,10 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
     hide();
   };
   const onPointerUp = (event: any) => {
-    if (!inside(event) && !callbacks.isBadgeEvent(event)) schedule();
+    if (inside(event) || callbacks.isBadgeEvent(event)) return;
+    // A double click can still become a triple click; opening the field now would steal its selection.
+    if (event.detail === 2) multiClick = window.setTimeout(schedule, MULTI_CLICK_MS);
+    else schedule();
   };
   const onKeyUp = (event: any) => {
     if (event.shiftKey && !inside(event)) {
@@ -1202,6 +1208,7 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
       resetDraft();
       unsubscribeStore();
       window.clearTimeout(scheduled);
+      window.clearTimeout(multiClick);
       window.clearTimeout(flash);
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("pointerup", onPointerUp, true);

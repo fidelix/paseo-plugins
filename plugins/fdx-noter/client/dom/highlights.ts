@@ -68,7 +68,6 @@ export function installHighlights(
   style.setAttribute("data-fdx-noter", key);
   style.textContent = [
     `::highlight(${name}) { background-color: rgba(56, 139, 253, 0.26); }`,
-    `::highlight(${draftName}) { background-color: rgba(56, 139, 253, 0.18); }`,
     `::highlight(${activeName}) { background-color: rgba(56, 139, 253, 0.36); }`,
     `::highlight(${flashName}) { background-color: rgba(56, 139, 253, 0.55); }`,
     `::highlight(${toneName("up")}) { background-color: rgba(34, 197, 94, 0.24); }`,
@@ -76,6 +75,22 @@ export function installHighlights(
     `::highlight(${toneName("label")}) { background-color: rgba(139, 92, 246, 0.24); }`,
   ].join("\n");
   document.head.appendChild(style);
+
+  // The field takes focus and the browser drops the selection, so the draft repaints it as the page's own selection.
+  const draftStyle = document.createElement("style");
+  draftStyle.setAttribute("data-fdx-noter", `${key}-draft`);
+  document.head.appendChild(draftStyle);
+  const paintDraftLike = (range: any) => {
+    const node = range.startContainer;
+    const element = node.nodeType === 1 ? node : node.parentElement;
+    const pseudo = element ? window.getComputedStyle(element, "::selection") : null;
+    const background = pseudo?.backgroundColor;
+    const look = background && background !== "transparent" && background !== "rgba(0, 0, 0, 0)"
+      ? `background-color: ${background}; color: ${pseudo.color};`
+      : "background-color: Highlight; color: HighlightText;";
+    const rule = `::highlight(${draftName}) { ${look} }`;
+    if (draftStyle.textContent !== rule) draftStyle.textContent = rule;
+  };
 
   const overlay = document.createElement("div");
   overlay.setAttribute("data-fdx-noter-overlay", key);
@@ -390,6 +405,7 @@ export function installHighlights(
     element: overlay,
     setDraft(range) {
       draft = range ? range.cloneRange() : null;
+      if (draft) paintDraftLike(draft);
       schedule();
     },
     setActive(id) {
@@ -448,6 +464,7 @@ export function installHighlights(
       }
       overlay.remove();
       style.remove();
+      draftStyle.remove();
     },
   };
 }
