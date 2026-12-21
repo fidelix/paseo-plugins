@@ -198,6 +198,13 @@ of what sent a kill signal. Run attempts include `windows`: the last observed
 HTTP/2 stream receive window, connection receive/send windows, their sampled
 minima, negotiated initial stream settings and the received byte count at that
 sample. These are observations at response/data delivery, not a wire trace.
+A nonzero sample does not rule out flow control: the local receive window can
+refill before the peer receives the update. For `https://api2.cursor.sh` only,
+the plugin advertises at least 2 MiB per stream and sets the connection receive
+window to at least 8 MiB at connect time, even when logging is disabled. This
+allows bursts of final checkpoint messages larger than Node's 65,535-byte
+default to arrive before the end-of-turn marker. Other hosts (including MCP
+servers) keep their original settings.
 `checkpoint_resume.transport` records whether the previous connection was
 retired (`draining`), already closed, untracked, or could not be closed.
 
