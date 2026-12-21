@@ -65,7 +65,7 @@ async function dispatch(request: WorkerRequest): Promise<ConnectionInfo | void> 
         );
       }
       const { connectionId, input } = request;
-      const connection = await provider.connect(input);
+      const connection = await provider.connect(input, request.recovery);
       connections.set(connectionId, connection);
       connection.onEvent((event) => send({ type: "event", connectionId, event }));
       return { version: connection.version, capabilities: connection.capabilities };
