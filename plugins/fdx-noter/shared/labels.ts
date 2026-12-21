@@ -69,34 +69,26 @@ export function sameLabel(a: NoteLabel | null | undefined, b: NoteLabel | null |
   return (a?.emoji ?? null) === (b?.emoji ?? null) && (a?.text ?? null) === (b?.text ?? null);
 }
 
-/**
- * The labels as editable text, one per line: `emoji text | instruction`.
- * `parseLabels` reads it back and reports the first bad line.
- */
-export function formatLabels(labels: readonly NoteLabel[]): string {
-  return labels.map((label) => `${label.emoji} ${label.text}${label.tip ? ` | ${label.tip}` : ""}`).join("\n");
+export type LabelDraft = { emoji: string; text: string; tip: string };
+
+/** The editor's rows as labels, trimmed, or the rows that cannot be saved yet. */
+export function labelsFromDrafts(drafts: readonly LabelDraft[]): { labels: NoteLabel[] } | { invalid: number[] } {
+  const labels: NoteLabel[] = [];
+  const invalid: number[] = [];
+  drafts.forEach((draft, index) => {
+    const tip = draft.tip.trim();
+    const parsed = labelSchema.safeParse({ emoji: draft.emoji.trim(), text: draft.text.trim(), ...(tip ? { tip } : {}) });
+    if (parsed.success) labels.push(parsed.data);
+    else invalid.push(index);
+  });
+  if (invalid.length || labels.length === 0 || labels.length > MAX_LABELS) return { invalid };
+  return { labels };
 }
 
-export function parseLabels(text: string): { labels: NoteLabel[] } | { error: string; line: number } {
-  const labels: NoteLabel[] = [];
-  const lines = text.split(/\r?\n/);
-  for (let index = 0; index < lines.length; index += 1) {
-    const raw = lines[index]!.trim();
-    if (!raw) continue;
-    const bar = raw.indexOf("|");
-    const head = (bar < 0 ? raw : raw.slice(0, bar)).trim();
-    const tip = bar < 0 ? "" : raw.slice(bar + 1).trim();
-    const space = head.search(/\s/);
-    if (space < 0) return { error: "Write an emoji, a space, then the label text.", line: index + 1 };
-    const parsed = labelSchema.safeParse({
-      emoji: head.slice(0, space),
-      text: head.slice(space + 1).trim(),
-      ...(tip ? { tip } : {}),
-    });
-    if (!parsed.success) return { error: "The label text or instruction is empty or too long.", line: index + 1 };
-    labels.push(parsed.data);
-  }
-  if (labels.length === 0) return { error: "Add at least one label.", line: 1 };
-  if (labels.length > MAX_LABELS) return { error: `Keep it to ${MAX_LABELS} labels.`, line: MAX_LABELS + 1 };
-  return { labels };
+export function moveItem<T>(items: readonly T[], from: number, to: number): T[] {
+  if (to < 0 || to >= items.length || from === to) return [...items];
+  const next = [...items];
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item!);
+  return next;
 }

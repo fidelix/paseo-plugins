@@ -48,7 +48,7 @@ Facts that shaped the decision:
 - Dictation records with `MediaRecorder` in the app and the server RPC `noter.transcribe` posts it to `/audio/transcriptions` using `features.dictation.stt` from `$PASEO_HOME/config.json`, then `OPENAI_STT_*` and `OPENAI_*`, the order Paseo uses.
 - Pasted images go through `noter.save-image`, which writes them to the daemon's temp directory; the note sends the path.
 - The agent format gains the label on the header line, then `Instruction:` and `Image:` lines. `Comment:` stays last, because edits rewrite everything after it (ADR-012).
-- Labels are host settings (`preferences` document). Alt+1 to Alt+0 apply them; the key is matched on `event.code` because Option+digit types symbols on macOS.
+- Labels are host settings (`preferences` document, version 2: version 1 stored auto-save off, the migration turns it on). The settings screen edits them as rows that save after a short pause. Alt+1 to Alt+0 apply them; the key is matched on `event.code` because Option+digit types symbols on macOS.
 - Motion in the note field and the list uses `transform` and `opacity` only. The voice meter scales fixed-size bars inside a `contain: strict` box.
 
 ## Consequences

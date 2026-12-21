@@ -8,9 +8,9 @@ What changed from Annotate:
 
 - Selecting reply text opens a one-line note field right away. Enter adds the note, Escape drops it. Turn off "Open the note field right away" to get Annotate's bar first; typing a letter or Space on the bar still starts a note.
 - A thumbs up sits beside the field, and hovering it reveals thumbs down. On an empty note a thumb saves at once, as a reaction.
-- Quick labels (verify this, give me an example, out of scope and so on) live behind the tag button and on Alt+1 to Alt+0. A label with an instruction sends it to the agent. Edit the list in the plugin settings.
+- Quick labels (verify this, give me an example, out of scope and so on) live behind the tag button and on Alt+1 to Alt+0. A label with an instruction sends it to the agent. Edit, reorder and add labels in the plugin settings; changes save as you type.
 - Space in an empty field dictates; the mic button does the same. Dictation stops after a pause and the text lands in the field. Set dictation to "Start listening when the field opens" to talk right after selecting.
-- Auto-save saves a note when dictation ends, and when you click away from a note you started.
+- Auto-save, on by default, saves a note when dictation ends, and when you click away from a note you started.
 - An option moves the cursor to the message box after a note is added.
 - Pasting an image into the field attaches it. The server saves it to a temp file and the note sends its path.
 - Notes are listed inside the message box (desktop and web) with their number, label, passage and comment, instead of collapsed chips. Hover a row to edit, jump or remove. The Notes pill in the composer toolbar lists them on every platform and has thumbs per note.
