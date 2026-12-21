@@ -148,7 +148,6 @@ interface Image {
 type Voice = "idle" | "starting" | "recording" | "transcribing";
 
 const GAP = 8;
-const AUTO_SAVE_MS = 1800;
 const MULTI_CLICK_MS = 320;
 const LINE_PX = 19;
 const FIELD_LINES = 4;
@@ -266,10 +265,8 @@ slot[name="input"] { display: block; flex: 1 1 auto; min-width: 0; padding: 5px 
 .image { position: relative; width: 40px; height: 40px; border-radius: 8px; overflow: hidden; border: 1px solid var(--pa-border); background: var(--pa-hover); display: inline-flex; align-items: center; justify-content: center; font-size: 10px; color: var(--pa-muted); }
 .image img { width: 100%; height: 100%; object-fit: cover; }
 .image button { position: absolute; top: 1px; inset-inline-end: 1px; padding: 1px; border-radius: 6px; background: rgba(0, 0, 0, 0.55); color: #fff; }
-.status { position: relative; display: flex; align-items: center; gap: 6px; padding: 0 4px; font-size: 11px; color: var(--pa-muted); overflow: hidden; }
+.status { display: flex; align-items: center; gap: 6px; padding: 0 4px; font-size: 11px; color: var(--pa-muted); }
 .status[hidden] { display: none; }
-.progress { position: absolute; inset-inline: 0; bottom: 0; height: 2px; contain: strict; }
-.progress i { display: block; width: 100%; height: 2px; background: var(--pa-fg); opacity: 0.5; transform-origin: left center; transform: scaleX(0); }
 .error { color: var(--pa-danger); font-size: 12px; padding: 0 4px; overflow-wrap: anywhere; }
 .error:empty { display: none; }
 .primary { flex: 0 0 auto; width: 28px; height: 28px; padding: 0; justify-content: center; border-radius: 14px; margin-inline-start: 2px; background: var(--pa-fg); color: var(--pa-primary-fg); transition: opacity 120ms ease; }
@@ -319,7 +316,7 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
     </div>
     <div class="labels" hidden></div>
     <div class="images"></div>
-    <div class="status" hidden><span class="status-text"></span><span class="progress"><i></i></span></div>
+    <div class="status" hidden><span class="status-text"></span></div>
     <span class="error" role="alert"></span>
   </div>
 </div>`;
@@ -331,7 +328,6 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
   const imagesBox = shadow.querySelector(".images");
   const status = shadow.querySelector(".status");
   const statusText = shadow.querySelector(".status-text");
-  const progress = shadow.querySelector(".progress i");
   const mic = shadow.querySelector(".mic");
   const bars = Array.from(shadow.querySelectorAll(".wave i")) as any[];
   const face = shadow.querySelector(".thumbs .face");
@@ -383,8 +379,6 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
   let session = 0;
   let scheduled = 0;
   let flash = 0;
-  let autoSaveTimer = 0;
-  let autoSaveFrame = 0;
   let removing = false;
   let busyImages = 0;
 
@@ -589,37 +583,6 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
   };
 
   // ---------------------------------------------------------------------------
-  // Auto-save
-
-  const cancelAutoSave = () => {
-    if (!autoSaveTimer) return;
-    window.clearTimeout(autoSaveTimer);
-    window.cancelAnimationFrame(autoSaveFrame);
-    autoSaveTimer = 0;
-    progress.style.transition = "none";
-    progress.style.transform = "scaleX(0)";
-    if (voice === "idle") setStatus("");
-  };
-
-  const startAutoSave = () => {
-    cancelAutoSave();
-    if (!hasContent(draft())) return;
-    setStatus(callbacks.t("noter.autoSave.pending"));
-    progress.style.transition = "none";
-    progress.style.transform = "scaleX(0)";
-    autoSaveFrame = window.requestAnimationFrame(() => {
-      autoSaveFrame = window.requestAnimationFrame(() => {
-        progress.style.transition = `transform ${AUTO_SAVE_MS}ms linear`;
-        progress.style.transform = "scaleX(1)";
-      });
-    });
-    autoSaveTimer = window.setTimeout(() => {
-      autoSaveTimer = 0;
-      submit();
-    }, AUTO_SAVE_MS);
-  };
-
-  // ---------------------------------------------------------------------------
   // Voice
 
   const drawLevel = (level: number) => {
@@ -635,7 +598,7 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
     setStatus(callbacks.t("noter.voice.nothing"));
     window.clearTimeout(flash);
     flash = window.setTimeout(() => {
-      if (at === session && voice === "idle" && !autoSaveTimer) setStatus("");
+      if (at === session && voice === "idle") setStatus("");
     }, 1600);
   };
 
@@ -670,7 +633,7 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
     field.setSelectionRange(field.value.length, field.value.length);
     renderSubmit();
     reposition();
-    if (prefs().autoSave && result.text.trim()) startAutoSave();
+    if (prefs().autoSave && result.text.trim()) submit();
   };
 
   const cancelVoice = () => {
@@ -685,7 +648,6 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
 
   const startVoice = async () => {
     if (voice !== "idle" || !voiceEnabled() || (mode !== "card" && mode !== "edit")) return;
-    cancelAutoSave();
     const at = session;
     voice = "starting";
     error.textContent = "";
@@ -729,7 +691,6 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
   // Opening and closing
 
   const resetDraft = () => {
-    cancelAutoSave();
     cancelVoice();
     for (const image of images) if (image.url) window.URL?.revokeObjectURL?.(image.url);
     images = [];
@@ -842,7 +803,6 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
   // Actions
 
   const submit = () => {
-    cancelAutoSave();
     if (voice === "recording") {
       // Enter while talking: finish the dictation first, then save.
       void stopVoice().then(() => {
@@ -882,7 +842,6 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
   const pressLabel = (index: number) => {
     const item = labels()[index];
     if (!item || (mode !== "card" && mode !== "edit")) return;
-    cancelAutoSave();
     label = toggleLabel(label, item);
     labelsMenu.hidden = true;
     renderThumbs();
@@ -927,11 +886,11 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
           target.setAttribute("title", callbacks.t("bar.copied"));
           window.clearTimeout(flash);
           flash = window.setTimeout(hide, 700);
-        } else if (mode === "card" && voice === "idle" && !autoSaveTimer) {
+        } else if (mode === "card" && voice === "idle") {
           setStatus(callbacks.t("bar.copied"));
           window.clearTimeout(flash);
           flash = window.setTimeout(() => {
-            if (at === session && voice === "idle" && !autoSaveTimer) setStatus("");
+            if (at === session && voice === "idle") setStatus("");
           }, 1200);
         }
       })
@@ -949,7 +908,6 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
     }
     const at = session;
     busyImages += 1;
-    cancelAutoSave();
     setStatus(callbacks.t("noter.image.attaching"));
     let result: { path: string } | { error: string };
     try {
@@ -1007,7 +965,6 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
   // gone by the time the click lands. The slotted field needs focus, so it is exempt.
   const onPanelPointerDown = (event: any) => {
     if (event.target !== field) event.preventDefault();
-    cancelAutoSave();
   };
   const onPanelClick = (event: any) => {
     const target = elementOf(event.target)?.closest("button[data-action]");
@@ -1020,7 +977,6 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
   const onFieldKeyDown = (event: any) => {
     // Korean, Japanese and Chinese input methods confirm a word with Enter.
     if (event.isComposing || event.keyCode === 229) return;
-    if (!["Shift", "Control", "Alt", "Meta"].includes(event.key)) cancelAutoSave();
     const stop = () => {
       event.preventDefault();
       event.stopPropagation();
