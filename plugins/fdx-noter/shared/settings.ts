@@ -8,7 +8,7 @@ export const prefsSchema = z.object({
   /** `button`: the mic and Space start dictation. `auto`: it starts when the field opens. */
   voice: z.enum(["off", "button", "auto"]).default("button"),
   /** Save after dictation ends, and when the field loses the selection, instead of discarding. */
-  autoSave: z.boolean().default(false),
+  autoSave: z.boolean().default(true),
   /** Put the cursor in the message box after a note is added. */
   focusComposer: z.boolean().default(false),
   /** Show notes as rows inside the message box on desktop and web. */
@@ -23,8 +23,11 @@ export const DEFAULT_PREFS: NoterPrefs = prefsSchema.parse({});
 export const noterSettings = defineSettings({
   id: "preferences",
   scope: "host",
-  version: 1,
+  version: 2,
   schema: prefsSchema,
+  // Version 1 stored auto-save off as its default; version 2 turns it on.
+  migrate: (values, fromVersion) =>
+    fromVersion < 2 && values && typeof values === "object" ? { ...values, autoSave: true } : values,
 });
 
 /** Pushes the saved preferences now and after every save. */

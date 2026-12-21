@@ -2,11 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_LABELS,
-  formatLabels,
   labelDigit,
   labelIndexForDigit,
+  labelsFromDrafts,
   MAX_LABELS,
-  parseLabels,
+  moveItem,
   sameLabel,
   toneOf,
 } from "../shared/labels.ts";
@@ -34,25 +34,41 @@ test("tones follow the emoji, not the position", () => {
   assert.equal(toneOf(null), null);
 });
 
-test("labels round-trip through the editable text", () => {
-  const text = formatLabels(DEFAULT_LABELS);
-  const parsed = parseLabels(text);
-  assert.ok("labels" in parsed);
-  assert.deepEqual(parsed.labels, DEFAULT_LABELS);
+test("editor rows become trimmed labels, and a blank tip is dropped", () => {
+  assert.deepEqual(
+    labelsFromDrafts([
+      { emoji: " 👍 ", text: " Ship it ", tip: "  " },
+      { emoji: "🔍", text: "Check", tip: " Look at the code " },
+    ]),
+    {
+      labels: [
+        { emoji: "👍", text: "Ship it" },
+        { emoji: "🔍", text: "Check", tip: "Look at the code" },
+      ],
+    },
+  );
+  const defaults = DEFAULT_LABELS.map((label) => ({ ...label, tip: label.tip ?? "" }));
+  assert.deepEqual(labelsFromDrafts(defaults), { labels: DEFAULT_LABELS });
 });
 
-test("parsing skips blank lines, trims, and reports the bad line", () => {
-  assert.deepEqual(parseLabels("\n 👍  Ship it \n\n🔍 Check | Look at the code \n"), {
-    labels: [
-      { emoji: "👍", text: "Ship it" },
-      { emoji: "🔍", text: "Check", tip: "Look at the code" },
-    ],
-  });
-  const missing = parseLabels("👍 Ship it\n👎");
-  assert.ok("error" in missing);
-  assert.equal(missing.line, 2);
-  assert.ok("error" in parseLabels("  \n"));
-  assert.ok("error" in parseLabels(Array.from({ length: 11 }, (_, index) => `⭐ Label ${index}`).join("\n")));
+test("rows without an emoji or a name are reported, and the list must fit the Alt digits", () => {
+  assert.deepEqual(
+    labelsFromDrafts([
+      { emoji: "👍", text: "Ship it", tip: "" },
+      { emoji: "👎", text: " ", tip: "" },
+      { emoji: "", text: "Check", tip: "" },
+    ]),
+    { invalid: [1, 2] },
+  );
+  assert.deepEqual(labelsFromDrafts([]), { invalid: [] });
+  const eleven = Array.from({ length: 11 }, (_, index) => ({ emoji: "⭐", text: `Label ${index}`, tip: "" }));
+  assert.deepEqual(labelsFromDrafts(eleven), { invalid: [] });
+});
+
+test("moving a label keeps the others in order and ignores moves off the ends", () => {
+  assert.deepEqual(moveItem(["a", "b", "c"], 2, 0), ["c", "a", "b"]);
+  assert.deepEqual(moveItem(["a", "b", "c"], 0, 1), ["b", "a", "c"]);
+  assert.deepEqual(moveItem(["a", "b", "c"], 0, -1), ["a", "b", "c"]);
 });
 
 test("labels compare by emoji and text", () => {
