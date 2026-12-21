@@ -29,9 +29,6 @@ const noterEn = {
     apply: "Apply label (Alt+{{digit}})",
     clear: "Remove label",
   },
-  autoSave: {
-    pending: "Saving… any key keeps editing",
-  },
   image: {
     attaching: "Attaching image…",
     failed: "Could not attach the image: {{reason}}",
@@ -104,9 +101,6 @@ const noterPtBR: Shape<typeof noterEn> = {
     more: "Mais rótulos",
     apply: "Aplicar rótulo (Alt+{{digit}})",
     clear: "Remover rótulo",
-  },
-  autoSave: {
-    pending: "Salvando… qualquer tecla continua editando",
   },
   image: {
     attaching: "Anexando imagem…",

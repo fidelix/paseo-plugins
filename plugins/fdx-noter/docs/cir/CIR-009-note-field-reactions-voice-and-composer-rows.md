@@ -14,7 +14,7 @@ Make a note in one step from a selection, react with a thumb, tag with a label, 
 - GIVEN the field is empty, WHEN the user presses a thumb or Alt+digit, THEN the note is saved with that label at once. With text, images or dictation in progress the label only tags the note.
 - GIVEN the thumbs, WHEN the pointer is over the thumb, THEN the other thumb appears beside it with an opacity and transform transition.
 - GIVEN dictation is on, WHEN the user presses Space in an empty field or the mic, THEN recording starts; Space again, a pause or typing stops it and the transcript is appended. Nothing heard shows "Didn't hear anything." The meter causes no layout.
-- GIVEN auto-save is on, WHEN a dictation produces text, THEN the note saves after a 1.8 s countdown that any key cancels; a click away saves a started note.
+- GIVEN auto-save is on, WHEN a dictation produces text, THEN the note saves as soon as the text arrives; a click away saves a started note.
 - GIVEN "move the cursor to the message box" is on, WHEN a note is added, THEN the composer gets focus.
 - GIVEN an image is pasted into the field, THEN it is saved on the daemon and listed; the note sends `Image: <path>`.
 - GIVEN notes in a desktop or web composer with "list notes" on, THEN a list above the text shows number, label, passage and comment, with edit, jump and remove on hover; the tray is hidden when it holds only those notes.
