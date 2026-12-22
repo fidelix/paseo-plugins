@@ -1,0 +1,14 @@
+{
+  "id": "fdx-noter",
+  "name": "FDX Noter",
+  "description": "Select text in an agent reply, react or leave a short note (typed or spoken), and send it with your next message",
+  "media": [
+    "assets/notes-in-message-box.png",
+    "assets/add-notes.webp",
+    "assets/dictate-note.webp",
+    "assets/notes-list.png"
+  ],
+  "requirements": {
+    "paseo": ">=0.22.0"
+  }
+}
