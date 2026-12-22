@@ -9,7 +9,7 @@ import type {
   CursorTokenUsage,
 } from "./cursor-sdk-types.ts";
 // @ts-expect-error: `.ts` specifier required so node --test type-stripping resolves it (tsc Bundler mode maps extensionless/`.js`)
-import { describeTaskArgs, describeTaskResult, taskUpdateToolCall, usesPaseoDelegation, fastParamForModel, fastSelectValue, fastSettingState, isAutoReviewMode, publishableConfig, resolveCursorMode, resolveCursorModelParams, resolveThinkingParam, selectedThinkingOption, taskArgsOf, thinkingParamForModel, toProviderError, toProviderModels, toTimelineItem, toUsage } from "./mapping.ts";
+import { codeModeAllowed, describeTaskArgs, describeTaskResult, taskUpdateToolCall, usesPaseoDelegation, fastParamForModel, fastSelectValue, fastSettingState, isAutoReviewMode, publishableConfig, resolveCursorMode, resolveCursorModelParams, resolveThinkingParam, selectedThinkingOption, taskArgsOf, thinkingParamForModel, toMcpServers, toProviderError, toProviderModels, toTimelineItem, toUsage } from "./mapping.ts";
 
 const IDS = { itemId: "item:1" };
 
@@ -671,5 +671,68 @@ describe("usesPaseoDelegation", () => {
     assert.equal(usesPaseoDelegation({ mcpServers: { other: {} } }), false);
     assert.equal(usesPaseoDelegation({ mcpServers: {} }), false);
     assert.equal(usesPaseoDelegation({}), false);
+  });
+});
+
+describe("codeModeAllowed", () => {
+  const policy = { preapproved: [{ kind: "mcp", server: "paseo", tool: "list_agents" }] };
+  it("runs only in Bypass, outside toolPolicy sessions, unless the daemon opts out", () => {
+    assert.equal(codeModeAllowed({ mode: "bypass", toolPolicy: undefined }), true);
+    assert.equal(codeModeAllowed({ mode: "auto-review", toolPolicy: undefined }), false);
+    assert.equal(codeModeAllowed({ mode: "plan", toolPolicy: undefined }), false);
+    assert.equal(codeModeAllowed({ mode: "ask", toolPolicy: undefined }), false);
+    assert.equal(codeModeAllowed({ mode: "bypass", toolPolicy: policy }), false);
+    assert.equal(codeModeAllowed({ mode: "bypass", toolPolicy: { preapproved: [] } }), true);
+    assert.equal(codeModeAllowed({ mode: "bypass", toolPolicy: undefined, env: { CURSOR_SDK_CODE_MODE: "0" } }), false);
+    assert.equal(codeModeAllowed({ mode: "bypass", toolPolicy: undefined, env: { CURSOR_SDK_CODE_MODE: "1" } }), true);
+    assert.equal(codeModeAllowed({ mode: "bypass", toolPolicy: undefined, enabled: true }), true);
+    assert.equal(codeModeAllowed({ mode: "bypass", toolPolicy: undefined, enabled: false }), false);
+  });
+});
+
+describe("code mode timeline", () => {
+  it("shows the code and its output for codemode", () => {
+    const item = toTimelineItem(
+      {
+        type: "tool_call",
+        agent_id: "a",
+        run_id: "r",
+        call_id: "c",
+        name: "mcp",
+        status: "completed",
+        args: { providerIdentifier: "custom-user-tools", toolName: "codemode", args: { code: "return 1;" } },
+        result: { success: { content: [{ type: "text", text: "1" }] } },
+      } as CursorSDKMessage,
+      IDS,
+    );
+    assert.equal(item?.type, "tool_call");
+    assert.deepEqual(item?.type === "tool_call" ? item.detail : null, {
+      type: "plain_text",
+      label: "code",
+      icon: "square_terminal",
+      text: "return 1;\n\n1",
+    });
+  });
+});
+
+describe("toMcpServers", () => {
+  it("keeps the SSE type so the SDK does not connect over streamable HTTP", () => {
+    assert.deepEqual(
+      toMcpServers({
+        paseo: { type: "http", url: "http://127.0.0.1:6767/mcp/agents", headers: { Authorization: "Bearer t" } },
+        legacy: { type: "sse", url: "http://127.0.0.1:9000/sse" },
+        local: { type: "stdio", command: "node", args: ["server.js"], env: { A: "1" } },
+      }),
+      {
+        paseo: { url: "http://127.0.0.1:6767/mcp/agents", headers: { Authorization: "Bearer t" } },
+        legacy: { type: "sse", url: "http://127.0.0.1:9000/sse" },
+        local: { command: "node", args: ["server.js"], env: { A: "1" } },
+      },
+    );
+  });
+
+  it("passes no servers when the session has none", () => {
+    assert.equal(toMcpServers({}), undefined);
+    assert.equal(toMcpServers(undefined), undefined);
   });
 });

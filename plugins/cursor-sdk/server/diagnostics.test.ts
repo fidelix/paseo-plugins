@@ -5,6 +5,8 @@ import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import http2 from "node:http2";
+import { connect as connectSocket } from "node:net";
+import { URL } from "node:url";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -119,6 +121,21 @@ describe("diagnostics hooks", () => {
   after(async () => {
     await closeDiagnostics();
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it("records worker and system memory before the first aggregate heartbeat", async () => {
+    for (let i = 0; i < 100; i++) {
+      const [sample] = await records("memory");
+      if (sample) {
+        assert.equal(sample["pid"], process.pid);
+        assert.ok(Number(sample["rssMb"]) > 0);
+        assert.ok(Number(sample["systemTotalMb"]) >= Number(sample["systemFreeMb"]));
+        if (sample["macPressure"]) assert.match(String(sample["macPressure"]), /^(normal|warning|critical)$/);
+        return;
+      }
+      await sleep(20);
+    }
+    assert.fail("no startup memory sample");
   });
 
   it("writes a start record listing the installed hooks", async () => {
@@ -242,8 +259,91 @@ describe("diagnostics hooks", () => {
     assert.equal(attempt["aborted"], true);
     assert.equal(attempt["status"], 200);
     assert.equal(attempt["bytesIn"], "partial".length);
+    const windows = attempt["windows"] as Json;
+    assert.equal(windows["sampledAtBytes"], "partial".length);
+    assert.equal(windows["initialReceive"], 65535);
+    for (const field of ["streamReceive", "connectionReceive", "connectionSend", "minStreamReceive"]) {
+      assert.equal(typeof windows[field], "number", field);
+    }
     const goaways = await records("http2_goaway");
     assert.ok(goaways.some((event) => event["code"] === "ENHANCE_YOUR_CALM"));
+  });
+
+  it("raises both receive windows only for Cursor's backend before the first Run", async () => {
+    const server = http2.createServer();
+    server.on("stream", (stream: http2.ServerHttp2Stream) => {
+      stream.respond({ ":status": 200 });
+      stream.end(Buffer.alloc(3 * 77_340));
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    try {
+      for (const [origin, requested, expected, credit] of [
+        ["https://api2.cursor.sh", 65535, 2 << 20, 8 << 20],
+        ["https://api2.cursor.sh", 4 << 20, 4 << 20, 8 << 20],
+        ["https://api2.cursor.sh.example.org", 65535, 65535, 65535],
+      ] as const) {
+        const settings = Object.freeze({ initialWindowSize: requested, enablePush: false });
+        const client = http2.connect(new URL(origin), {
+          createConnection: () => connectSocket(port, "127.0.0.1"), settings,
+        });
+        try {
+          const initial = await new Promise<number | undefined>((resolve, reject) => {
+            client.once("error", reject);
+            client.once("connect", () => resolve(client.state.localWindowSize));
+          });
+          assert.equal(initial, credit);
+          const stream = client.request({ ":path": "/agent.v1.AgentService/Run" });
+          let bytes = 0;
+          for await (const chunk of stream) bytes += chunk.length;
+          assert.equal(bytes, 3 * 77_340);
+          assert.equal(client.localSettings.initialWindowSize, expected);
+          assert.equal(client.localSettings.enablePush, false);
+          assert.equal(settings.initialWindowSize, requested);
+        } finally {
+          client.destroy();
+        }
+      }
+    } finally {
+      server.close();
+    }
+  });
+
+  it("drains only the bound Run transport while another stream finishes", async () => {
+    const server = http2.createServer();
+    server.on("stream", (stream: http2.ServerHttp2Stream) => {
+      stream.respond({ ":status": 200 });
+      stream.on("data", () => stream.end("ok"));
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const client = http2.connect(url), other = http2.connect(url);
+    try {
+      const headers = { ":method": "POST", ":path": "/agent.v1.AgentService/Run", "x-original-request-id": "rotate-me" };
+      const stream = client.request(headers);
+      const concurrent = client.request({ ...headers, "x-original-request-id": "unrelated" });
+      const ready = new Promise<void>(resolve => concurrent.once("response", () => resolve()));
+      stream.resume();
+      stream.end("finish");
+      await ready;
+      const turn = beginTurnDiagnostics({ sessionId: "test", turnId: "rotate" });
+      turn.run({ id: "run", requestId: "rotate-me" });
+      assert.equal(turn.rotateTransport(), "draining");
+      assert.equal(client.closed, true);
+      assert.equal(other.closed, false);
+      const drained = new Promise<void>(resolve => client.once("close", () => resolve()));
+      const reply = new Promise<string>((resolve, reject) => {
+        concurrent.once("data", chunk => resolve(String(chunk)));
+        concurrent.once("error", reject);
+      });
+      concurrent.end("finish");
+      assert.equal(await reply, "ok");
+      await drained;
+      assert.equal(client.destroyed, true);
+      turn.end({ status: "failed" });
+    } finally {
+      client.destroy(); other.destroy(); server.close();
+    }
   });
 
   it("returns a no-op tracker when diagnostics are off", async () => {

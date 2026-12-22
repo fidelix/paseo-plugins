@@ -18,7 +18,7 @@ The built-in provider is still the better fit if you want to approve each tool c
 ## Setup
 
 - Requires Paseo 0.18.2 or later on the daemon and the app.
-- The daemon host needs Node.js 22.13 or later, and npm on the daemon's `PATH` to prepare the plugin. Preparation installs the locked dependencies and bundles the SDK worker. On macOS, Paseo Desktop runs the worker with a standalone Node executable. Set `CURSOR_PROVIDER_NODE` in the daemon environment to choose a different one.
+- The daemon host needs Node.js 22.19 or later, and npm on the daemon's `PATH` to prepare the plugin. Preparation installs the locked dependencies and bundles the SDK worker. On macOS, Paseo Desktop runs the worker with a standalone Node executable. Set `CURSOR_PROVIDER_NODE` in the daemon environment to choose a different one.
 - Open **Settings > Plugins > Cursor SDK** and choose one way to authenticate:
   - **Sign in with Cursor**: opens a sign-in link, so you don't paste anything.
   - **API key**: paste a user or service-account key from [cursor.com/dashboard/api](https://cursor.com/dashboard/api). **Check and save** checks the key with Cursor before saving it, which uses no credits.
@@ -41,6 +41,7 @@ The built-in provider is still the better fit if you want to approve each tool c
 - Text and image prompts, MCP servers (stdio, HTTP, and SSE), token usage, and the context window indicator.
 - Sessions are saved on the daemon host and survive daemon restarts. A session that reopens replays its last 20 or so messages.
 - Subagents: when the agent has Paseo's tools, it delegates through Paseo. Without them, Cursor's own subagents appear as read-only child sessions.
+- Code mode: in **Bypass**, the agent reaches the MCP servers Paseo gives it by writing short JavaScript scripts, so several calls cost one step and only the result enters the conversation. Scripts run on the daemon host in a QuickJS sandbox with no file, network, or process access beyond those tools. It is on by default; turn it off under **Code mode** in the Cursor settings screen. Other modes, legacy SSE servers, and MCP servers that Cursor loads from its own configuration use direct tool calls.
 
 ## Data access
 

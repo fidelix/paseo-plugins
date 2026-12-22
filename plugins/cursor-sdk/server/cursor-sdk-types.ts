@@ -140,6 +140,8 @@ export interface CursorAgent {
       model?: CursorModelSelection;
       mode?: "agent" | "plan";
       mcpServers?: Record<string, CursorMcpServerConfig>;
+      /** Per-send local overrides; `customTools` replaces the agent-level set for this run. */
+      local?: { customTools?: Record<string, CursorCustomTool> };
       onDelta?: (args: {
         update: CursorInteractionUpdate;
       }) => void | Promise<void>;
@@ -151,6 +153,44 @@ export interface CursorAgent {
   summarize(): Promise<CursorRun>;
   close(): void;
   getUsage(options?: { runId?: string }): Promise<CursorAgentUsage>;
+}
+
+export type CursorJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | CursorJsonValue[]
+  | { [key: string]: CursorJsonValue };
+
+export type CursorCustomToolResult =
+  | string
+  | CursorJsonValue
+  | {
+      content: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType?: string }>;
+      isError?: boolean;
+      structuredContent?: Record<string, CursorJsonValue>;
+    };
+
+/**
+ * `local.customTools` entry (options.d.ts `SDKCustomTool`). The SDK serves
+ * these as the `custom-user-tools` MCP server, runs them in this process, and
+ * never asks for approval; the `mcp` tool group gates them.
+ */
+export interface CursorCustomTool {
+  description?: string;
+  inputSchema?: Record<string, CursorJsonValue>;
+  annotations?: {
+    title?: string;
+    readOnlyHint?: boolean;
+    destructiveHint?: boolean;
+    idempotentHint?: boolean;
+    openWorldHint?: boolean;
+  };
+  execute(
+    args: Record<string, CursorJsonValue>,
+    context: { toolCallId?: string; sessionId?: string; signal?: AbortSignal },
+  ): CursorCustomToolResult | Promise<CursorCustomToolResult>;
 }
 
 export type CursorMcpServerConfig =

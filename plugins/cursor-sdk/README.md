@@ -33,6 +33,13 @@ by a crash or reload is cancelled on the next resume instead of wedging the agen
 with `already has active run`, and every turn writes local diagnostics (see
 [Diagnostics](#4-diagnostics)) so failures can be explained after the fact.
 
+If the standalone worker dies, the plugin stays registered. It fails interrupted
+turns without resending prompts or tools. Check for partial changes before retrying.
+The plugin reconnects after 0.5, 1, 2, then 4 seconds. After five consecutive
+failures it probes once a minute until a worker stays up for a minute. Persisted
+sessions reopen on demand using their native agent ID, without replaying chat
+history. Sessions without a persistence handle must be opened again.
+
 The slash menu also carries more of Cursor than the CLI does: your team's
 dashboard commands plus the commands Cursor gives local agents in the editor
 (`/code-review`, `/explain`, `/read-branch`, ...), where `cursor-agent` only
@@ -44,7 +51,7 @@ have no approval channel).
 ## Requirements
 
 - Paseo `>=0.18.2` on the daemon and in the app (see `requirements` in `paseo-plugin.json`).
-- Node `>=22.13` on the daemon host. On macOS, Paseo Desktop uses a standalone
+- Node `>=22.19` on the daemon host. On macOS, Paseo Desktop uses a standalone
   Node executable for Cursor sessions so Cursor's native parser can load.
   The worker uses `node` on the daemon's PATH or the executable specified by
   `CURSOR_PROVIDER_NODE` in the daemon environment.
@@ -183,7 +190,23 @@ Each turn writes one `kind: "turn"` record. Its main fields:
 Other kinds: `loop_stall`, `sqlite_slow`, `http2_goaway`, `http2_session_error`,
 `http2_ping_failed`, `http2_slow_ping`, `http2_session_close`, `http2_stream`
 (abnormal non-agent streams), and `process`, a 5-minute heartbeat with memory, GC,
-top SQL, and top spans.
+top SQL, and top spans. A smaller `memory` record at startup and every 10 seconds
+captures worker RSS, heap, external memory, active turns, and host free/total RAM.
+Where available it includes `macPressure` (normal/warning/critical) or
+`linuxMemoryStallPct10s` (Linux PSI `some` average). These are context, not proof
+of what sent a kill signal. Run attempts include `windows`: the last observed
+HTTP/2 stream receive window, connection receive/send windows, their sampled
+minima, negotiated initial stream settings and the received byte count at that
+sample. These are observations at response/data delivery, not a wire trace.
+A nonzero sample does not rule out flow control: the local receive window can
+refill before the peer receives the update. For `https://api2.cursor.sh` only,
+the plugin advertises at least 2 MiB per stream and sets the connection receive
+window to at least 8 MiB at connect time, even when logging is disabled. This
+allows bursts of final checkpoint messages larger than Node's 65,535-byte
+default to arrive before the end-of-turn marker. Other hosts (including MCP
+servers) keep their original settings.
+`checkpoint_resume.transport` records whether the previous connection was
+retired (`draining`), already closed, untracked, or could not be closed.
 
 ```sh
 D=~/.cursor/sdk/paseo-plugin/diagnostics
@@ -214,6 +237,29 @@ jq -cs 'map(select(.kind=="loop_stall")) | sort_by(-.ms) | .[:10][] | {at,ms,sql
   parameter; hidden otherwise. Unset follows the model's default variant and
   the control shows that default. Permission level is the mode (see below).
 - MCP servers (stdio + http/sse) passed through to the SDK.
+- Code mode, as pi does it for MCP servers. The SDK has none, so in Bypass the
+  model gets a `codemode` tool on the SDK's `custom-user-tools` server (SDK
+  `local.customTools`), and the stdio and HTTP servers Paseo passes are left
+  out of that send's `mcpServers`: the model reaches them only from scripts
+  (`await tools.mcp__paseo__list_agents({})`), and only what a script returns
+  or prints reaches the conversation. Calls resolve to the whole MCP result
+  (`content` with images, `structuredContent`, `isError`). The tool description
+  lists each server as a namespace with its one-line summary; scripts look up
+  signatures with `api()`. A server still connecting is listed as connecting
+  and calls to it wait; a server that fails to connect, and legacy SSE servers,
+  stay direct. pi does the work:
+  [`@earendil-works/pi-mcp`](https://www.npmjs.com/package/@earendil-works/pi-mcp)
+  connects and shapes the tools,
+  [`@earendil-works/pi-codemode`](https://www.npmjs.com/package/@earendil-works/pi-codemode)
+  runs scripts in a QuickJS VM in a worker thread with no capability beyond the
+  tools. Scripts time out after 120 s (a `// @options: {"timeout_ms": …}` first
+  line raises it to 600 s at most). Custom tools skip approval, so code mode is
+  off in Auto-review, Plan, ask-like modes and `toolPolicy` sessions, where
+  every server stays direct. It is on by default; turn it off with the Code
+  mode switch in the plugin settings, or for the whole daemon with
+  `CURSOR_SDK_CODE_MODE=0`. MCP servers that Cursor loads itself
+  (`.cursor/mcp.json`, `~/.cursor/mcp.json`, Cursor plugins) are the SDK's and
+  stay direct.
 - Session persistence / listing / configure; usage reporting
   (input, cached-input, output tokens).
 - Subagents are Paseo agents. When the daemon gives the session its `paseo`
@@ -233,9 +279,16 @@ jq -cs 'map(select(.kind=="loop_stall")) | sort_by(-.ms) | .[:10][] | {at,ms,sql
 - After repeated connection failures or a no-progress stop, attempt one local
   `resumeTurn` (SDK 1.6) only for a confirmed failed run with a new matching
   checkpoint and no pending tools. Keep the same agent, model, mode and MCP
-  configuration. Never send a continuation prompt, repeat the original message,
+  configuration. Before resuming, gracefully close the HTTP/2 session matched
+  by the run's original request ID so the SDK reconnects. Existing streams
+  drain; an untracked connection is never guessed. This also works with
+  diagnostics disabled. Never send a continuation prompt, repeat the original message,
   reset context or force compaction. A refusal or another error fails visibly.
   This does not automatically restart past failures, cancellations or `/compact`.
+- On transport failure the last streamed reply stays visible with an incomplete
+  response warning. Three very similar long drafts separated by connection
+  resets without intervening progress stop further recovery, even without a
+  `usage` event. This is a failed turn, not a successful completion.
 - Before acceptance only: network (5xx / timeout / unavailable) errors retry
   up to 3 total attempts with 1s → 15s capped exponential backoff and a visible
   warning notice per retry (`server/retry.ts`). Capacity errors
@@ -265,8 +318,9 @@ jq -cs 'map(select(.kind=="loop_stall")) | sort_by(-.ms) | .[:10][] | {at,ms,sql
   unused** — nothing is ever deleted server-side by this provider. Locally,
   retention (above) may delete the stored record of an archived agent once it
   ages past the retention window or the workspace store exceeds its cap.
-- **Node `>=22.13`** is required by `@cursor/sdk`, even though the daemon compiles
-  the server bundle for an older Node target.
+- **Node `>=22.19`** is required: `@cursor/sdk` needs 22.13 and
+  `@earendil-works/pi-codemode` 22.19, even though the daemon compiles the
+  server bundle for an older Node target.
 - **Slash menu: disk catalog first, Cursor's commands a moment later.** The SDK
   exposes no command listing. The provider scans the same local skill and
   command files cursor-agent does (`server/cursor-commands.ts`) and publishes
@@ -375,6 +429,7 @@ The built-in provider shells out to `cursor-agent acp`
 | Text / image prompts | Yes | Yes | Works |
 | `agent` / `plan` modes | Yes | Yes | Works |
 | MCP servers | Yes | Yes (stdio + http/sse) | Works |
+| Code mode over MCP tools | No | `codemode` in Bypass, Paseo's servers script-only (pi-codemode, pi-mcp) | Plugin-only |
 | Session persistence / listing | Yes | Yes (local SQLite store) | Works |
 | Model catalog | Live, per-model `thought_level` thinking options | Live list, per-model effort-value thinking dropdown | Works |
 | Fast mode toggle | Yes (`fast` feature) | Yes (`Off`/`Fast` select, only on models with a `fast` param) | Works |
