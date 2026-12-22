@@ -5,6 +5,23 @@ interface Reply {
   text: string;
 }
 
+// Compare only substantial prose at transport boundaries. Ignore URL boilerplate
+// and require both shared vocabulary and word order. Never discard a revision.
+function repeatedDraft(a: string, b: string): boolean {
+  if (Math.min(a.length, b.length) < 600 || Math.min(a.length, b.length) < Math.max(a.length, b.length) * 0.85) return false;
+  if (a === b) return true;
+  const words = (s: string) => s.slice(0, 32000).toLowerCase().replace(/https?:\/\/[^\s)]+/g, " ").match(/[\p{L}\p{N}]+/gu) ?? [];
+  const left = words(a), right = words(b);
+  const overlap = (x: Set<string>, y: Set<string>) => {
+    let common = 0;
+    for (const word of x) if (y.has(word)) common++;
+    return 2 * common / (x.size + y.size);
+  };
+  const pairs = (tokens: string[]) => new Set(tokens.slice(1).map((word, i) => `${tokens[i]} ${word}`));
+  return Math.min(left.length, right.length) >= 100 &&
+    overlap(new Set(left), new Set(right)) >= 0.74 && overlap(pairs(left), pairs(right)) >= 0.35;
+}
+
 /** One Paseo turn, including any checkpoint continuation. Never sent to Cursor. */
 export class TurnDelivery {
   private current = "";
@@ -15,6 +32,24 @@ export class TurnDelivery {
   private readonly newId: (prefix: string) => string;
   private readonly publish: (reply: Reply) => void;
   replays = 0;
+  private lastResetDraft?: string;
+  private similarResets = 0;
+
+  /** SDK reconnects may have no usage event. Do not compare fragments within
+   * one stream, or cross tool, goal, user, or summary boundaries. */
+  interrupted(): boolean {
+    const draft = this.current.trim();
+    this.boundary();
+    if (!draft || this.pendingTool) return false;
+    this.similarResets = this.lastResetDraft && repeatedDraft(this.lastResetDraft, draft)
+      ? this.similarResets + 1 : 0;
+    this.lastResetDraft = draft;
+    return this.similarResets >= 2;
+  }
+
+  get hasDraft(): boolean {
+    return !!this.previous?.text.trim();
+  }
 
   constructor(newId: (prefix: string) => string, publish: (reply: Reply) => void) {
     this.newId = newId;
@@ -49,7 +84,11 @@ export class TurnDelivery {
     }
     this.current = "";
     this.currentId = undefined;
-    if (progress) this.previous = undefined;
+    if (progress) {
+      this.previous = undefined;
+      this.lastResetDraft = undefined;
+      this.similarResets = 0;
+    }
   }
 
   /** `wait()` may supply the missing final text or complete a truncated stream. */

@@ -5,11 +5,13 @@ import type {
   ProviderConfigChanges,
   ProviderEvent,
   ProviderInput,
+  ProviderMcpServerConfig,
   ProviderModel,
   ProviderPersistence,
   ProviderPrompt,
   ProviderSessionConfig,
 } from "@getpaseo/plugin/server/provider";
+import type { RecoverySession } from "./provider-worker-protocol.js";
 import type { PluginSettings } from "@getpaseo/plugin/server";
 import type { cursorSettings } from "../shared/settings.js";
 
@@ -86,6 +88,7 @@ import {
   describeTaskResult,
   findRawModel,
   isAutoReviewMode,
+  codeModeAllowed,
   newId,
   publishableConfig,
   resolveCursorMode,
@@ -98,6 +101,7 @@ import {
   taskUpdateToolCall,
   usesPaseoDelegation,
   toJsonValue,
+  toMcpServers,
   toProviderError,
   toProviderModels,
   toTimelineItem,
@@ -108,6 +112,7 @@ import { TurnDelivery, addUsage } from "./turn-delivery.js";
 import { checkpointBlobId, readAgentContextWindow } from "./context-window.js";
 import { cancelRun } from "./run-cancel.js";
 import { sessionResourceProviderOptions } from "./session-env.js";
+import { codeModeKey, createCodeMode, scriptableServers, type CodeMode, type CodeModeTurn } from "./code-mode.js";
 import {
   normalizeSystemPrompt,
   prependSystemPrompt,
@@ -167,6 +172,8 @@ interface SessionState {
   agent: CursorAgent | null;
   /** `autoReview` the live runtime was built with; the SDK fixes it per runtime. */
   runtimeAutoReview: boolean;
+  /** MCP connections behind `run_code`, kept while the session's remote servers stay the same. */
+  codeMode?: CodeMode;
   activeTurnId: string | null;
   activeRun: CursorRun | null;
   closed: boolean;
@@ -195,6 +202,7 @@ interface SessionState {
   slashCatalog: Map<string, CursorSlashEntry>;
   /** Diagnostics for the active turn; cancel paths note their reason here. */
   turnDiag: TurnDiagnostics | null;
+  onTransportRetry?: () => void;
   /** `/compact` turn and its timeline item. */
   compaction: CompactionState | null;
   /** Summarization Cursor started on its own inside a regular turn. */
@@ -359,7 +367,7 @@ export function createCursorProvider(options: ProviderOptions = {}): {
   connect: (request: {
     versions: readonly number[];
     capabilities: readonly string[];
-  }) => Promise<{
+  }, recovery?: RecoverySession[]) => Promise<{
     version: number;
     capabilities: readonly string[];
     send: (input: ProviderInput) => Promise<void>;
@@ -391,17 +399,34 @@ export function createCursorProvider(options: ProviderOptions = {}): {
     retentionCache = { at: Date.now(), config };
     return config;
   }
+  // Read before every send, so cached like retention and dropped on change.
+  let codeModeSetting: Promise<boolean | undefined> | null = null;
+  function readCodeModeSetting(): Promise<boolean | undefined> {
+    if (!codeModeSetting) {
+      const reading = (async () => {
+        const state = settings ? await settings.read() : undefined;
+        return state?.status === "ready" ? state.values.codeMode : undefined;
+      })();
+      codeModeSetting = reading;
+      reading.catch(() => {
+        if (codeModeSetting === reading) codeModeSetting = null;
+      });
+    }
+    return codeModeSetting.catch(() => undefined);
+  }
   let settingsUnsubscribe: (() => void) | null = null;
   function watchSettings(): void {
     if (settingsUnsubscribe || !settings) return;
     settingsUnsubscribe = settings.subscribe(() => {
       discoveredModels = null;
       retentionCache = null;
+      codeModeSetting = null;
     });
   }
   function unwatchSettings(): void {
     settingsUnsubscribe?.();
     settingsUnsubscribe = null;
+    codeModeSetting = null;
   }
   let discoveredModels: {
     models: ProviderModel[];
@@ -413,7 +438,7 @@ export function createCursorProvider(options: ProviderOptions = {}): {
     description:
       "Cursor coding agent via the official Cursor SDK (local runtime)",
     icon: "icon.svg",
-    async connect(request) {
+    async connect(request, recovery = []) {
       if (!request.versions.includes(1)) {
         throw new Error("Provider protocol version 1 is required");
       }
@@ -450,6 +475,8 @@ export function createCursorProvider(options: ProviderOptions = {}): {
         request.capabilities.includes(CAN_STOP_RUNTIME),
         options.onBackgroundWork,
         readRetentionConfig,
+        readCodeModeSetting,
+        recovery,
       );
       const originalClose = connection.close.bind(connection);
       return {
@@ -478,6 +505,8 @@ function createConnection(
   supportsRuntimeVeto: boolean,
   onBackgroundWork: ProviderOptions["onBackgroundWork"],
   resolveRetention: () => Promise<RetentionConfig>,
+  readCodeModeSetting: () => Promise<boolean | undefined>,
+  recovery: RecoverySession[],
 ): {
   version: number;
   capabilities: readonly string[];
@@ -504,8 +533,30 @@ function createConnection(
   /** Last team/Cursor command failure logged, same dedup as lastCatalogError. */
   let lastRemoteCommandError: string | null = null;
 
+  // Reserve idle agents against retention before the startup sweep. Only a new
+  // operation needing the runtime pays for Agent.resume, never a catalog poll.
+  const dormant = new Map<string, RecoverySession>();
+  const restoring = new Map<string, { ready: Promise<void>; interrupted: boolean }>();
+  for (const saved of recovery) {
+    const { config, persistence, sessionId } = saved.open;
+    const { agentId } = persistenceSchema.parse(persistence).data;
+    protectAgent(stateRootFor(config), agentId);
+    dormant.set(sessionId, saved);
+  }
+
+  function forget(id: string): void {
+    const saved = dormant.get(id);
+    if (!saved) return;
+    dormant.delete(id);
+    releaseAgent(stateRootFor(saved.open.config), persistenceSchema.parse(saved.open.persistence).data.agentId);
+  }
+
   function emit(event: ProviderEvent): void {
     if (closed) return;
+    // The daemon still owns the original binding. Do not publish a second
+    // open/ready or unsolicited history during the internal reopen.
+    if ("sessionId" in event && restoring.has(event.sessionId) &&
+        event.type !== "session.can_stop_runtime") return;
     for (const listener of listeners) listener(event);
   }
 
@@ -848,7 +899,42 @@ function createConnection(
     state.rawModels = cached.raw;
   }
 
-  async function dispatch(input: ProviderInput): Promise<void> {
+  async function dispatch(input: ProviderInput, saved?: RecoverySession): Promise<void> {
+    if (!saved && "sessionId" in input && dormant.has(input.sessionId)) {
+      const id = input.sessionId;
+      const snapshot = dormant.get(id)!;
+      if (input.type === "session.open") throw new Error(`Session already exists: ${id}`);
+      if (input.type === "session.close") {
+        const opening = restoring.get(id);
+        if (opening) {
+          opening.interrupted = true;
+          await opening.ready.catch(() => undefined);
+        }
+        forget(id);
+      } else if (input.type === "session.can_stop_runtime") {
+        emit({ type: "session.can_stop_runtime", sessionId: id, requestId: input.requestId, canStop: !restoring.has(id) });
+        return;
+      } else if (input.type === "session.interrupt") {
+        const opening = restoring.get(id);
+        if (opening) opening.interrupted = true;
+        emit({ type: "request.completed", requestId: input.requestId });
+        return;
+      } else {
+        let opening = restoring.get(id);
+        if (!opening) {
+          const ready = dispatch({ ...snapshot.open, history: "skip" }, snapshot)
+            .then(() => forget(id))
+            .finally(() => restoring.delete(id));
+          opening = { ready, interrupted: false };
+          restoring.set(id, opening);
+        }
+        await opening.ready;
+        if (closed) throw new Error("Cursor connection is closed");
+        if (opening.interrupted && input.type === "session.prompt") {
+          throw new Error("Prompt canceled while restoring the Cursor session");
+        }
+      }
+    }
     if (isRevertInput(input)) {
       const state = session(input.sessionId);
       await withSessionOpening(stateRootFor(state.config), () => revertSession(state, input));
@@ -929,8 +1015,8 @@ function createConnection(
           turnAbort: null,
           cancelPending: null,
           sendPending: null,
-          turnSeq: 0,
-          userMessageIds: [],
+          turnSeq: saved?.turnSeq ?? 0,
+          userMessageIds: saved?.userMessageIds.slice() ?? [],
           taskChildren: new Map(),
           pendingTaskUpdates: new Map(),
           slashCatalog: new Map(),
@@ -1076,6 +1162,40 @@ function createConnection(
     }) as ["mcp"] | ["read", "grep", "glob", "ls"] | undefined;
   }
 
+  /**
+   * Code mode's custom tools for the next run (`{}` clears them) and the
+   * servers it takes over. Per send because a mode switch does not reopen the
+   * runtime.
+   */
+  async function codeModeTurn(state: SessionState): Promise<CodeModeTurn> {
+    const servers = scriptableServers(state.config.mcpServers);
+    const allowed =
+      Object.keys(servers).length > 0 &&
+      codeModeAllowed({
+        mode: state.config.mode,
+        toolPolicy: state.config.toolPolicy,
+        enabled: await readCodeModeSetting(),
+        env: process.env,
+      });
+    if (!allowed) {
+      closeCodeMode(state);
+      return { tools: {}, covered: [] };
+    }
+    const key = codeModeKey(servers, state.config.cwd);
+    if (state.codeMode?.key !== key) {
+      closeCodeMode(state);
+      state.codeMode = createCodeMode(servers, state.config.cwd);
+    }
+    return state.codeMode.turn();
+  }
+
+  /** Closes in the background: a stalled MCP server must not hold up teardown. */
+  function closeCodeMode(state: SessionState): void {
+    const codeMode = state.codeMode;
+    state.codeMode = undefined;
+    void codeMode?.close().catch(() => undefined);
+  }
+
   async function resumeAgent(
     state: SessionState,
     agentId: string,
@@ -1164,7 +1284,7 @@ function createConnection(
               ? { disallowedTools: ["task"] }
               : {}),
             local: localOptions(state, store),
-            mcpServers: toMcpServers(config),
+            mcpServers: toMcpServers(config.mcpServers),
           })
     ) as CursorAgent;
     state.agent = agent;
@@ -1634,10 +1754,22 @@ function createConnection(
     // Snapshot the selection and tools once. No prompt, mode override, new agent
     // or additional system instructions on a checkpoint continuation.
     const model = resolveModelSelection(state);
-    const mcpServers = toMcpServers(state.config);
+    const codeMode = await codeModeTurn(state);
+    const local = { customTools: codeMode.tools };
+    // `{}`, not undefined, when code mode covers every server: the SDK falls
+    // back to the agent's own servers when a send passes none.
+    const mcpServers =
+      toMcpServers(omitServers(state.config.mcpServers, codeMode.covered)) ?? (codeMode.covered.length > 0 ? {} : undefined);
     const mode = toAgentMode(state.config.mode);
     let total: CursorTokenUsage | undefined;
     let recovery: string | undefined;
+    let repeatedReset = false;
+    const interruptedReply = (reason: string, code?: string) => {
+      if (delivery.hasDraft) {
+        recoveryNotice(state, "warning", "Connection lost. The last streamed reply above is preserved but may be incomplete. Check tool results before retrying.");
+      }
+      return { status: "error" as const, error: { message: reason, code } };
+    };
     await waitForPriorCancel(state);
     for (let attempt = 1; active(); attempt++) {
       const started = Date.now();
@@ -1648,7 +1780,7 @@ function createConnection(
       let failedRun = false;
       let streamed: CursorTokenUsage | undefined;
       const options = {
-        model, mcpServers,
+        model, mcpServers, local,
         onDelta: ({ update }: { update: CursorInteractionUpdate }) => {
           if (settled || !active()) return;
           turnDiag.delta(update.type);
@@ -1672,11 +1804,19 @@ function createConnection(
         // cancelActiveTurn owns cancellation of an in-flight send or resume.
         if (!active()) return { status: "cancelled" };
         state.activeRun = run;
+        state.onTransportRetry = () => {
+          if (!active() || settled || repeatedReset || !run || state.activeRun !== run || !message) return;
+          if (!delivery.interrupted()) return;
+          repeatedReset = true;
+          turnDiag.note("repeated_reset_draft", { attempt });
+          state.cancelPending = cancelRun(run);
+        };
         const repeatCancel = await drainRun(state, run, turnId, delivery, turnDiag, markAccepted, (usage) => {
           streamed = addUsage(streamed, usage);
           emitTurnUsage(state, turnId, toUsage(addUsage(total, streamed)));
         });
         if (!active()) return { status: "cancelled" };
+        if (repeatedReset) break;
         if (repeatCancel) {
           // The answer was delivered. Keep cancellation registered for the
           // next send without blocking this turn on a stalled SDK wait().
@@ -1685,6 +1825,7 @@ function createConnection(
           return { status: "finished" };
         }
         const result = await run.wait();
+        if (repeatedReset) break;
         settled = true;
         if (!active()) return { status: "cancelled" };
         state.activeRun = null;
@@ -1712,6 +1853,12 @@ function createConnection(
         if (result.status === "cancelled") return { status: "cancelled" };
         failedRun = result.status === "error" && result.id === run.id;
         failure = result.error ?? new Error("Cursor run failed");
+        // The final reset has no reconnect callback. Count its draft before
+        // deciding whether a checkpoint would just generate a fourth copy.
+        if (message && failedRun && isInterruptedTurn(classifyCursorError(failure)) && delivery.interrupted()) {
+          repeatedReset = true;
+          turnDiag.note("repeated_reset_draft", { attempt, terminal: true });
+        }
       } catch (error) {
         if (!active()) return { status: "cancelled" };
         turnDiag.note("send_threw", { attempt, error: describeError(error) });
@@ -1720,10 +1867,12 @@ function createConnection(
         failure = error;
       } finally {
         settled = true;
+        if (state.turnDiag === turnDiag) state.onTransportRetry = undefined;
         delivery.boundary();
         if (delivery.replays) turnDiag.note("assistant_replay", { count: delivery.replays });
       }
       if (!active()) return { status: "cancelled" };
+      if (repeatedReset) break;
       state.activeRun = null;
       clearReconnect(state);
       const classified = classifyCursorError(failure);
@@ -1743,7 +1892,8 @@ function createConnection(
             if (!active()) return { status: "cancelled" };
             markAccepted();
             recovery = reason;
-            turnDiag.note("checkpoint_resume", { runId: run.id, attempt });
+            const transport = turnDiag.rotateTransport();
+            turnDiag.note("checkpoint_resume", { runId: run.id, attempt, transport });
             recoveryNotice(state, "warning", `${reason}. Resuming once from the saved step without resending the prompt…`);
             continue;
           }
@@ -1763,7 +1913,12 @@ function createConnection(
           continue;
         }
       }
+      if (recovery || isInterruptedTurn(classified)) return interruptedReply(reason, classified.code);
       return { status: "error", error: { message: reason, code: classified.code } };
+    }
+    if (repeatedReset && active()) {
+      turnDiag.note("repeat_transport_retired", { transport: turnDiag.rotateTransport() });
+      return interruptedReply("Stopped repeated replies after connection resets. Prompt not resent.", "internal");
     }
     return { status: "cancelled" };
   }
@@ -2043,6 +2198,7 @@ function createConnection(
       return;
     }
     if (state.reconnect?.turnId === turnId) return;
+    state.onTransportRetry?.();
     clearReconnect(state);
     const outage = {
       turnId,
@@ -2356,6 +2512,7 @@ function createConnection(
   ): Promise<void> {
     state.backgroundWork?.close();
     state.backgroundWork = undefined;
+    closeCodeMode(state);
     const agent = state.agent as
       (CursorAgent & { [Symbol.asyncDispose]?: () => Promise<void> }) | null;
     try {
@@ -2499,7 +2656,7 @@ function createConnection(
         ? { disallowedTools: ["task"] }
         : {}),
       local: localOptions(state, store),
-      mcpServers: toMcpServers(state.config),
+      mcpServers: toMcpServers(state.config.mcpServers),
     })) as CursorAgent;
     protectSessionAgent(state);
     state.runtimeAutoReview = isAutoReviewMode(state.config.mode);
@@ -2534,6 +2691,16 @@ function createConnection(
     if (!parsed.success)
       throw new Error("Cursor archive persistence is malformed");
     const agentId = parsed.data.data.agentId;
+    for (const [id, saved] of dormant) {
+      if (persistenceSchema.parse(saved.open.persistence).data.agentId !== agentId) continue;
+      const opening = restoring.get(id);
+      if (opening) {
+        opening.interrupted = true;
+        await opening.ready.catch(() => undefined);
+      }
+      forget(id);
+      if (!sessions.has(id)) emit({ type: "session.closed", sessionId: id });
+    }
     for (const [childId, child] of [...children.entries()]) {
       const parent = sessions.get(child.parentSessionId);
       if (parent?.agent?.agentId === agentId) {
@@ -2601,6 +2768,9 @@ function createConnection(
     },
     async close() {
       if (closed) return;
+      for (const opening of restoring.values()) opening.interrupted = true;
+      if (restoring.size) await Promise.allSettled([...restoring.values()].map(opening => opening.ready));
+      for (const id of dormant.keys()) forget(id);
       // Abort in-flight turns and close provider-owned children while
       // listeners still receive events (emit() is suppressed once `closed`
       // is set). Cancels run in the background: teardown must not wait on a
@@ -2670,35 +2840,9 @@ function toAgentMode(mode: string | undefined): "agent" | "plan" {
   return mode === "plan" ? "plan" : "agent";
 }
 
-function toMcpServers(
-  config: ProviderSessionConfig,
-):
-  | Record<
-      string,
-      | { command: string; args?: string[]; env?: Record<string, string> }
-      | { url: string; headers?: Record<string, string> }
-    >
-  | undefined {
-  const entries = Object.entries(config.mcpServers ?? {});
-  if (entries.length === 0) return undefined;
-  const servers: Record<
-    string,
-    | { command: string; args?: string[]; env?: Record<string, string> }
-    | { url: string; headers?: Record<string, string> }
-  > = {};
-  for (const [name, server] of entries) {
-    if (server.type === "stdio") {
-      servers[name] = {
-        command: server.command,
-        ...(server.args ? { args: [...server.args] } : {}),
-        ...(server.env ? { env: { ...server.env } } : {}),
-      };
-    } else {
-      servers[name] = {
-        url: server.url,
-        ...(server.headers ? { headers: { ...server.headers } } : {}),
-      };
-    }
-  }
-  return servers;
+function omitServers(
+  servers: Readonly<Record<string, ProviderMcpServerConfig>> | undefined,
+  omitted: readonly string[],
+): Record<string, ProviderMcpServerConfig> {
+  return Object.fromEntries(Object.entries(servers ?? {}).filter(([name]) => !omitted.includes(name)));
 }

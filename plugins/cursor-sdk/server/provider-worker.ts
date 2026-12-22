@@ -59,13 +59,13 @@ async function dispatch(request: WorkerRequest): Promise<ConnectionInfo | void> 
   if (shuttingDown) throw new Error("Cursor worker is shutting down");
   switch (request.type) {
     case "connect": {
-      if (process.versions.electron || nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 13)) {
+      if (process.versions.electron || nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 19)) {
         throw new Error(
-          "Cursor needs standalone Node.js 22.13 or later. Set CURSOR_PROVIDER_NODE to its executable or make it available on the Paseo daemon PATH.",
+          "Cursor needs standalone Node.js 22.19 or later. Set CURSOR_PROVIDER_NODE to its executable or make it available on the Paseo daemon PATH.",
         );
       }
       const { connectionId, input } = request;
-      const connection = await provider.connect(input);
+      const connection = await provider.connect(input, request.recovery);
       connections.set(connectionId, connection);
       connection.onEvent((event) => send({ type: "event", connectionId, event }));
       return { version: connection.version, capabilities: connection.capabilities };

@@ -205,8 +205,30 @@ function loadCursorSdkSqlite() {
   return cachedSqlite;
 }
 
+const cachedPi = new Map();
+
+// pi's packages are ESM-only, and pi-codemode finds its QuickJS wasm and
+// worker file next to its own module, so they are imported from the
+// installation unbundled. A failed import is retried on the next call.
+function loadPi(name, files) {
+  let pending = cachedPi.get(name);
+  if (!pending) {
+    const { pathToFileURL } = require("node:url");
+    const dist = path.join(cursorPluginDirectory(), "node_modules", "@earendil-works", name, "dist");
+    pending = Promise.all(files.map((file) => import(pathToFileURL(path.join(dist, file)).href))).then((modules) =>
+      Object.assign({}, ...modules),
+    );
+    cachedPi.set(name, pending);
+    pending.catch(() => cachedPi.delete(name));
+  }
+  return pending;
+}
+
+const loadCodemode = () => loadPi("pi-codemode", ["index.js", "discovery.js"]);
+const loadPiMcp = () => loadPi("pi-mcp", ["index.js"]);
+
 function cursorPluginDirectory() {
   return path.dirname(findAnchor());
 }
 
-module.exports = { cursorPluginDirectory, loadCursorSdk, loadCursorSdkSqlite };
+module.exports = { cursorPluginDirectory, loadCodemode, loadCursorSdk, loadCursorSdkSqlite, loadPiMcp };

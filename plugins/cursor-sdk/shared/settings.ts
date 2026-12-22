@@ -15,6 +15,8 @@ export const cursorSettings = defineSettings({
       storeRetentionDays: z.number().int().min(0).max(3650).optional(),
       storeMaxMb: z.number().int().min(0).max(10_000_000).optional(),
       persistRunEvents: z.boolean().optional(),
+      // Code mode in Bypass sessions (see server/code-mode.ts). Unset means on.
+      codeMode: z.boolean().optional(),
     })
     .strict(),
 });

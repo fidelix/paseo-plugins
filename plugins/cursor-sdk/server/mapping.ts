@@ -1,12 +1,14 @@
 import type {
   ProviderConfigState,
   ProviderError,
+  ProviderMcpServerConfig,
   ProviderModel,
   ProviderTimelineItem,
   ProviderToolCallDetail,
 } from "@getpaseo/plugin/server/provider";
 import type { JsonValue } from "./json.js";
 import type {
+  CursorMcpServerConfig,
   CursorModelListItem,
   CursorModelParameter,
   CursorSDKMessage,
@@ -39,7 +41,7 @@ export const CURSOR_MODES = [
   {
     id: CURSOR_MODE_BYPASS,
     label: "Bypass",
-    description: "Run every tool call without review (use with caution)",
+    description: "Run every tool call without review, code mode scripts included (use with caution)",
     icon: "ShieldOff",
     colorTier: "dangerous",
     permissionTier: "dangerous",
@@ -770,6 +772,17 @@ function toolDetail(name: string, args: unknown, result: unknown): ProviderToolC
       const provider =
         stringField("providerIdentifier") ?? stringField("provider") ?? stringField("server");
       const tool = stringField("toolName") ?? stringField("tool");
+      if (provider === CUSTOM_TOOLS_SERVER && tool === CODEMODE_TOOL) {
+        const code = textOf(record(input["args"])["code"]);
+        const output = mcpResultText(result);
+        const body = [code, output].filter((part): part is string => typeof part === "string" && part.length > 0);
+        return {
+          type: "plain_text",
+          label: "code",
+          icon: "square_terminal",
+          ...(body.length > 0 ? { text: body.join("\n\n") } : {}),
+        };
+      }
       const parts = [provider, tool].filter(
         (part): part is string => typeof part === "string" && part.length > 0,
       );
@@ -1141,3 +1154,75 @@ export function usesPaseoDelegation(config: { mcpServers?: Readonly<Record<strin
 }
 
 const PASEO_MCP_SERVER = "paseo";
+
+/** The SDK's server name for `local.customTools`, and code mode's tool on it. */
+export const CUSTOM_TOOLS_SERVER = "custom-user-tools";
+export const CODEMODE_TOOL = "codemode";
+
+/** Text of an MCP tool result, wherever the SDK nests its `content` array. */
+function mcpResultText(result: unknown, depth = 0): string | undefined {
+  if (typeof result === "string") return result;
+  if (!result || typeof result !== "object" || depth > 3) return undefined;
+  const content = (result as Record<string, unknown>)["content"];
+  if (Array.isArray(content)) {
+    const texts = content
+      .map((item) => recordOf(item))
+      .filter((item) => item["type"] === "text" && typeof item["text"] === "string")
+      .map((item) => item["text"] as string);
+    if (texts.length > 0) return texts.join("\n");
+  }
+  for (const value of Object.values(result as Record<string, unknown>)) {
+    const text = mcpResultText(value, depth + 1);
+    if (text !== undefined) return text;
+  }
+  return undefined;
+}
+
+/**
+ * Code mode only runs in Bypass. Its tools are SDK custom tools, which never
+ * go through approval, so anywhere else they would route MCP calls around
+ * Auto-review's classifier, Plan's read-only promise, or a toolPolicy's
+ * exact preapprovals. Ask-like modes drop the `mcp` group anyway.
+ */
+export function codeModeAllowed(args: {
+  mode: string | undefined;
+  toolPolicy: { preapproved: readonly unknown[] } | undefined;
+  /** The plugin's `codeMode` setting; unset means on. */
+  enabled?: boolean | undefined;
+  env?: Readonly<Record<string, string | undefined>>;
+}): boolean {
+  if (args.enabled === false) return false;
+  const optOut = args.env?.["CURSOR_SDK_CODE_MODE"]?.trim().toLowerCase();
+  if (optOut === "0" || optOut === "false" || optOut === "off") return false;
+  if (args.toolPolicy && args.toolPolicy.preapproved.length > 0) return false;
+  return args.mode === CURSOR_MODE_BYPASS;
+}
+
+/**
+ * Paseo's MCP servers in the SDK's `mcpServers` shape. The SDK connects a URL
+ * server over streamable HTTP unless its `type` is `"sse"`, so the SSE type
+ * must survive the copy.
+ */
+export function toMcpServers(
+  servers: Readonly<Record<string, ProviderMcpServerConfig>> | undefined,
+): Record<string, CursorMcpServerConfig> | undefined {
+  const entries = Object.entries(servers ?? {});
+  if (entries.length === 0) return undefined;
+  const out: Record<string, CursorMcpServerConfig> = {};
+  for (const [name, server] of entries) {
+    if (server.type === "stdio") {
+      out[name] = {
+        command: server.command,
+        ...(server.args ? { args: [...server.args] } : {}),
+        ...(server.env ? { env: { ...server.env } } : {}),
+      };
+    } else {
+      out[name] = {
+        ...(server.type === "sse" ? { type: "sse" as const } : {}),
+        url: server.url,
+        ...(server.headers ? { headers: { ...server.headers } } : {}),
+      };
+    }
+  }
+  return out;
+}

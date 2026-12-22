@@ -10,8 +10,15 @@ import type { BackgroundWorkUpdate } from "./background-work.js";
 export type SettingsState = Awaited<ReturnType<CursorPluginSettings["read"]>>;
 export type ConnectionInfo = Pick<ProviderConnection, "version" | "capabilities">;
 
+// Only committed session metadata crosses generations. Never retain prompt bodies.
+export type RecoverySession = {
+  open: Extract<ProviderInput, { type: "session.open" }>;
+  userMessageIds: string[];
+  turnSeq: number;
+};
+
 export type WorkerRequest =
-  | { type: "connect"; connectionId: number; input: ProviderConnectRequest }
+  | { type: "connect"; connectionId: number; input: ProviderConnectRequest; recovery?: RecoverySession[] }
   | { type: "send"; connectionId: number; input: ProviderInput }
   | { type: "close"; connectionId: number }
   | { type: "shutdown" };
