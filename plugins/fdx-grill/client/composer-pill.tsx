@@ -25,6 +25,7 @@ import {
 } from "../shared/contract";
 import { withAlpha } from "./color";
 import { messages } from "./i18n";
+import { sendWithNotes } from "./noter";
 import {
   clearRoundDraftInStore,
   getActiveRoundDraftSummary,
@@ -119,7 +120,7 @@ function GrillPillPopover({ theme, host, agentId, close }: PluginComposerPillPop
             [GRILL_ACTIVE_METADATA_KEY]: null,
           })
           .catch(() => undefined),
-        agentRef.send(full),
+        sendWithNotes(agentRef, agentId, full),
       ]);
       markRoundSubmittedInStore(host.id, agentId, summary.roundId, {
         at,

@@ -65,9 +65,11 @@ test("full tool -> turn.after timeline.append -> no tool_call duplicate -> turn.
   resetPendingGrillStateForTests();
   let metadata: Record<string, unknown> = {};
   const appended: Array<Record<string, unknown>> = [];
+  let entries: Array<{ turnId: string; item: Record<string, unknown> }> = [];
   const mockPaseo = {
     agents: {
       ref: () => ({
+        refresh: async () => ({ agent: { metadata } }),
         setMetadata: async (patch: Record<string, unknown>) => {
           for (const [k, v] of Object.entries(patch)) {
             if (v === null) delete metadata[k];
@@ -79,7 +81,7 @@ test("full tool -> turn.after timeline.append -> no tool_call duplicate -> turn.
             appended.push(item);
             return { seq: 100 + appended.length, epoch: "e1" };
           },
-          refetch: async () => ({ entries: [] }),
+          refetch: async () => ({ entries }),
         },
       }),
     },
@@ -145,11 +147,36 @@ test("full tool -> turn.after timeline.append -> no tool_call duplicate -> turn.
   );
   assert.equal(appended.length, 1);
 
+  const startTurn = (turnId: string) =>
+    handleTurnBefore(
+      { agent: { id: "agent-1", background: false, metadata }, turnId } as any,
+      { paseo: mockPaseo } as any,
+      [0, 1, 1],
+    );
+
+  // A turn Paseo or another agent started, or of unknown origin, leaves the round open
+  for (const callId of ["paseo-change-request:x", "paseo-agent-message:x", "paseo-system:x"]) {
+    entries = [{ turnId: "turn:2", item: { type: "tool_call", callId } }];
+    await startTurn("turn:2");
+    assert.equal(readActiveGrill(metadata)?.roundId, receipt.roundId);
+  }
+  entries = [{ turnId: "turn:2", item: { type: "user_message", text: "older turn" } }];
+  await startTurn("turn:3");
+  assert.equal(readActiveGrill(metadata)?.roundId, receipt.roundId);
+
+  // Answers recorded while the hook waits are kept as submitted
+  const before = metadata;
+  const pending = startTurn("turn:3");
+  metadata = {
+    [GRILL_SUBMITTED_METADATA_KEY]: { [receipt.roundId]: { status: "submitted", at: "2026-12-24T21:20:00.000Z" } },
+  };
+  entries = [{ turnId: "turn:3", item: { type: "user_message", text: "Q1 - A" } }];
+  await pending;
+  assert.equal(readSubmittedRound(metadata, receipt.roundId)?.status, "submitted");
+  metadata = before;
+
   // Sending a new user turn retires active round as superseded
-  await handleTurnBefore(
-    { agent: { id: "agent-1", background: false, metadata } } as any,
-    { paseo: mockPaseo } as any,
-  );
+  await startTurn("turn:3");
   assert.equal(metadata[GRILL_ACTIVE_METADATA_KEY], undefined);
   const retired = readSubmittedRound(metadata, receipt.roundId);
   assert.ok(retired);

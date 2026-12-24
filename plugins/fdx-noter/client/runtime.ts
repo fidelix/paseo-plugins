@@ -61,6 +61,8 @@ declare const localStorage: KeyValueStorage | undefined;
 
 const SYNC_EVERY_MS = 1000;
 const GLOBAL_KEY = "__fdxNoterShared_v1";
+/** For plugins that send past the composer, such as FDX Grill; see `Instance.take`. */
+const BRIDGE_KEY = "__fdxNoterBridge_v1";
 /** Rows seen this long ago are forgotten; they are long past binding. */
 const SEEN_TTL_MS = 10 * 60_000;
 type AttachmentItem = PluginAttachmentItem;
@@ -100,6 +102,14 @@ interface Instance {
   transcribe?(audio: Payload): Promise<{ text: string } | { error: string }>;
   saveImage?(image: Payload): Promise<{ path: string } | { error: string }>;
   focusComposer?(agentId: string): void;
+  /** Hands the pending notes to another sender and pins them to its message. */
+  take?(agentId: string, messageId: string): TakenNotes | null;
+}
+
+interface TakenNotes {
+  /** As Paseo itself builds them from the composer's chips. */
+  attachments: object[];
+  restore(): void;
 }
 
 interface Shared {
@@ -428,9 +438,13 @@ function startUi(state: Shared): void {
     unsubscribeRows();
   };
   rows.refresh();
+  (globalThis as unknown as Record<string, unknown>)[BRIDGE_KEY] = {
+    take: (agentId: string, messageId: string) => ownerOf(state, agentId)?.take?.(agentId, messageId) ?? null,
+  };
 }
 
 function stopUi(state: Shared): void {
+  delete (globalThis as unknown as Record<string, unknown>)[BRIDGE_KEY];
   state.updateSummary = undefined;
   state.summaryStyle?.remove();
   state.summaryStyle = null;
@@ -644,6 +658,39 @@ export function installAnnotations(client: PluginClientContext) {
       return composer.attachments
         .filter((chip) => chip.sourceId === SOURCE_ID)
         .map((chip) => ({ identifier: chip.item.identifier, title: chip.item.title }));
+    },
+    take(agentId, messageId) {
+      const composer = composerOf(agentId);
+      const items = composer?.attachments.filter((chip) => chip.sourceId === SOURCE_ID).map((chip) => chip.item) ?? [];
+      if (!composer || !items.length) return null;
+      const ids = items.map((item) => item.id);
+      // Recorded before the chips go, so the message id is pinned without waiting for its row.
+      state.sent?.record(ids.flatMap((id) => state.store.get(id) ?? []));
+      state.sent?.bindQueued(agentId, messageId, ids);
+      for (const itemId of ids) composer.removeAttachment({ sourceId: SOURCE_ID, itemId });
+      sync(agentId);
+      return {
+        attachments: items.map((item) => ({
+          type: "text",
+          mimeType: "text/plain",
+          title: `${item.identifier} ${item.title}`,
+          text: item.text,
+          externalResource: {
+            provider: "fdx-noter",
+            providerLabel: client.i18n.t(messages, "source.title"),
+            resourceType: item.resourceType,
+            id: item.id,
+            identifier: item.identifier,
+            title: item.title,
+            url: item.url,
+          },
+        })),
+        restore() {
+          const target = composerOf(agentId);
+          for (const item of items) target?.addAttachment({ sourceId: SOURCE_ID, item });
+          sync(agentId);
+        },
+      };
     },
   };
 

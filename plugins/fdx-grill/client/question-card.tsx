@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
 import { answerSummaryChip, isQuestionAnswered, type QuestionAnswer } from "../shared/answers";
 import type { GrillQuestion } from "../shared/contract";
+import { annotatable } from "./annotatable";
 import { withAlpha } from "./color";
 import { CompactMarkdown } from "./compact-markdown";
 import { messages } from "./i18n";
@@ -79,6 +80,7 @@ export function QuestionCard({
 
   return (
     <View
+      {...annotatable(`${question.id} ${question.title}`)}
       style={{
         borderTopWidth: first ? 0 : 1,
         borderColor: c.border,
@@ -90,9 +92,9 @@ export function QuestionCard({
       {collapsed ? (
         <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 9 }}>
           <Icon name={selected ? "CircleCheck" : "MessageSquare"} color={color} size={15} />
+          {/* Text inside a <button> cannot be selected; the chevron is the accessible control. */}
           <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={toggleLabel}
+            focusable={false}
             onPress={() => setExpanded(true)}
             style={{ flex: 1, minWidth: 0, gap: 3 }}
           >

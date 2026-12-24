@@ -2,7 +2,7 @@ import type { QuoteContext } from "../../shared/format";
 import { labelDigit, labelIndexForDigit, sameLabel, toneOf, type NoteLabel } from "../../shared/labels";
 import type { NoterPrefs } from "../../shared/settings";
 import { captureAnchor, type Anchor } from "../anchor";
-import { buildQuoteContext } from "../context";
+import { buildQuoteContext, withSection } from "../context";
 import { normalizeComment } from "../edit-plan";
 import {
   appendDictation,
@@ -29,6 +29,7 @@ import {
   paletteFor,
   replyOf,
   rowIndexOf,
+  sectionOf,
   visibleAgentIds,
 } from "./host";
 import { extractBlocks, indexText, offsetIn } from "./text";
@@ -1277,7 +1278,7 @@ function readSelection(ignore: any, callbacks: SelectionCallbacks): Pending | nu
   const from = offsetIn(reply.root, range.startContainer, range.startOffset);
   const to = offsetIn(reply.root, range.endContainer, range.endOffset);
   const rangeText = String(range.toString());
-  const context = buildQuoteContext(extractBlocks(index), index.text, from, to);
+  const context = withSection(buildQuoteContext(extractBlocks(index), index.text, from, to), sectionOf(reply.root));
 
   return {
     capture: {

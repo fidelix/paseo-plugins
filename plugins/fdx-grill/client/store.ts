@@ -16,6 +16,8 @@ export interface LocalSubmittedRecord {
   readonly totalCount: number;
   readonly preview: string;
   readonly payload: string;
+  /** What was sent, so "Answer again" starts from it instead of from nothing. */
+  readonly answers?: RoundAnswers;
 }
 
 export interface AgentGrillState {
@@ -229,8 +231,24 @@ export function markRoundSubmittedInStore(
       drafts: nextDrafts,
       submitted: {
         ...prev.submitted,
-        [roundId]: record,
+        [roundId]: { ...record, answers: prev.drafts[roundId] },
       },
+    };
+  });
+}
+
+/** Puts a sent round's answers back as a draft, unless the user already started a new one. */
+export function reopenRoundInStore(hostId: string, agentId: string, roundId: string): void {
+  updateAgentState(agentKey(hostId, agentId), (prev) => {
+    const answers = prev.drafts[roundId] ?? prev.submitted[roundId]?.answers;
+    if (!answers) return prev;
+    const detachedRounds = { ...prev.detachedRounds };
+    delete detachedRounds[roundId];
+    return {
+      ...prev,
+      activeDraftRoundId: roundId,
+      detachedRounds,
+      drafts: { ...prev.drafts, [roundId]: answers },
     };
   });
 }

@@ -22,6 +22,6 @@ FDX Grill gives Paseo agents a dedicated `grill_round` tool so grill rounds alwa
 ## Data access
 
 - Injects the `grill_round` tool and a short grilling-only system prompt rule into interactive agents via `agent.open.before`.
-- Uses `agent.turn.after` on the daemon to append the interactive card to the agent's timeline, and `agent.turn.before` to retire unanswered grill cards as `superseded` when the conversation moves on, storing round status in `agent.metadata` (`fdxGrill.active`, `fdxGrill.submitted`).
+- Uses `agent.turn.after` on the daemon to append the interactive card to the agent's timeline, and `agent.turn.before` to retire unanswered grill cards as `superseded` when you move the conversation on (messages from Paseo or other agents leave the round open), storing round status in `agent.metadata` (`fdxGrill.active`, `fdxGrill.submitted`).
 - Stores preferences (`outputFormat`, `autoCollapseAnswered`, `autoAttachToPrompt`) per device via Paseo plugin settings.
 - Contacts no external service outside Paseo and performs no background LLM calls.

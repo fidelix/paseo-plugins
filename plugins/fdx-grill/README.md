@@ -10,6 +10,9 @@ Turns grill rounds in Paseo conversations into deterministic, interactive cards 
 - **Ultra-compact or JSON output**:
   - Compact: `Q34 - A`, `Q35 - B (note)`, `Q36 - 30 days`
   - JSON: `{ "Q34": "A", "Q35": { "choice": "B", "note": "..." }, "Q36": "30 days" }`
+- **Selectable text**: drag over any question or option to copy it; a click still picks the option
+- **Interruptions keep your answers**: a pull request update or another agent's message can start a turn while you answer; the round stays open. **Answer again** on a sent round starts from the answers you sent
+- **Works with FDX Noter**: when both are installed, select text in a question to attach a note, and **Send** takes your waiting notes along with the answers
 
 ## Triggering a round
 

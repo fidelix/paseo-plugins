@@ -23,6 +23,7 @@ export const BEFORE_BUDGET = 70;
 export const AFTER_BUDGET = 80;
 const MAX_SECTION_DEPTH = 2;
 const MAX_HEADING_CHARS = 50;
+const MAX_SECTION_CHARS = 120;
 const WORD_SNAP = 15;
 
 export function countOccurrences(
@@ -84,6 +85,12 @@ export function buildQuoteContext(
   const after = collectAfter(blocks, lastIdx, to);
   if (!section && !before && !after && !match) return null;
   return { section, before, after, match };
+}
+
+/** Names the part of a plugin row the quote came from. Even a long quote needs it: the reply text may not hold it. */
+export function withSection(context: QuoteContext | null, section: string | null): QuoteContext | null {
+  if (!section) return context;
+  return { ...(context ?? { before: "", after: "", match: null }), section: clipEnd(collapse(section), MAX_SECTION_CHARS) };
 }
 
 function findSectionPath(blocks: readonly ReplyBlock[], startBlockIndex: number): string | null {
