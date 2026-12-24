@@ -28,13 +28,16 @@ import {
   type GrillCardData,
   type GrillOutputFormat,
 } from "../shared/contract";
+import { NOT_SELECTABLE, SELECTABLE } from "./annotatable";
 import { withAlpha } from "./color";
 import { messages } from "./i18n";
+import { sendWithNotes } from "./noter";
 import { QuestionCard } from "./question-card";
 import {
   clearRoundDraftInStore,
   markRoundSubmittedInStore,
   registerRenderedRound,
+  reopenRoundInStore,
   selectChoiceInStore,
   setFormatOverrideInStore,
   setNoteInStore,
@@ -61,6 +64,7 @@ function makeStyles(theme: Theme, allDone: boolean, compact: boolean) {
       borderColor: allDone ? withAlpha(c.statusSuccess, 0.38, c.border) : withAlpha(c.accent, 0.25, c.border),
       backgroundColor: c.surface1,
       overflow: "hidden",
+      ...SELECTABLE,
     } satisfies ViewStyle,
     header: {
       flexDirection: "row",
@@ -101,6 +105,7 @@ function makeStyles(theme: Theme, allDone: boolean, compact: boolean) {
       color: c.statusWarning,
     },
     headerControls: {
+      ...NOT_SELECTABLE,
       flexDirection: "row",
       alignItems: "center",
       gap: 5,
@@ -343,10 +348,12 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
   const isNewestSeen = !grillState.newestRoundId || grillState.newestRoundId === card.roundId;
 
   const isSubmitted = Boolean(localSubmitted || submittedMeta?.status === "submitted");
-  const isSuperseded = !isSubmitted && submittedMeta?.status === "superseded";
+  // Answers still waiting to go out keep their round open, whatever turn came in between.
+  const hasWaitingAnswers = !detached && countAnswered(card.questions, answers) > 0;
+  const isSuperseded = !isSubmitted && submittedMeta?.status === "superseded" && !hasWaitingAnswers;
   const isExplicitActive = activeMeta?.roundId === card.roundId;
   const isLatestUnsettled = !activeMeta && !isSubmitted && !isSuperseded && isNewestSeen;
-  const isNaturallyActive = !isSubmitted && !isSuperseded && (isExplicitActive || isLatestUnsettled);
+  const isNaturallyActive = !isSubmitted && !isSuperseded && (isExplicitActive || isLatestUnsettled || hasWaitingAnswers);
   const active = isNaturallyActive || reopened;
 
   const totalCount = card.questions.length;
@@ -575,7 +582,7 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
             [GRILL_SUBMITTED_METADATA_KEY]: nextSubmitted as Record<string, never>,
           })
           .catch(() => undefined),
-        agentRef.send(messageToSend),
+        sendWithNotes(agentRef, agentId, messageToSend),
       ]);
 
       markRoundSubmittedInStore(host.id, agentId, card.roundId, {
@@ -885,7 +892,10 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
             <View style={styles.footerActions}>
               <Pressable
                 accessibilityRole="button"
-                onPress={() => setReopened(true)}
+                onPress={() => {
+                  reopenRoundInStore(host.id, agentId, card.roundId);
+                  setReopened(true);
+                }}
                 style={(press: Interaction) =>
                   styles.btn("secondary", { hovered: !!press.hovered, pressed: press.pressed, disabled: false })
                 }

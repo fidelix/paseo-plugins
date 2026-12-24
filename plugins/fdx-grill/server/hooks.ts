@@ -20,20 +20,59 @@ import {
   markRoundAppended,
 } from "./grill-tool";
 
+/** Waits between reads of the timeline: the hook fires just before the turn's prompt is stored. */
+const PROMPT_READ_DELAYS_MS = [0, 100, 400, 1500, 4000];
+
+/** Paseo stores prompts from other agents, schedules and pull request updates as these tool calls. */
+const SYNTHETIC_PROMPT = /^paseo-(?:agent-message|change-request|system):/;
+
+/** Whether a person started this turn. An unknown origin counts as no: it must not close a round. */
+async function startedByUser(
+  agentId: string,
+  turnId: string | null,
+  paseo: PluginHookContext["paseo"],
+  delays: readonly number[],
+): Promise<boolean> {
+  if (!turnId) return false;
+  for (const delay of delays) {
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    try {
+      const page = await paseo.agents.ref(agentId).timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true });
+      const items = (page?.entries ?? []).filter((entry) => entry.turnId === turnId).map((entry) => entry.item);
+      if (items.some((item) => item.type === "user_message")) return true;
+      if (items.some((item) => item.type === "tool_call" && SYNTHETIC_PROMPT.test(item.callId))) return false;
+    } catch {
+      // Try again: the next read may succeed.
+    }
+  }
+  return false;
+}
+
 /**
  * When the user sends a new turn while a grill round is active (and hasn't already been marked
  * `submitted` by the card), retire the active grill card as `superseded` so older rounds collapse.
+ * Turns started by Paseo or another agent leave the round open: the user may be halfway through it.
  */
 export async function handleTurnBefore(
   event: PluginHookPayload<"agent.turn.before">,
   { paseo }: PluginHookContext,
+  delays: readonly number[] = PROMPT_READ_DELAYS_MS,
 ): Promise<void> {
   if (event.agent.background) return;
   const active = readActiveGrill(event.agent.metadata);
   if (!active) return;
+  if (!(await startedByUser(event.agent.id, event.turnId, paseo, delays))) return;
 
-  const existing = readSubmittedRound(event.agent.metadata, active.roundId);
-  const rawSubmitted = event.agent.metadata[GRILL_SUBMITTED_METADATA_KEY];
+  // The card may have recorded its answers, or a new round may have opened, while we waited.
+  let metadata: Readonly<Record<string, unknown>> = event.agent.metadata;
+  try {
+    metadata = (await paseo.agents.ref(event.agent.id).refresh())?.agent.metadata ?? metadata;
+  } catch {
+    // Fall back to the metadata the hook received.
+  }
+  const current = readActiveGrill(metadata);
+  const existing = readSubmittedRound(metadata, active.roundId);
+  const rawSubmitted = metadata[GRILL_SUBMITTED_METADATA_KEY];
   const submittedMap: Record<string, SubmittedRoundMeta> =
     rawSubmitted && typeof rawSubmitted === "object" && !Array.isArray(rawSubmitted)
       ? { ...(rawSubmitted as unknown as Record<string, SubmittedRoundMeta>) }
@@ -58,7 +97,7 @@ export async function handleTurnBefore(
 
   try {
     await paseo.agents.ref(event.agent.id).setMetadata({
-      [GRILL_ACTIVE_METADATA_KEY]: null,
+      ...(!current || current.roundId === active.roundId ? { [GRILL_ACTIVE_METADATA_KEY]: null } : {}),
       [GRILL_SUBMITTED_METADATA_KEY]: submittedMap as unknown as Record<string, { status: string; at: string }>,
     });
   } catch {

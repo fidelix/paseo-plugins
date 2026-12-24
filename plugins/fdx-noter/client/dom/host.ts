@@ -41,6 +41,13 @@ const PLUGIN_ROW = '[data-plugin-row="true"]';
  * `<Markdown>`. Part of the host's copy serialization.
  */
 const PLUGIN_MARKDOWN = "[data-paseo-markdown-image-sources]";
+/**
+ * Not Paseo's: another plugin marks a quotable part of its own row with
+ * `data-annotatable="true"`, controls included, and may name it for the agent
+ * with `data-annotatable-section`. FDX Grill marks each question.
+ */
+const ANNOTATABLE = '[data-annotatable="true"]';
+const ANNOTATABLE_SECTION_ATTRIBUTE = "data-annotatable-section";
 /** Content the host's copy handler skips. */
 const MARKDOWN_IGNORE = '[data-paseo-markdown-ignore="true"]';
 /** A split-view pane; its tab row names the agent whose chat it shows. */
@@ -103,8 +110,8 @@ export function isVisible(element: any): boolean {
  * The reply bodies of one chat row, in document order. A row that marks its
  * bodies as `assistant-message` (a plain reply, or a plugin row that marks each
  * part) is taken at its word, so a widget's own Markdown stays out, even when
- * the marked parts are collapsed. A plugin row without those marks offers its rendered Markdown, minus sent user
- * messages, controls, ignored content, hidden parts, and Markdown nested inside
+ * the marked parts are collapsed. A plugin row without those marks offers its
+ * `ANNOTATABLE` parts and its rendered Markdown, minus sent user messages, controls, ignored content, hidden parts, and Markdown nested inside
  * another body. Content of another row nested in this one never counts.
  */
 function replyRootsIn(row: any): any[] {
@@ -115,7 +122,7 @@ function replyRootsIn(row: any): any[] {
   const marked = (Array.from(row.querySelectorAll(ASSISTANT_MESSAGE)) as any[]).filter(own);
   let candidates = marked.filter(isVisible);
   if (marked.length === 0 && row.matches(PLUGIN_ROW)) {
-    candidates = (Array.from(row.querySelectorAll(PLUGIN_MARKDOWN)) as any[]).filter(
+    candidates = (Array.from(row.querySelectorAll(`${ANNOTATABLE}, ${PLUGIN_MARKDOWN}`)) as any[]).filter(
       (element) =>
         own(element) &&
         isVisible(element) &&
@@ -125,6 +132,11 @@ function replyRootsIn(row: any): any[] {
     );
   }
   return candidates.filter((element) => !candidates.some((other) => other !== element && other.contains(element)));
+}
+
+/** What the plugin that drew this body calls it, or null. */
+export function sectionOf(root: any): string | null {
+  return root.getAttribute(ANNOTATABLE_SECTION_ATTRIBUTE)?.trim() || null;
 }
 
 /** The reply a node belongs to: its row and the reply body holding it. */
@@ -398,7 +410,9 @@ export function codeOf(range: any): { language: string | null } | null {
 
 /** Innermost block element holding `node` inside `root`, or null when none matches. */
 export function blockOf(node: any, root: any): any | null {
-  const block = elementOf(node)?.closest(BLOCK) ?? null;
+  // Outside Markdown a plugin draws plain React Native text; its outer element carries `dir`.
+  const selector = root.matches?.(ANNOTATABLE) ? `${BLOCK},[dir]` : BLOCK;
+  const block = elementOf(node)?.closest(selector) ?? null;
   return block && block !== root && root.contains(block) ? block : null;
 }
 

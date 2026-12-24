@@ -60,6 +60,7 @@
 | [CIR-005](cir/CIR-005-chip-hover-preview-edit-delete-and-tray-cap.md) | 인용 칩·보낸 카드 호버 프리뷰, 수정 모드 삭제 및 되돌리기, 트레이 2줄 상한 | 2026-12-10 |
 | [CIR-006](cir/CIR-006-chip-click-without-external-protocol-prompt.md) | 인용 칩 클릭 시 외부 프로토콜 허용 창 제거 | 2026-12-14 |
 | [CIR-007](cir/CIR-007-timeline-plugin-row-quotes.md) | 타임라인 변환 플러그인이 대체한 답변의 인용 지원 | 2026-12-15 |
+| [CIR-015](cir/CIR-015-plugin-cooperation.md) | Notes on FDX Grill questions, sent with its answers | 2026-12-22 |
 | [CIR-014](cir/CIR-014-note-scroll.md) | Keep notes inside the chat on scroll | 2026-12-21 |
 | [CIR-013](cir/CIR-013-enter-focus.md) | Return to the prompt on Enter | 2026-12-21 |
 | [CIR-012](cir/CIR-012-dictation-pause.md) | Configurable dictation pause | 2026-12-21 |

@@ -6,6 +6,7 @@ import {
   buildQuoteContext,
   countOccurrences,
   shouldIncludeContext,
+  withSection,
   type ReplyBlock,
 } from "../client/context.ts";
 
@@ -190,4 +191,14 @@ test("countOccurrences and shouldIncludeContext handle edge cases", () => {
   assert.equal(shouldIncludeContext("line1\nline2", null), false);
   assert.equal(shouldIncludeContext("line1\nline2", { index: 1, total: 2 }), true);
   assert.equal(shouldIncludeContext("짧은 구절", null), true);
+});
+
+test("a plugin row's part names the section, even for a long quote", () => {
+  assert.equal(withSection(null, null), null);
+  assert.deepEqual(withSection(null, "Q3  Where to store it?"), {
+    section: "Q3 Where to store it?", before: "", after: "", match: null,
+  });
+  const context = { section: null, before: "a", after: "b", match: null };
+  assert.equal(withSection(context, null), context);
+  assert.deepEqual(withSection(context, "Q3"), { ...context, section: "Q3" });
 });
