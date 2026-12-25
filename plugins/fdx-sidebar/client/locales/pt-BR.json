@@ -143,6 +143,8 @@
     "archiveDetachAgents_other": "{{count}} subagentes serão desanexados"
   },
   "workspaceMenu": {
+    "forceArchive": "Arquivar mesmo assim",
+    "forceArchiveTitle": "Arquivar mesmo com avisos?",
     "fallbackTitle": "Espaço de trabalho",
     "renameTitle": "Renomear espaço",
     "archiveTitle": "Arquivar",
@@ -275,6 +277,7 @@
     "showStage": "Barra de progresso do lifecycle"
   },
   "bulkArchive": {
+    "retry": "Repetir falhas",
     "title": "Arquivar workspaces em {{name}}",
     "fallbackTitle": "Arquivar workspaces",
     "filter": "Filtrar por título ou branch",

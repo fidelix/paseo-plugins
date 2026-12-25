@@ -128,6 +128,8 @@
     "group": "Aún no hay proyectos"
   },
   "workspaceMenu": {
+    "forceArchive": "Archivar de todos modos",
+    "forceArchiveTitle": "¿Archivar pese a los avisos?",
     "fallbackTitle": "Espacio de trabajo",
     "renameTitle": "Renombrar espacio",
     "archiveTitle": "Archivar espacio",
@@ -259,6 +261,7 @@
     "showStage": "Barra de progreso del ciclo de vida"
   },
   "bulkArchive": {
+    "retry": "Reintentar fallidos",
     "title": "Archivar espacios de trabajo en {{name}}",
     "fallbackTitle": "Archivar espacios de trabajo",
     "filter": "Filtrar por título o rama",

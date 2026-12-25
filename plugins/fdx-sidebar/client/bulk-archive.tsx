@@ -3,7 +3,7 @@ import { type WorkspaceRef, usePaseo, useWorkspace, useWorkspaces } from "@getpa
 import { FlatList, Icon, Modal, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { archiveMany } from "./archive-many";
+import { archiveMany, type ArchiveTarget as Target } from "./archive-many";
 import { Button } from "./group-editor";
 import { useT } from "./i18n";
 import { useSidebarIndicator } from "./indicator-context";
@@ -178,13 +178,9 @@ function ChipButton({ label, onPress, theme }: { label: string; onPress(): void;
   );
 }
 
-interface Target {
-  ref: WorkspaceRef;
-  title: string;
-}
 type Run =
   | { phase: "running"; total: number; finished: number; cancelling: boolean }
-  | { phase: "summary"; total: number; archived: number; cancelled: number; failures: readonly { title: string; error: string }[] };
+  | { phase: "summary"; total: number; archived: number; cancelled: number; failures: readonly (Target & { error: string })[] };
 
 function BulkArchiveBody({
   project,
@@ -331,8 +327,8 @@ function BulkArchiveBody({
     setManual(new Set(keys));
   };
 
-  const archive = async () => {
-    const targets: Target[] = [...selected].map((key) => ({ ref: model.refs.get(key)!, title: model.titles.get(key) ?? key }));
+  const archive = async (retry?: readonly Target[]) => {
+    const targets: readonly Target[] = retry ?? [...selected].map((key) => ({ ref: model.refs.get(key)!, title: model.titles.get(key) ?? key }));
     if (targets.length === 0) return;
     cancelRef.current = false;
     const total = targets.length;
@@ -395,6 +391,11 @@ function BulkArchiveBody({
             <Text style={{ color: theme.colors.statusDanger, fontSize: 12, fontWeight: "600" }}>
               {t("bulkArchive.summaryFailed", { count: run.failures.length })}
             </Text>
+            <Button
+              label={t(run.failures.some((failure) => failure.warning) ? "workspaceMenu.forceArchive" : "bulkArchive.retry")}
+              onPress={() => void archive(run.failures)}
+              theme={theme}
+            />
             {run.failures.map((failure, index) => (
               <Text key={index} style={{ color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 16 }}>
                 {failure.title}: {failure.error}

@@ -1,3 +1,4 @@
+import { archiveOne, ArchiveWarning } from "./archive";
 import type { PluginTheme, PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import type { WorkspaceRef } from "@getpaseo/plugin/client";
 import { usePaseo, useWorkspace, useWorkspaces } from "@getpaseo/plugin/client";
@@ -14,7 +15,6 @@ import { Button } from "./group-editor";
 import {
   archiveWorkspacePromoteChildren,
   archiveWorkspaceWithDescendants,
-  detachLocalSubAgents,
   isWorkspaceNodeRunning,
   setWorkspaceParentMetadata,
 } from "./hierarchy-actions";
@@ -292,6 +292,9 @@ export function WorkspaceActionsMenu({
   );
   const registeredActions = useWorkspaceActions(extensionCtx);
 
+  const [retry, setRetry] = useState<ArchiveWarning>();
+  const treeRetry = retry?.scope.startsWith("tree:") ? retry : undefined;
+  const singleRetry = treeRetry ? undefined : retry;
   const [page, setPage] = useState<WorkspaceMenuPage>(initialPage);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -303,6 +306,7 @@ export function WorkspaceActionsMenu({
     setPage(initialPage);
     setBusy(false);
     setError(null);
+    setRetry(undefined);
     setQuery("");
     setParentQuery("");
   }, [reference, initialPage]);
@@ -346,9 +350,6 @@ export function WorkspaceActionsMenu({
     });
   }, [reference, forestNode, forest, maxDepth, parentQuery]);
 
-  const attachedSubAgents = reference
-    ? (localAgentSummaries.get(reference.key)?.attachedSubAgents ?? [])
-    : [];
   const descendantCount = forestNode?.descendantCount ?? 0;
   const archivePlan = useMemo(
     () =>
@@ -365,16 +366,19 @@ export function WorkspaceActionsMenu({
   const handle = () => paseo.workspaces.ref(reference!);
   const goTo = (next: WorkspaceMenuPage) => {
     setError(null);
+    setRetry(undefined);
     setPage(next);
   };
 
   const run = async (action: () => Promise<unknown>, closeAfter: boolean) => {
     setBusy(true);
     setError(null);
+    setRetry(undefined);
     try {
       await action();
       if (closeAfter) onClose();
     } catch (failure) {
+      if (failure instanceof ArchiveWarning) setRetry(failure);
       setError(errorText(failure));
     } finally {
       setBusy(false);
@@ -705,12 +709,13 @@ export function WorkspaceActionsMenu({
             <ArchiveChoiceRow
               icon="Archive"
               label={t("hierarchy.archiveOnlyTitle")}
-              detail={t("hierarchy.archiveKeepChildren", { count: descendantCount })}
+              danger={!!singleRetry}
+              detail={singleRetry ? t("workspaceMenu.forceArchive") : t("hierarchy.archiveKeepChildren", { count: descendantCount })}
               count={1}
               disabled={busy}
               onPress={() =>
                 void run(
-                  () => archiveWorkspacePromoteChildren(paseo, forestNode, attachedSubAgents),
+                  () => archiveWorkspacePromoteChildren(paseo, forestNode, singleRetry),
                   true,
                 )
               }
@@ -724,7 +729,7 @@ export function WorkspaceActionsMenu({
                   : t("hierarchy.archiveSubtreeTitle")
               }
               detail={
-                archivePlan.toArchive.length === 0
+                treeRetry ? t("workspaceMenu.forceArchive") : archivePlan.toArchive.length === 0
                   ? t("hierarchy.archiveAllRunning")
                   : archivePlan.skippedRunning.length > 0
                     ? t("hierarchy.archiveRunningKept", { count: archivePlan.skippedRunning.length })
@@ -739,6 +744,7 @@ export function WorkspaceActionsMenu({
                     paseo,
                     forestNode,
                     localAgentSummaries,
+                    treeRetry,
                   );
                   if (outcome.skippedRunning > 0) {
                     toast.show(
@@ -753,26 +759,7 @@ export function WorkspaceActionsMenu({
               }
               theme={theme}
             />
-            {attachedSubAgents.length > 0 ? (
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 6,
-                  marginTop: 4,
-                  paddingTop: 6,
-                  paddingBottom: 2,
-                  paddingHorizontal: 10,
-                  borderTopWidth: 1,
-                  borderTopColor: theme.colors.border,
-                }}
-              >
-                <Icon name="Unlink" color={theme.colors.foregroundMuted} size={11} />
-                <Text numberOfLines={1} style={{ flex: 1, color: theme.colors.foregroundMuted, fontSize: 11, lineHeight: 14 }}>
-                  {t("hierarchy.archiveDetachAgents", { count: attachedSubAgents.length })}
-                </Text>
-              </View>
-            ) : null}
+
           </View>
         ) : (
           <View style={{ gap: 10, paddingHorizontal: 8, paddingTop: 4, paddingBottom: 6 }}>
@@ -784,27 +771,16 @@ export function WorkspaceActionsMenu({
                 {t("workspaceMenu.archiveHint")}
               </Text>
             </View>
-            {attachedSubAgents.length > 0 ? (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <Icon name="Unlink" color={theme.colors.foregroundMuted} size={11} />
-                <Text numberOfLines={1} style={{ flex: 1, color: theme.colors.foregroundMuted, fontSize: 11, lineHeight: 14 }}>
-                  {t("hierarchy.archiveDetachAgents", { count: attachedSubAgents.length })}
-                </Text>
-              </View>
-            ) : null}
+
             <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
               <Button label={t("common.cancel")} onPress={onClose} theme={theme} />
               <Button
-                label={t("workspaceMenu.archive")}
+                label={t(singleRetry ? "workspaceMenu.forceArchive" : "workspaceMenu.archive")}
                 tone="danger"
                 disabled={busy}
                 onPress={() =>
                   void run(async () => {
-                    if (attachedSubAgents.length > 0) {
-                      await detachLocalSubAgents(paseo, attachedSubAgents);
-                    }
-                    const result = await handle().archive();
-                    if (result.error) throw new Error(result.error);
+                    await archiveOne(paseo, reference!, singleRetry);
                   }, true)
                 }
                 theme={theme}

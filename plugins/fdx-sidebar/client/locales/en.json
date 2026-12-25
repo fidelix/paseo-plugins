@@ -228,6 +228,8 @@
     "group": "No projects yet"
   },
   "workspaceMenu": {
+    "forceArchive": "Archive anyway",
+    "forceArchiveTitle": "Archive with warnings?",
     "fallbackTitle": "Workspace",
     "renameTitle": "Rename workspace",
     "archiveTitle": "Archive",
@@ -379,6 +381,7 @@
     "showStage": "Lifecycle progress bar"
   },
   "bulkArchive": {
+    "retry": "Retry failed",
     "title": "Archive workspaces in {{name}}",
     "fallbackTitle": "Archive workspaces",
     "filter": "Filter by title or branch",
