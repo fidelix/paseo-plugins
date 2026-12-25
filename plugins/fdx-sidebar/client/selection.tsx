@@ -4,6 +4,7 @@ import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { archiveMany } from "./archive-many";
+import { askForceArchive } from "./force-archive";
 import { useT } from "./i18n";
 import { byIndicator } from "./workspace-status";
 import { canMarkRead, canMarkUnread, markRead, markUnread, readStateAvailable } from "./read-state";
@@ -201,11 +202,14 @@ export function SelectionBar({
     void archiveMany(paseo, targets, (done) => setProgress({ done, total: count })).then(({ archived, failures }) => {
       setProgress(null);
       if (archived > 0) toast.show(t("bulkArchive.archivedToast", { count: archived }), { variant: "success" });
-      if (failures.length > 0) {
-        const first = failures[0]!;
-        toast.show(t("selection.failed", { count: failures.length, title: first.title, error: first.error }), { variant: "error" });
+      const blocked = failures.filter((failure) => failure.warning);
+      const failed = failures.filter((failure) => !failure.warning);
+      askForceArchive(blocked, failed.length > 0 ? undefined : onExit);
+      if (failed.length > 0) {
+        const first = failed[0]!;
+        toast.show(t("selection.failed", { count: failed.length, title: first.title, error: first.error }), { variant: "error" });
       }
-      onExit();
+      if (!failures.length) onExit();
     });
   };
   const muted = theme.colors.foregroundMuted;

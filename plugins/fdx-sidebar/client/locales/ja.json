@@ -128,6 +128,8 @@
     "group": "プロジェクトはまだありません"
   },
   "workspaceMenu": {
+    "forceArchive": "それでもアーカイブ",
+    "forceArchiveTitle": "警告がありますがアーカイブしますか？",
     "fallbackTitle": "ワークスペース",
     "renameTitle": "ワークスペース名を変更",
     "archiveTitle": "ワークスペースをアーカイブ",
@@ -259,6 +261,7 @@
     "showStage": "ライフサイクル進行状況バー"
   },
   "bulkArchive": {
+    "retry": "失敗分を再試行",
     "title": "{{name}} のワークスペースをアーカイブ",
     "fallbackTitle": "ワークスペースをアーカイブ",
     "filter": "タイトルまたはブランチで絞り込み",

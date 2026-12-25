@@ -128,6 +128,8 @@
     "group": "暂无项目"
   },
   "workspaceMenu": {
+    "forceArchive": "仍要归档",
+    "forceArchiveTitle": "有警告，仍要归档吗？",
     "fallbackTitle": "工作区",
     "renameTitle": "重命名工作区",
     "archiveTitle": "归档工作区",
@@ -259,6 +261,7 @@
     "showStage": "生命周期进度条"
   },
   "bulkArchive": {
+    "retry": "重试失败项",
     "title": "归档 {{name}} 中的工作区",
     "fallbackTitle": "归档工作区",
     "filter": "按标题或分支筛选",

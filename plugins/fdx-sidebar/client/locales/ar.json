@@ -132,6 +132,8 @@
     "group": "لا توجد مشاريع بعد"
   },
   "workspaceMenu": {
+    "forceArchive": "الأرشفة على أي حال",
+    "forceArchiveTitle": "هل تريد الأرشفة رغم التحذيرات؟",
     "fallbackTitle": "مساحة العمل",
     "renameTitle": "إعادة تسمية مساحة العمل",
     "archiveTitle": "أرشفة مساحة العمل",
@@ -275,6 +277,7 @@
     "showStage": "شريط تقدم دورة الحياة"
   },
   "bulkArchive": {
+    "retry": "إعادة محاولة الفاشلة",
     "title": "أرشفة مساحات العمل في {{name}}",
     "fallbackTitle": "أرشفة مساحات العمل",
     "filter": "تصفية حسب العنوان أو الفرع",

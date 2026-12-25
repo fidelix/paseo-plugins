@@ -74,6 +74,7 @@ import {
 import { type SidebarForestNode, useSidebarForest } from "./use-project-forest";
 import { ProjectMenu, type ProjectMenuTarget } from "./project-menu";
 import { BulkArchiveModal } from "./bulk-archive";
+import { ForceArchiveModal } from "./force-archive";
 import { applyStoredOrder, moveKey } from "../shared/pinned-order";
 import { usePinnedOrder } from "./pinned-order";
 import { useWorkspaceOrder } from "./workspace-order";
@@ -2708,6 +2709,7 @@ function SidebarBody({ active, navigation, theme }: PluginSidebarViewProps) {
         }}
         theme={theme}
       />
+      <ForceArchiveModal theme={theme} />
       <BulkArchiveModal
         project={archivingMany}
         activeKey={activeKey}

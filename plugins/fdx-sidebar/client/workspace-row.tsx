@@ -14,6 +14,8 @@ import {
 } from "../shared/display-settings";
 import type { ExtensionTone, WorkspaceMetaItem } from "../shared/extension-api";
 import { EMPTY_FDX_METADATA } from "../shared/metadata-keys";
+import { archiveOne, ArchiveWarning } from "./archive";
+import { askForceArchive } from "./force-archive";
 import { ChildrenSummaryChip, InlineFamilyRollup } from "./children-chip";
 import { useWorkspaceMetaItems } from "./extension-api";
 import { HostTag } from "./host-tag";
@@ -525,19 +527,15 @@ function HoverActions({
     }
     if (timer.current) clearTimeout(timer.current);
     setConfirming(false);
-    paseo.workspaces
-      .ref(reference)
-      .archive()
-      .then(
-        (result) => {
-          if (result.error) toast.show(t("row.archiveFailed", { error: result.error }), { variant: "error" });
-        },
-        (failure: unknown) =>
-          toast.show(
-            t("row.archiveFailed", { error: failure instanceof Error ? failure.message : String(failure) }),
-            { variant: "error" },
-          ),
-      );
+    void archiveOne(paseo, reference).catch((failure: unknown) => {
+      if (failure instanceof ArchiveWarning) {
+        askForceArchive([{ ref: reference, title: name, warning: failure }]);
+        return;
+      }
+      toast.show(t("row.archiveFailed", { error: failure instanceof Error ? failure.message : String(failure) }), {
+        variant: "error",
+      });
+    });
   };
   return (
     <Animated.View

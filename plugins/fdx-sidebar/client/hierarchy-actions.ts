@@ -1,11 +1,8 @@
+import { archiveOne, inspectArchive, archiveScope, ArchiveWarning, checkArchive } from "./archive";
 import type { AgentRef, PluginPaseoApi, WorkspaceRef } from "@getpaseo/plugin/client";
 import { useEffect, useRef } from "react";
 import { planArchiveWithDescendants } from "../shared/forest-engine";
-import {
-  buildDetachParentPatch,
-  buildParentWorkspacePatch,
-  buildResetParentPatch,
-} from "../shared/metadata-keys";
+import { buildDetachParentPatch, buildParentWorkspacePatch, buildResetParentPatch } from "../shared/metadata-keys";
 import { getFdxSidebarApi } from "./extension-api";
 import type { LocalAgentSummary } from "./agent-tree";
 import type { SidebarForestNode } from "./use-project-forest";
@@ -16,32 +13,23 @@ export async function setWorkspaceParentMetadata(
   child: WorkspaceRef,
   parent: WorkspaceRef,
 ): Promise<void> {
-  await paseo.workspaces.ref(child).setMetadata(
-    buildParentWorkspacePatch(parent.id, child.hostId === parent.hostId ? null : parent.hostId),
-  );
+  await paseo.workspaces
+    .ref(child)
+    .setMetadata(buildParentWorkspacePatch(parent.id, child.hostId === parent.hostId ? null : parent.hostId));
 }
 
 /** Explicitly detaches `workspace` to root (`fdx.detached: true`) in Paseo `workspace.metadata`. */
-export async function detachWorkspaceToRoot(
-  paseo: PluginPaseoApi,
-  workspace: WorkspaceRef,
-): Promise<void> {
+export async function detachWorkspaceToRoot(paseo: PluginPaseoApi, workspace: WorkspaceRef): Promise<void> {
   await paseo.workspaces.ref(workspace).setMetadata(buildDetachParentPatch());
 }
 
 /** Clears explicit parenting overrides so Paseo's native `parentWorkspace` takes over again. */
-export async function resetWorkspaceParentMetadata(
-  paseo: PluginPaseoApi,
-  workspace: WorkspaceRef,
-): Promise<void> {
+export async function resetWorkspaceParentMetadata(paseo: PluginPaseoApi, workspace: WorkspaceRef): Promise<void> {
   await paseo.workspaces.ref(workspace).setMetadata(buildResetParentPatch());
 }
 
 /** Detaches every attached local subagent inside a workspace via `paseo.agents.ref(agent).detach()`. */
-export async function detachLocalSubAgents(
-  paseo: PluginPaseoApi,
-  subAgents: readonly AgentRef[],
-): Promise<number> {
+export async function detachLocalSubAgents(paseo: PluginPaseoApi, subAgents: readonly AgentRef[]): Promise<number> {
   let detached = 0;
   for (const agent of subAgents) {
     await paseo.agents.ref(agent).detach();
@@ -50,25 +38,33 @@ export async function detachLocalSubAgents(
   return detached;
 }
 
-/**
- * Safe parent archive option 1: "Archive only this (promote N children)".
- * 1. Detaches every direct child workspace to root (`fdx.detached: true`) so none are orphaned.
- * 2. Detaches any attached local subagents so none remain trapped.
- * 3. Archives only the target workspace.
- */
+// The daemon owns local agent lifecycle. Never detach an agent on a rejected archive.
 export async function archiveWorkspacePromoteChildren(
   paseo: PluginPaseoApi,
   node: SidebarForestNode,
-  attachedSubAgents: readonly AgentRef[],
+  retry?: ArchiveWarning,
 ): Promise<void> {
+  await archiveOne(paseo, node.workspace.reference, retry);
+  await promoteChildren(paseo, node, null);
+}
+
+async function promoteChildren(
+  paseo: PluginPaseoApi,
+  node: SidebarForestNode,
+  survivors: ReadonlyMap<string, WorkspaceRef | null> | null,
+) {
+  const failures: string[] = [];
   for (const child of node.children) {
-    await detachWorkspaceToRoot(paseo, child.workspace.reference);
+    if (survivors && !survivors.has(child.workspace.key)) continue;
+    try {
+      const parent = survivors?.get(child.workspace.key);
+      if (parent) await setWorkspaceParentMetadata(paseo, child.workspace.reference, parent);
+      else await detachWorkspaceToRoot(paseo, child.workspace.reference);
+    } catch (error) {
+      failures.push(child.workspace.title + ": " + String(error));
+    }
   }
-  if (attachedSubAgents.length > 0) {
-    await detachLocalSubAgents(paseo, attachedSubAgents);
-  }
-  const result = await paseo.workspaces.ref(node.workspace.reference).archive();
-  if (result.error) throw new Error(result.error);
+  if (failures.length) throw new Error("Archived, but could not promote " + failures.join(", "));
 }
 
 /** Returns true when a workspace or any of its live local agents is currently running/initializing. */
@@ -76,10 +72,7 @@ export function isWorkspaceNodeRunning(
   node: SidebarForestNode,
   localAgentSummaries: ReadonlyMap<string, LocalAgentSummary>,
 ): boolean {
-  return (
-    node.workspace.urgency === "running" ||
-    localAgentSummaries.get(node.workspace.key)?.hasRunningAgent === true
-  );
+  return node.workspace.urgency === "running" || localAgentSummaries.get(node.workspace.key)?.hasRunningAgent === true;
 }
 
 export interface ArchiveWithDescendantsResult {
@@ -97,30 +90,41 @@ export async function archiveWorkspaceWithDescendants(
   paseo: PluginPaseoApi,
   node: SidebarForestNode,
   localAgentSummaries: ReadonlyMap<string, LocalAgentSummary>,
+  retry?: ArchiveWarning,
 ): Promise<ArchiveWithDescendantsResult> {
-  const plan = planArchiveWithDescendants(node, (candidate) =>
-    isWorkspaceNodeRunning(candidate, localAgentSummaries),
+  const plan = planArchiveWithDescendants(node, (candidate) => isWorkspaceNodeRunning(candidate, localAgentSummaries));
+
+  const refs = plan.toArchive.map((target) => target.workspace.reference);
+  const scope = "tree:" + node.workspace.key + ":" + archiveScope(refs);
+  const blocked = await inspectArchive(refs);
+  const confirmed = checkArchive(
+    scope,
+    plan.toArchive.map((target) => target.workspace),
+    blocked,
+    retry,
   );
-
-  // Promote/re-parent surviving running descendants first so none are orphaned when a parent archives.
-  for (const promotion of plan.promotions) {
-    const child = promotion.child.workspace.reference;
-    if (promotion.newParent) await setWorkspaceParentMetadata(paseo, child, promotion.newParent.workspace.reference);
-    else await detachWorkspaceToRoot(paseo, child);
-  }
-
+  const survivors = new Map(
+    plan.promotions.map(({ child, newParent }) => [child.workspace.key, newParent?.workspace.reference ?? null]),
+  );
+  let archived = 0;
   for (const target of plan.toArchive) {
-    const attached = localAgentSummaries.get(target.workspace.key)?.attachedSubAgents ?? [];
-    for (const agent of attached) {
-      try {
-        await paseo.agents.ref(agent).detach();
-      } catch {
-        // Best-effort detach before archiving.
+    try {
+      await archiveOne(paseo, target.workspace.reference, retry, scope, confirmed);
+      archived++;
+      // Commit each promotion only after its immediate parent was archived.
+      // A later failure must leave the surviving branch attached to a live ancestor.
+      await promoteChildren(paseo, target, survivors);
+    } catch (error) {
+      if (error instanceof ArchiveWarning) {
+        throw new ArchiveWarning(
+          archived + "/" + plan.toArchive.length + " archived. " + target.workspace.title + ": " + error.message,
+          scope,
+          error.warnings,
+        );
       }
-    }
-    const result = await paseo.workspaces.ref(target.workspace.reference).archive();
-    if (result.error) {
-      throw new Error(`${target.workspace.title}: ${result.error}`);
+      throw new Error(
+        archived + "/" + plan.toArchive.length + " archived. " + target.workspace.title + ": " + String(error),
+      );
     }
   }
 
@@ -216,19 +220,14 @@ export function useRegisterHierarchyActions(callbacks: HierarchyActionCallbacks)
         group: "hierarchy",
         order: 40,
         label: (ctx) => {
-          const count =
-            latest.current.localAgentSummaries.get(ctx.workspaceKey)?.attachedSubAgents.length ?? 0;
-          return count === 1
-            ? "Detach 1 local subagent"
-            : `Detach ${count} local subagents`;
+          const count = latest.current.localAgentSummaries.get(ctx.workspaceKey)?.attachedSubAgents.length ?? 0;
+          return count === 1 ? "Detach 1 local subagent" : `Detach ${count} local subagents`;
         },
         icon: "Unlink",
         isVisible: (ctx) =>
-          (latest.current.localAgentSummaries.get(ctx.workspaceKey)?.attachedSubAgents.length ??
-            0) > 0,
+          (latest.current.localAgentSummaries.get(ctx.workspaceKey)?.attachedSubAgents.length ?? 0) > 0,
         async onSelect(ctx) {
-          const subAgents =
-            latest.current.localAgentSummaries.get(ctx.workspaceKey)?.attachedSubAgents ?? [];
+          const subAgents = latest.current.localAgentSummaries.get(ctx.workspaceKey)?.attachedSubAgents ?? [];
           if (subAgents.length === 0) return;
           const count = await detachLocalSubAgents(latest.current.paseo, subAgents);
           latest.current.onNotify(
