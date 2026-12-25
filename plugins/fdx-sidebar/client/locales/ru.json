@@ -131,7 +131,6 @@
   },
   "workspaceMenu": {
     "forceArchive": "Всё равно архивировать",
-    "forceArchiveTitle": "Архивировать, несмотря на предупреждения?",
     "fallbackTitle": "Рабочая область",
     "renameTitle": "Переименовать область",
     "archiveTitle": "Архивировать область",

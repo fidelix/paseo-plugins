@@ -229,7 +229,6 @@
   },
   "workspaceMenu": {
     "forceArchive": "Archive anyway",
-    "forceArchiveTitle": "Archive with warnings?",
     "fallbackTitle": "Workspace",
     "renameTitle": "Rename workspace",
     "archiveTitle": "Archive",

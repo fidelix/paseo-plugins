@@ -4,7 +4,7 @@ import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { archiveMany } from "./archive-many";
-import { askForceArchive } from "./force-archive";
+import { archiveStateOf, markArchiving, settleArchive, useAnyBlocked } from "./archive-state";
 import { useT } from "./i18n";
 import { byIndicator } from "./workspace-status";
 import { canMarkRead, canMarkUnread, markRead, markUnread, readStateAvailable } from "./read-state";
@@ -189,6 +189,7 @@ export function SelectionBar({
     [chosen],
   );
   const count = keys.size;
+  const blocked = useAnyBlocked(keys);
   const archive = () => {
     if (count === 0 || busy) return;
     if (!confirming) {
@@ -199,12 +200,19 @@ export function SelectionBar({
     if (timer.current) clearTimeout(timer.current);
     setConfirming(false);
     setProgress({ done: 0, total: count });
-    void archiveMany(paseo, targets, (done) => setProgress({ done, total: count })).then(({ archived, failures }) => {
+    // Rows that already show a warning are archived anyway; the others get their first attempt.
+    const accepted = targets.map((target) => {
+      const state = archiveStateOf(target.ref.key);
+      return state?.phase === "blocked" ? { ...target, warning: state.warning } : target;
+    });
+    markArchiving(targets.map((target) => target.ref.key));
+    void archiveMany(paseo, accepted, (done, target, warning) => {
+      settleArchive(target.ref.key, warning);
+      setProgress({ done, total: count });
+    }).then(({ archived, failures }) => {
       setProgress(null);
       if (archived > 0) toast.show(t("bulkArchive.archivedToast", { count: archived }), { variant: "success" });
-      const blocked = failures.filter((failure) => failure.warning);
       const failed = failures.filter((failure) => !failure.warning);
-      askForceArchive(blocked, failed.length > 0 ? undefined : onExit);
       if (failed.length > 0) {
         const first = failed[0]!;
         toast.show(t("selection.failed", { count: failed.length, title: first.title, error: first.error }), { variant: "error" });
@@ -264,7 +272,7 @@ export function SelectionBar({
           <Icon name="Archive" color={confirming ? theme.colors.statusDanger : muted} size={14} />
         )}
         <Text style={{ color: confirming ? theme.colors.statusDanger : theme.colors.foreground, fontSize: 12, lineHeight: 16 }}>
-          {confirming ? t("selection.confirm") : t("selection.archive")}
+          {confirming ? t("selection.confirm") : t(blocked ? "workspaceMenu.forceArchive" : "selection.archive")}
         </Text>
       </BarButton>
       <BarButton label={t("selection.exit")} onPress={exit} disabled={busy} theme={theme}>

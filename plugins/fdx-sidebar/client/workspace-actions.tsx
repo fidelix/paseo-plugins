@@ -1,4 +1,5 @@
-import { archiveOne, ArchiveWarning } from "./archive";
+import { ArchiveWarning } from "./archive";
+import { archiveInRow } from "./archive-state";
 import type { PluginTheme, PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import type { WorkspaceRef } from "@getpaseo/plugin/client";
 import { usePaseo, useWorkspace, useWorkspaces } from "@getpaseo/plugin/client";
@@ -775,14 +776,16 @@ export function WorkspaceActionsMenu({
             <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
               <Button label={t("common.cancel")} onPress={onClose} theme={theme} />
               <Button
-                label={t(singleRetry ? "workspaceMenu.forceArchive" : "workspaceMenu.archive")}
+                label={t("workspaceMenu.archive")}
                 tone="danger"
                 disabled={busy}
-                onPress={() =>
-                  void run(async () => {
-                    await archiveOne(paseo, reference!, singleRetry);
-                  }, true)
-                }
+                onPress={() => {
+                  // The row shows the progress and asks about warnings, so the menu does not wait.
+                  void archiveInRow(paseo, { ref: reference!, title: target.title }, (message) =>
+                    toast.show(t("row.archiveFailed", { error: message }), { variant: "error" }),
+                  );
+                  onClose();
+                }}
                 theme={theme}
               />
             </View>

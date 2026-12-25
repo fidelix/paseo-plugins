@@ -14,8 +14,8 @@ import {
 } from "../shared/display-settings";
 import type { ExtensionTone, WorkspaceMetaItem } from "../shared/extension-api";
 import { EMPTY_FDX_METADATA } from "../shared/metadata-keys";
-import { archiveOne, ArchiveWarning } from "./archive";
-import { askForceArchive } from "./force-archive";
+import type { ArchiveWarning } from "./archive";
+import { archiveInRow, settleArchive, useArchiveState } from "./archive-state";
 import { ChildrenSummaryChip, InlineFamilyRollup } from "./children-chip";
 import { useWorkspaceMetaItems } from "./extension-api";
 import { HostTag } from "./host-tag";
@@ -527,15 +527,9 @@ function HoverActions({
     }
     if (timer.current) clearTimeout(timer.current);
     setConfirming(false);
-    void archiveOne(paseo, reference).catch((failure: unknown) => {
-      if (failure instanceof ArchiveWarning) {
-        askForceArchive([{ ref: reference, title: name, warning: failure }]);
-        return;
-      }
-      toast.show(t("row.archiveFailed", { error: failure instanceof Error ? failure.message : String(failure) }), {
-        variant: "error",
-      });
-    });
+    void archiveInRow(paseo, { ref: reference, title: name }, (message) =>
+      toast.show(t("row.archiveFailed", { error: message }), { variant: "error" }),
+    );
   };
   return (
     <Animated.View
@@ -597,6 +591,61 @@ function HoverActions({
         ) : null}
       </ActionButton>
     </Animated.View>
+  );
+}
+
+/** Under a row the host refused to archive: what would be lost, and the choice. In select mode the bar has the buttons. */
+function ArchiveBlocked({
+  reference,
+  name,
+  warning,
+  selecting,
+  hover,
+  theme,
+  metrics,
+}: {
+  reference: WorkspaceRef;
+  name: string;
+  warning: ArchiveWarning;
+  selecting: boolean;
+  hover: HoverReport;
+  theme: PluginTheme;
+  metrics: DensityMetrics;
+}) {
+  const t = useT();
+  const paseo = usePaseo();
+  const toast = useToast();
+  const font = { fontSize: metrics.secondaryFontSize, lineHeight: metrics.secondaryLineHeight };
+  return (
+    <View style={{ gap: 4, paddingLeft: STATUS_SLOT_SIZE + DOT_GAP }}>
+      <Text style={{ ...font, color: theme.colors.statusDanger }}>{warning.message}</Text>
+      {selecting ? null : (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginLeft: -6 }}>
+          <ActionButton
+            icon="Archive"
+            label={`${t("workspaceMenu.forceArchive")}: ${name}`}
+            color={theme.colors.statusDanger}
+            onPress={() =>
+              void archiveInRow(paseo, { ref: reference, title: name, warning }, (error) =>
+                toast.show(t("row.archiveFailed", { error }), { variant: "error" }),
+              )
+            }
+            hover={hover}
+            theme={theme}
+          >
+            <Text style={{ ...font, color: theme.colors.statusDanger }}>{t("workspaceMenu.forceArchive")}</Text>
+          </ActionButton>
+          <ActionButton
+            icon="X"
+            label={`${t("common.cancel")}: ${name}`}
+            color={theme.colors.foregroundMuted}
+            onPress={() => settleArchive(reference.key)}
+            hover={hover}
+            theme={theme}
+          />
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -714,6 +763,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
     pinnedNow: item.pinnedAt !== null,
   }));
   const stage = useWorkspaceStage(reference);
+  const archiveState = useArchiveState(reference.key);
   const openMenuFromCard = useCallback((event: unknown) => onMenu(reference, event), [onMenu, reference]);
   const snapshot = useWorkspace(reference, selectSnapshotFields);
   const metrics = useMemo(() => densityMetrics(settings), [settings]);
@@ -791,11 +841,12 @@ export const WorkspaceRow = memo(function WorkspaceRow({
 
   if (!workspace) return null;
 
-  const archiving = workspace.archiving;
+  const archiving = workspace.archiving || archiveState?.phase === "archiving";
+  const blocked = !archiving && archiveState?.phase === "blocked" ? archiveState.warning : undefined;
   const baseIndent = indent ?? metrics.rowIndent;
   const paddingLeft = workspaceRowPadding({ indent, pinned, depth }, metrics);
   const selecting = selected !== undefined;
-  const showHoverActions = HAS_HOVER && hovered && !archiving && !selecting;
+  const showHoverActions = HAS_HOVER && hovered && !archiving && !blocked && !selecting;
   const descendantCount = forestNode?.descendantCount ?? 0;
   const hasChildWorkspaces = Boolean(forestNode && forestNode.children.length > 0 && onToggleChildren);
   // Leading hover chevron toggles both local agents and child workspaces together when a row
@@ -1005,7 +1056,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({
           theme={theme}
         />
       ) : null}
-      {CAN_SHOW_INFO_CARD && hovered && !archiving && !selecting ? (
+      {CAN_SHOW_INFO_CARD && hovered && !archiving && !blocked && !selecting ? (
         <WorkspaceHoverCard
           reference={reference}
           anchor={rowRef}
@@ -1199,6 +1250,17 @@ export const WorkspaceRow = memo(function WorkspaceRow({
       />
       {summaryOn === "own" ? (
         <FieldLine fields={NO_FIELDS} values={values} trailing={childrenSummary} badges={null} theme={theme} metrics={metrics} />
+      ) : null}
+      {blocked ? (
+        <ArchiveBlocked
+          reference={reference}
+          name={workspace.label}
+          warning={blocked}
+          selecting={selecting}
+          hover={hover}
+          theme={theme}
+          metrics={metrics}
+        />
       ) : null}
     </Pressable>
   );

@@ -129,7 +129,6 @@
   },
   "workspaceMenu": {
     "forceArchive": "それでもアーカイブ",
-    "forceArchiveTitle": "警告がありますがアーカイブしますか？",
     "fallbackTitle": "ワークスペース",
     "renameTitle": "ワークスペース名を変更",
     "archiveTitle": "ワークスペースをアーカイブ",
