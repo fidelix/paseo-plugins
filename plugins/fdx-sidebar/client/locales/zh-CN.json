@@ -129,7 +129,6 @@
   },
   "workspaceMenu": {
     "forceArchive": "仍要归档",
-    "forceArchiveTitle": "有警告，仍要归档吗？",
     "fallbackTitle": "工作区",
     "renameTitle": "重命名工作区",
     "archiveTitle": "归档工作区",

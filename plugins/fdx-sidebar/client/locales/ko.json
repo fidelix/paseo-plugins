@@ -129,7 +129,6 @@
   },
   "workspaceMenu": {
     "forceArchive": "그래도 보관",
-    "forceArchiveTitle": "경고가 있어도 보관할까요?",
     "fallbackTitle": "워크스페이스",
     "renameTitle": "워크스페이스 이름 변경",
     "archiveTitle": "워크스페이스 보관",

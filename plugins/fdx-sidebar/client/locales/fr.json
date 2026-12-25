@@ -129,7 +129,6 @@
   },
   "workspaceMenu": {
     "forceArchive": "Archiver quand même",
-    "forceArchiveTitle": "Archiver malgré les avertissements ?",
     "fallbackTitle": "Espace de travail",
     "renameTitle": "Renommer l’espace",
     "archiveTitle": "Archiver l’espace",

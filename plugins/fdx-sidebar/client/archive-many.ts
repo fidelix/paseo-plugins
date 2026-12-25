@@ -24,7 +24,7 @@ export function errorText(error: unknown): string {
 export async function archiveMany(
   paseo: PluginPaseoApi,
   targets: readonly ArchiveTarget[],
-  onFinished: (finished: number) => void,
+  onFinished: (finished: number, target: ArchiveTarget, warning?: ArchiveWarning) => void,
   stopped: () => boolean = () => false,
 ): Promise<ArchiveOutcome> {
   let next = 0;
@@ -35,6 +35,7 @@ export async function archiveMany(
   const worker = async () => {
     while (!stopped() && next < targets.length) {
       const target = targets[next++]!;
+      let warning: ArchiveWarning | undefined;
       try {
         const scope = archiveScope([target.ref]);
         const confirmed = checkArchive(
@@ -46,15 +47,16 @@ export async function archiveMany(
         await archiveOne(paseo, target.ref, target.warning, scope, confirmed);
         archived += 1;
       } catch (failure) {
+        if (failure instanceof ArchiveWarning) warning = failure;
         failures.push({
           ref: target.ref,
           title: target.title,
           error: errorText(failure),
-          ...(failure instanceof ArchiveWarning ? { warning: failure } : {}),
+          ...(warning ? { warning } : {}),
         });
       }
       finished += 1;
-      onFinished(finished);
+      onFinished(finished, target, warning);
     }
   };
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, targets.length) }, worker));

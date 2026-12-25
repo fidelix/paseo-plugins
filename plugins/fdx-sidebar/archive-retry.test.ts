@@ -3,6 +3,7 @@ import test from "node:test";
 import type { PluginPaseoApi, WorkspaceRef } from "@getpaseo/plugin/client";
 import { archiveOne, ArchiveWarning } from "./client/archive";
 import { archiveMany } from "./client/archive-many";
+import { archiveInRow, archiveStateOf } from "./client/archive-state";
 import { archiveWorkspaceWithDescendants } from "./client/hierarchy-actions";
 import type { SidebarForestNode } from "./client/use-project-forest";
 
@@ -95,4 +96,23 @@ test("bulk retries carry warnings only on the returned failures", async () => {
   assert.equal((await archiveMany(api, failed.failures, () => {})).archived, 1);
   assert.equal((await archiveMany(api, targets, () => {})).archived, 0);
   assert.equal(calls.filter((call) => call.includes("force")).length, 1);
+});
+
+test("a row shows progress, waits on a warning, and forces only once accepted", async () => {
+  const { calls, api } = mockApi(true);
+  const errors: string[] = [];
+  const target = { ref: child.workspace.reference, title: "child" };
+  const state = () => archiveStateOf(target.ref.key);
+  const first = archiveInRow(api, target, (message) => errors.push(message));
+  assert.equal(state()?.phase, "archiving");
+  await archiveInRow(api, target, (message) => errors.push(message));
+  await first;
+  assert.deepEqual(calls, ["aws/child"]);
+  const blocked = state();
+  assert.ok(blocked?.phase === "blocked");
+  assert.equal(blocked.warning.message, dirty);
+  await archiveInRow(api, { ...target, warning: blocked.warning }, (message) => errors.push(message));
+  assert.equal(state(), undefined);
+  assert.equal(calls.at(-1), "aws/child force");
+  assert.deepEqual(errors, []);
 });

@@ -144,7 +144,6 @@
   },
   "workspaceMenu": {
     "forceArchive": "Arquivar mesmo assim",
-    "forceArchiveTitle": "Arquivar mesmo com avisos?",
     "fallbackTitle": "Espaço de trabalho",
     "renameTitle": "Renomear espaço",
     "archiveTitle": "Arquivar",

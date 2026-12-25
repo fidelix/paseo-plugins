@@ -23,7 +23,7 @@ It is built for setups with more than one host: your layout stays the same when 
 - Drag a workspace onto another to nest it, or between rows to reorder and choose nesting depth. Use the workspace menu to set a parent, detach to root, or reset to automatic parenting.
 - Expand a workspace to view its local agents and sub-agents, or detach local sub-agents.
 - Archiving a workspace with nested children lets you either archive only that workspace (promoting its children to root) or archive non-running workspaces in the subtree across hosts while keeping running workspaces alive.
-- If the host blocks an archive with warnings, such as uncommitted changes, the sidebar shows them and offers **Archive anyway**. This can delete uncommitted changes.
+- If the host blocks an archive with warnings, such as uncommitted changes, the workspace row shows them and offers **Archive anyway**. Progress also shows in the row. This can delete uncommitted changes.
 - Nested rows show line 1 only by default, unless **Full details on nested rows** is enabled.
 
 ## Needs you

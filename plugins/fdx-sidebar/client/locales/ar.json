@@ -133,7 +133,6 @@
   },
   "workspaceMenu": {
     "forceArchive": "الأرشفة على أي حال",
-    "forceArchiveTitle": "هل تريد الأرشفة رغم التحذيرات؟",
     "fallbackTitle": "مساحة العمل",
     "renameTitle": "إعادة تسمية مساحة العمل",
     "archiveTitle": "أرشفة مساحة العمل",

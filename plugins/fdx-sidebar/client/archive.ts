@@ -46,7 +46,8 @@ export function checkArchive(
   for (const { reference, title } of targets) {
     const problem = blocked.get(reference.key);
     if (!problem) continue;
-    const message = reference.hostId + " · " + title + ": " + problem.message;
+    // A single target needs no name: its row or the failure list already shows it.
+    const message = targets.length > 1 ? reference.hostId + " · " + title + ": " + problem.message : problem.message;
     if (!(problem instanceof HostWarning)) throw new Error(message);
     messages.push(message);
     warnings.set(reference.key, problem.signature);
