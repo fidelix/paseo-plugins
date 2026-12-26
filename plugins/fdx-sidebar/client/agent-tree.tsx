@@ -1,3 +1,5 @@
+import { AgentOrigin } from "./agent-origin";
+import { HAS_HOVER } from "./web";
 import type { PluginAgentSnapshot, PluginTheme, WorkspaceIndicator } from "@getpaseo/plugin";
 import {
   type AgentRef,
@@ -18,7 +20,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { type DensityMetrics, densityMetrics } from "../shared/display-settings";
 import { type ForestUrgency, moreUrgent } from "../shared/forest";
 import { remoteWorkspaceParent } from "../shared/forest-engine";
@@ -74,9 +76,9 @@ interface Tree {
   /** Ensures a workspace's local agent drawer is expanded. */
   expandWorkspace(workspaceKey: string): void;
   openAgent(reference: AgentRef): void;
-  readonly activeAgentKey: string | null;
 }
 
+const ActiveAgentContext = createContext<string | null>(null);
 const TreeContext = createContext<Tree | null>(null);
 const NO_AGENTS: readonly AgentRef[] = [];
 
@@ -101,7 +103,7 @@ function agentUrgency(agent: PluginAgentSnapshot): ForestUrgency {
 
 function agentIndicator(agent: PluginAgentSnapshot): WorkspaceIndicator {
   const u = agentUrgency(agent);
-  return u === "idle" ? "done" : u;
+  return u === "idle" ? (agent.backgroundWork?.count > 0 ? "waiting" : "done") : u;
 }
 
 function useExpansion() {
@@ -283,14 +285,15 @@ export function AgentTreeProvider({
       toggle,
       expandWorkspace,
       openAgent,
-      activeAgentKey: active.agent?.key ?? null,
     }),
-    [showAgents, autoExpandMultiAgent, structure, isWorkspaceExpandedBound, isAgentExpanded, toggle, expandWorkspace, openAgent, active.agent?.key],
+    [showAgents, autoExpandMultiAgent, structure, isWorkspaceExpandedBound, isAgentExpanded, toggle, expandWorkspace, openAgent],
   );
 
   return (
     <TreeContext.Provider value={tree}>
-      <IndicatorContext.Provider value={indicator}>{children}</IndicatorContext.Provider>
+      <ActiveAgentContext.Provider value={active.agent?.key ?? null}>
+        <IndicatorContext.Provider value={indicator}>{children}</IndicatorContext.Provider>
+      </ActiveAgentContext.Provider>
     </TreeContext.Provider>
   );
 }
@@ -341,7 +344,7 @@ export function TreeWorkspaceRow(props: ComponentProps<typeof WorkspaceRow>) {
   // agents starting from the root(s) so both the main agent and trapped `[Handoff]` subagents
   // are immediately visible and clickable.
   const displayedRoots = roots;
-  const metrics = useMemo(() => densityMetrics(props.settings), [props.settings]);
+  const metrics = useMemo(() => densityMetrics(props.settings, props.theme.fontSize?.base), [props.settings, props.theme.fontSize?.base]);
 
   if (!hasDrawer || !tree) {
     return <WorkspaceRow {...props} />;
@@ -393,7 +396,7 @@ const EMPTY_PATH: ReadonlySet<string> = new Set();
 
 /** Vertical padding of a local agent row: tighter than a workspace row. */
 const AGENT_ROW_PADDING = 3;
-const HAS_HOVER = Platform.OS === "web";
+
 
 /**
  * One strictly local agent row:
@@ -424,12 +427,15 @@ const AgentRow = memo(function AgentRow({
   const hover = useHoverState();
   const hovered = hover.hovered;
   const [detaching, setDetaching] = useState(false);
+  const active = useContext(ActiveAgentContext) === reference.key;
 
   const agent = useAgent(reference, (item) => ({
     title: item.title,
+    parent: item.parentAgent,
     indicator: agentIndicator(item),
     lastActivityAt: item.lastActivityAt,
-    hasParent: item.parentAgent !== null,
+    workspaceKey: item.workspace.key,
+    tasks: item.backgroundWork?.count ?? 0,
   }));
 
   const path = useMemo(() => new Set([...ancestors, reference.key]), [ancestors, reference.key]);
@@ -441,8 +447,8 @@ const AgentRow = memo(function AgentRow({
   const expanded = subAgents.length > 0 && tree.isAgentExpanded(reference.key);
   const title = agent.title?.trim() || t("tree.untitled");
   const lastActivity = formatRelativeTime(agent.lastActivityAt, now, t);
-  const active = tree.activeAgentKey === reference.key;
-  const showDetach = agent.hasParent && (!HAS_HOVER || hovered);
+
+  const showDetach = !!agent.parent && (!HAS_HOVER || hovered);
 
   const handleDetach = (event: unknown) => {
     (event as { stopPropagation?: () => void }).stopPropagation?.();
@@ -529,6 +535,13 @@ const AgentRow = memo(function AgentRow({
           >
             {title}
           </Text>
+          {agent.parent ? <AgentOrigin parent={agent.parent} workspaceKey={agent.workspaceKey}
+            hostId={reference.hostId} theme={theme} reveal={hovered || !HAS_HOVER} /> : null}
+          {agent.tasks > 0 ? (
+            <Text accessibilityLabel={t("card.tasks")} style={{ color: theme.colors.foregroundMuted, fontSize: metrics.secondaryFontSize }}>
+              {agent.tasks} ⧖
+            </Text>
+          ) : null}
           {showDetach ? (
             <Pressable
               accessibilityRole="button"

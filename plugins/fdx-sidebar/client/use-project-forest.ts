@@ -1,3 +1,4 @@
+import { NO_PROJECT } from "../shared/filters";
 import type { PluginWorkspaceSnapshot, WorkspaceIndicator } from "@getpaseo/plugin";
 import { type WorkspaceRef, useWorkspaces } from "@getpaseo/plugin/client";
 import { useMemo } from "react";
@@ -44,6 +45,8 @@ const byPinned = (workspace: PluginWorkspaceSnapshot) =>
  */
 export function useSidebarForest({
   allWorkspaceGroups,
+  buildPerProject,
+  focusedProject,
   pinnedRefs,
   where,
   indicators,
@@ -54,6 +57,8 @@ export function useSidebarForest({
   now,
 }: {
   /** All visible non-pinned (or combined) project groups with their ordered `WorkspaceRef` items. */
+  readonly buildPerProject: boolean;
+  readonly focusedProject: string | null;
   readonly allWorkspaceGroups: readonly {
     readonly key: string;
     readonly title?: string | null;
@@ -81,7 +86,7 @@ export function useSidebarForest({
   /** All `SidebarWorkspaceInput` records indexed by workspace ref key. */
   readonly inputByKey: ReadonlyMap<string, SidebarWorkspaceInput>;
 } {
-  const descriptorOf = useDescriptorLookup();
+  const descriptorOf = useDescriptorLookup(true);
   const localAgents = useLocalAgentSummaries();
 
   // Lightweight fallback indexes from snapshots (available on frame 1 before descriptors finish streaming).
@@ -117,17 +122,17 @@ export function useSidebarForest({
     ) => {
       if (inputByKey.has(reference.key)) return;
       const descriptor = descriptorOf(descriptorKey(reference.hostId, reference.id));
-      const hostProjectRefKey = descriptor
+      const hostProjectRefKey = descriptor?.projectId
         ? JSON.stringify([reference.hostId, descriptor.projectId])
         : null;
       const projectKey =
         fallbackProjectKey ??
-        (hostProjectRefKey ? identityOfKey(hostProjectRefKey) : "unknown");
+        (hostProjectRefKey ? identityOfKey(hostProjectRefKey) : NO_PROJECT);
       const projectName =
         descriptor?.projectCustomName?.trim() ||
         descriptor?.projectDisplayName ||
         fallbackProjectName ||
-        projectKey;
+        (projectKey === NO_PROJECT ? "No project" : projectKey);
 
       const urgency = indicatorToUrgency(indicators.get(reference.key) ?? descriptor?.status);
       const local = localAgents.get(reference.key) ?? EMPTY_LOCAL_AGENT_SUMMARY;
@@ -180,7 +185,8 @@ export function useSidebarForest({
     });
 
     const forestByProject = new Map<string, SidebarProjectForest>();
-    for (const projectKey of projectKeys) {
+    for (const projectKey of buildPerProject ? projectKeys : []) {
+      if (focusedProject && projectKey !== focusedProject) continue;
       forestByProject.set(
         projectKey,
         buildProjectForest({
@@ -195,6 +201,8 @@ export function useSidebarForest({
     return { globalForest, forestByProject, inputByKey };
   }, [
     allWorkspaceGroups,
+    buildPerProject,
+    focusedProject,
     pinnedRefs,
     descriptorOf,
     localAgents,

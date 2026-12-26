@@ -3,7 +3,12 @@
     "title": "FDX Sidebar",
     "description": "Projets et espaces de travail, organisés à votre façon"
   },
+  "card": {
+    "tasks": "Tâches en arrière-plan",
+    "waitingOnWork": "En attente d’une tâche ou d’un autre agent"
+  },
   "common": {
+    "noProject": "Sans projet",
     "back": "Retour",
     "cancel": "Annuler",
     "save": "Enregistrer",
@@ -42,6 +47,7 @@
     "weeksAgo": "il y a {{count}} sem"
   },
   "row": {
+    "retained": "Dossier conservé",
     "archiving": "Archivage…"
   },
   "status": {
@@ -122,6 +128,10 @@
     "edit": "Modifier Épinglés"
   },
   "empty": {
+    "filteredHosts": "En attente des hôtes filtrés",
+    "connecting": "Connexion aux hôtes…",
+    "workspaces": "Aucun espace de travail",
+    "offline": "Hôtes hors ligne",
     "title": "Aucun espace ne correspond",
     "hint": "Modifiez ou effacez les filtres de la barre latérale pour voir les espaces.",
     "clear": "Effacer les filtres",
@@ -216,6 +226,26 @@
     "labelCount_other": "{{count}} libellés"
   },
   "options": {
+    "preview": "Aperçu",
+    "previewHint": "Glisser pour déplacer · Cliquer pour masquer",
+    "moveLeft": "Déplacer à gauche",
+    "moveRight": "Déplacer à droite",
+    "previewTouch": "Touchez pour modifier",
+    "undo": "Annuler",
+    "saveError": "Échec de l’enregistrement",
+    "layout": "Affichage",
+    "more": "Autres réglages",
+    "moreHint": "Barre latérale, hiérarchie, hôtes, filtres",
+    "rowContent": "Contenu des lignes",
+    "sidebar": "Barre latérale",
+    "tree": "Agents et hiérarchie",
+    "sections": "Sections",
+    "searchSettings": "Rechercher un réglage",
+    "noMatches": "Aucun résultat",
+    "deviceOnly": "Cet appareil uniquement",
+    "ungrouped": "Sans groupe",
+    "priority": "Priorité",
+    "statusChange": "Dernier changement d’état",
     "preferences": "Préférences d’affichage",
     "show": "Afficher",
     "filter": "Filtrer",

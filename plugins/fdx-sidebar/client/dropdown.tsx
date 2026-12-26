@@ -49,7 +49,7 @@ export function Dropdown({
   onClose,
   title,
   onBack,
-  width = 248,
+  width: preferredWidth = 248,
   theme,
   children,
 }: {
@@ -70,6 +70,7 @@ export function Dropdown({
   useContextMenu(backdropRef, onClose, open);
   useEffect(() => setHeight(null), [anchor, open]);
   if (!open) return null;
+  const width = Math.min(preferredWidth, Math.max(1, window.width - MARGIN * 2));
   const left = anchor
     ? Math.min(
         Math.max(anchor.align === "left" ? anchor.x : anchor.x + anchor.width - width, MARGIN),
@@ -79,7 +80,8 @@ export function Dropdown({
   const gap = anchor?.align === "left" ? 0 : GAP;
   const below = anchor ? anchor.y + anchor.height + gap : window.height * 0.2;
   const fitsBelow = height === null || below + height <= window.height - MARGIN;
-  const top = fitsBelow || !anchor ? below : Math.max(MARGIN, anchor.y - gap - height);
+  const desiredTop = fitsBelow || !anchor ? below : anchor.y - gap - height;
+  const top = Math.max(MARGIN, Math.min(desiredTop, window.height - MARGIN - (height ?? 0)));
   return (
     <Modal transparent visible animationType="none" onRequestClose={onClose}>
       <Pressable

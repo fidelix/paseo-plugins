@@ -32,7 +32,7 @@ function chipsKey(chips: readonly ServiceChipData[]): string {
 }
 
 /** Not pressable: a press falls through to the row and opens the workspace. */
-function ServiceChip({ chip, theme, font }: { chip: ServiceChipData; theme: PluginTheme; font: FieldFont }) {
+export function ServiceChip({ chip, theme, font }: { chip: ServiceChipData; theme: PluginTheme; font: FieldFont }) {
   const t = useT();
   const color = chip.unhealthy ? theme.colors.statusDanger : theme.colors.statusSuccess;
   const label = chip.port !== null ? `${chip.name}:${chip.port}` : chip.name;

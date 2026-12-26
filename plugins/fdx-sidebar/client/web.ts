@@ -2,6 +2,9 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { Linking, Platform, type View, type ViewStyle } from "react-native";
 
+const media = globalThis as { matchMedia?(query: string): { matches: boolean } };
+export const HAS_HOVER = Platform.OS === "web" && (media.matchMedia?.("(hover: hover)").matches ?? true);
+
 // This plugin typechecks without the DOM library. Declare only what this module uses.
 interface DomElement {
   parentElement: DomElement | null;
@@ -142,7 +145,7 @@ export function watchMouseDrag(
   threshold: number,
   handlers: {
     press(active: boolean): void;
-    start(clientY: number): void;
+    start(clientY: number, clientX: number): void;
     move(dx: number, dy: number): void;
     end(commit: boolean): void;
   },
@@ -158,7 +161,7 @@ export function watchMouseDrag(
       if (!started) {
         if (Math.abs(dx) <= threshold && Math.abs(dy) <= threshold) return;
         started = true;
-        handlers.start(clientY);
+        handlers.start(clientY, clientX);
       }
       event.preventDefault();
       handlers.move(dx, dy);
@@ -943,4 +946,8 @@ export function useSuppressInfoCards(active: boolean): void {
       suppressTokens.delete(token);
     };
   }, [active, token]);
+}
+
+export function clientRect(node: unknown) {
+  return IS_WEB && isElement(node) ? node.getBoundingClientRect() : null;
 }

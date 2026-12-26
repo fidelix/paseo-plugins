@@ -38,7 +38,7 @@ function parseWorkspaceRefKey(key: string): { hostId: string; workspaceId: strin
 export function useMigrateLegacyHierarchyToMetadata(workspaces: readonly WorkspaceRef[]): void {
   const paseo = usePaseo();
   const { parents } = useHierarchy();
-  const descriptorOf = useDescriptorLookup();
+  const descriptorOf = useDescriptorLookup(true);
   const migrationState = useSettings(legacyMigrationSettings);
   const inFlight = useRef(new Set<string>());
 

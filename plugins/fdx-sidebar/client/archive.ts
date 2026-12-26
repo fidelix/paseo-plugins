@@ -125,10 +125,7 @@ export async function archiveOne(
   scope = archiveScope([ref]),
   confirmed?: ReadonlySet<string>,
 ) {
-  // `force` arrived in SDK 0.22. Only hosts that report warnings, which are newer, ever receive it.
-  const handle = paseo.workspaces.ref(ref) as unknown as {
-    archive(options?: { force?: boolean }): Promise<Omit<Inspection, "workspaceId"> & { archivedAt: string | null }>;
-  };
+  const handle = paseo.workspaces.ref(ref);
   // Older hosts may report warnings only on the archive call itself.
   const forced = confirmed?.has(ref.key) ?? false;
   let result = forced ? await handle.archive({ force: true }) : await handle.archive();

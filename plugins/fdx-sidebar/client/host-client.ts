@@ -4,7 +4,7 @@ interface HostRuntimeStore {
 
 /**
  * Paseo publishes its host runtime store on globalThis, so the plugin reaches the same host clients the app uses
- * for what the plugin API does not cover yet (read state, project icons).
+ * for what the plugin API does not cover yet (read state, archive inspection).
  */
 const STORE_KEY = "__paseoHostRuntimeStore";
 

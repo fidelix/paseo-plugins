@@ -62,5 +62,5 @@ export function useDisplaySettings() {
       updateFilters((current) => (kind ? { ...current, [kind]: [] } : { hosts: [], projects: [], labels: [] })),
     [updateFilters],
   );
-  return { state, filters, setFieldPlacement, setOption, setHostColor, toggleFilter, clearFilters };
+  return { state, filters, update, setFieldPlacement, setOption, setHostColor, toggleFilter, clearFilters };
 }

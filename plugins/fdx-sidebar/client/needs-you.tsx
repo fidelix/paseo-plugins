@@ -1,3 +1,6 @@
+import { AgentOrigin } from "./agent-origin";
+import { HAS_HOVER } from "./web";
+import { useActionHandler } from "@getpaseo/plugin/client";
 import type { PluginAgentSnapshot, PluginTheme, PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import {
   type AgentRef,
@@ -152,6 +155,7 @@ const NeedsYouRow = memo(function NeedsYouRow({
   const paseo = usePaseo();
   const agent = useAgent(reference, (item) => ({
     title: item.title,
+    parent: item.parentAgent,
     grillId: pendingGrillId(item),
     status: item.status,
     attentionReason: item.attentionReason,
@@ -213,6 +217,8 @@ const NeedsYouRow = memo(function NeedsYouRow({
         >
           {title}
         </Text>
+          {agent.parent ? <AgentOrigin parent={agent.parent} workspaceKey={agent.workspaceKey}
+            hostId={reference.hostId} theme={theme} reveal={hovered || !HAS_HOVER} /> : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("needsYou.dismiss", { name: title })}
@@ -306,7 +312,11 @@ export function NeedsYouSection({
   }, []);
   const onDismiss = useCallback((reference: AgentRef, print: string) => void dismiss(reference.key, print), [dismiss]);
   const onOpen = useCallback((reference: AgentRef) => navigation.openAgent(reference), [navigation]);
-  const count = candidates.filter((reference) => listed.has(reference.key)).length;
+  const visible = candidates.filter(reference => listed.has(reference.key));
+  useActionHandler("next", () => {
+    if (visible.length) onOpen(visible[(visible.findIndex(ref => ref.key === activeAgentKey) + 1) % visible.length]!);
+  });
+  const count = visible.length;
   const title = t("needsYou.title");
   const [headingHovered, setHeadingHovered] = useState(false);
   return (

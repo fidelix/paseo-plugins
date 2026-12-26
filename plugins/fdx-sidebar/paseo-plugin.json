@@ -6,10 +6,10 @@
   "media": [
     "assets/01-hero.png",
     "assets/02-hover-card.png",
-    "assets/03-project-switcher.png",
-    "assets/04-display-preferences.png"
+    "assets/03-project-switcher.png"
   ],
   "requirements": {
+    "app": ">=0.21.0",
     "paseo": ">=0.18.0"
   }
 }

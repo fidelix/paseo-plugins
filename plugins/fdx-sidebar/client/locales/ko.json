@@ -3,7 +3,12 @@
     "title": "FDX Sidebar",
     "description": "프로젝트와 워크스페이스를 원하는 대로 정리"
   },
+  "card": {
+    "tasks": "백그라운드 작업",
+    "waitingOnWork": "작업 또는 다른 에이전트를 기다리는 중"
+  },
   "common": {
+    "noProject": "프로젝트 없음",
     "back": "뒤로",
     "cancel": "취소",
     "save": "저장",
@@ -42,6 +47,7 @@
     "weeksAgo": "{{count}}주 전"
   },
   "row": {
+    "retained": "폴더 유지됨",
     "archiving": "보관 중…"
   },
   "status": {
@@ -122,6 +128,10 @@
     "edit": "고정 항목 편집"
   },
   "empty": {
+    "filteredHosts": "필터링된 호스트 대기 중",
+    "connecting": "호스트에 연결 중…",
+    "workspaces": "워크스페이스 없음",
+    "offline": "호스트 오프라인",
     "title": "일치하는 워크스페이스 없음",
     "hint": "사이드바 필터를 변경하거나 지우면 워크스페이스가 표시됩니다.",
     "clear": "필터 지우기",
@@ -216,6 +226,26 @@
     "labelCount_other": "레이블 {{count}}개"
   },
   "options": {
+    "preview": "미리보기",
+    "previewHint": "드래그하여 이동 · 클릭하여 숨기기",
+    "moveLeft": "왼쪽으로 이동",
+    "moveRight": "오른쪽으로 이동",
+    "previewTouch": "탭하여 편집",
+    "undo": "실행 취소",
+    "saveError": "설정 저장 실패",
+    "layout": "보기",
+    "more": "추가 설정",
+    "moreHint": "사이드바, 계층, 호스트, 필터",
+    "rowContent": "행 내용",
+    "sidebar": "사이드바",
+    "tree": "에이전트 및 계층",
+    "sections": "섹션",
+    "searchSettings": "설정 검색",
+    "noMatches": "결과 없음",
+    "deviceOnly": "이 기기에서만",
+    "ungrouped": "그룹 없음",
+    "priority": "우선순위",
+    "statusChange": "마지막 상태 변경",
     "preferences": "표시 설정",
     "show": "표시",
     "filter": "필터",

@@ -1,5 +1,5 @@
 import type { PluginTheme, PluginWorkspaceSnapshot } from "@getpaseo/plugin";
-import { type WorkspaceRef, openExternalUrl, useHosts, useWorkspace } from "@getpaseo/plugin/client";
+import { type WorkspaceRef, openExternalUrl, useAgents, useHosts, useWorkspace } from "@getpaseo/plugin/client";
 import { copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { type RefObject, useEffect, useMemo } from "react";
 import type { View } from "react-native";
@@ -54,7 +54,7 @@ function selectCard(titleSource: DisplaySettings["title"], indicator: WorkspaceI
     name: workspace.name,
     title: workspace.title,
     branch: workspace.branch,
-    project: workspace.projectDisplayName,
+    project: workspace.projectDisplayName ?? "",
     directory: workspace.directory,
     hostId: workspace.hostId,
     indicator: indicator ?? byIndicator(workspace),
@@ -87,6 +87,7 @@ function checksSummary(pr: PullRequest, t: Translate): string | null {
 
 function buildRows(
   fields: CardFields,
+  tasks: number,
   descriptor: WorkspaceDescriptor | null,
   shows: RowShows,
   settings: DisplaySettings,
@@ -97,7 +98,10 @@ function buildRows(
   copy: (value: string) => void,
 ): InfoCardRow[] {
   const rows: InfoCardRow[] = [];
-  rows.push({ icon: "status", label: t("card.status"), value: fields.indicatorLabel ?? t(STATUS_TITLES[fields.indicator]) });
+  const status = fields.indicatorLabel ?? (fields.indicator === "waiting" && !tasks
+    ? t("card.waitingOnWork") : t(STATUS_TITLES[fields.indicator]));
+  rows.push({ icon: "status", label: t("card.status"), value: status });
+  if (tasks > 0) rows.push({ icon: "status", label: t("card.tasks"), value: String(tasks) });
   if (fields.label !== fields.name && settings.title !== "name") rows.push({ icon: "name", label: t("card.name"), value: fields.name });
   if (!shows.fields.has("diffStats") && (fields.additions > 0 || fields.deletions > 0)) {
     rows.push({
@@ -111,7 +115,7 @@ function buildRows(
     });
   }
   if (!shows.host) rows.push({ icon: "server", label: t("filter.host"), value: hostLabel });
-  if (!shows.project && fields.project) rows.push({ icon: "project", label: t("fields.project"), value: fields.project });
+  if (!shows.project) rows.push({ icon: "project", label: t("fields.project"), value: fields.project || t("common.noProject") });
   const branch = fields.branch;
   if (branch && !shows.fields.has("branch") && settings.title !== "branch") {
     rows.push({ icon: "branch", label: t("card.copyBranch"), value: branch, copy: () => copy(branch) });
@@ -276,6 +280,12 @@ export function WorkspaceHoverCard({
   const now = useMinuteNow();
   const select = useMemo(() => selectCard(settings.title, indicator), [settings.title, indicator]);
   const fields = useWorkspace(reference, select);
+  // The plugin API only counts live shells/monitors. Other dependencies remain unnumbered.
+  const taskGroups = useAgents({
+    where: agent => agent.workspace.key === reference.key && !agent.background && agent.backgroundWork?.count > 0,
+    groupBy: agent => String(agent.backgroundWork.count),
+  });
+  const tasks = taskGroups.reduce((sum, group) => sum + Number(group.key) * group.items.length, 0);
   const descriptor = useWorkspaceDescriptor(reference);
   const hosts = useHosts();
   const hostLabel = hosts.find((host) => host.serverId === reference.hostId)?.label ?? reference.hostId;
@@ -305,7 +315,7 @@ export function WorkspaceHoverCard({
         title: fields.label,
         stage: cardStage,
         sections: (sections ?? []).map((section) => cardSection(section, theme, copy)),
-        rows: buildRows(fields, descriptor, shows, settings, hostLabel, now, theme, t, copy),
+        rows: buildRows(fields, tasks, descriptor, shows, settings, hostLabel, now, theme, t, copy),
         onMenu,
         menuLabel: t("a11y.workspaceActions", { name: fields.label }),
       },
@@ -316,7 +326,7 @@ export function WorkspaceHoverCard({
         muted: theme.colors.foregroundMuted,
       },
     );
-  }, [owner, anchor, fields, descriptor, shows, settings, hostLabel, now, theme, t, toast, stage, indicator, sections, onMenu]);
+  }, [owner, anchor, fields, tasks, descriptor, shows, settings, hostLabel, now, theme, t, toast, stage, indicator, sections, onMenu]);
   useEffect(() => () => hideInfoCard(owner), [owner]);
   return null;
 }

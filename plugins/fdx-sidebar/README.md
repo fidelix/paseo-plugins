@@ -8,7 +8,7 @@ A Paseo sidebar view built for multi-host agent workflows: project switcher, dom
 
 ## Get started
 
-Requires Paseo 0.18.0 or later on the daemon and the app.
+Requires Paseo app 0.21.0+ and daemon 0.18.0+. Archive inspection requires a 0.22+ host and a compatible app.
 
 1. Turn on **Enable plugins** in **Settings > Plugins**.
 2. Install it:
@@ -20,6 +20,25 @@ Requires Paseo 0.18.0 or later on the daemon and the app.
 3. Choose **FDX Sidebar** in **Settings > Sidebar**. Pick the default view there to switch back.
 
 To remove a project shortcut, right-click or long-press its icon and choose **Unpin**. For the current project, you can also choose **Unpin** from the **⋯** menu. Your workspaces stay open.
+
+## Display preferences
+
+In **Display preferences**, drag a field before or after another field, or drop it on **Line 2** or **Line 3** to append it. Click to hide a field. Right-click or tap to choose a line or use the arrows to reorder fields. Undo the last change within five seconds or restore fields from **Hidden**. Search **More settings** for additional controls.
+
+## Triage and shortcuts
+
+Use **Ungrouped** to view families across projects in one list. **Priority** puts requests for input first. **Last status change** brings recent transitions to the top even after a long run. Pinned rows and saved manual positions keep their order. Turn off **Manual order** for fully automatic sorting. Workspaces without a project appear under **No project**.
+
+The Command Center offers four actions while FDX Sidebar is mounted. Rebind them in **Settings > Shortcuts**. Mod is Command on macOS and Ctrl elsewhere.
+
+| Shortcut | Action |
+| --- | --- |
+| Mod+Alt+Shift+L | Locate the active workspace |
+| Mod+Alt+Shift+F | Focus sidebar search |
+| Mod+Alt+Shift+C | Collapse sidebar sections |
+| Mod+Alt+Shift+N | Open the next listed Needs you agent |
+
+The hover card counts live background tasks separately from human requests. If the host blocks an archive with warnings, such as uncommitted changes, the workspace row shows them and offers **Archive anyway**. Progress also shows in the row. This can delete uncommitted changes. New warnings require confirmation. Retrying a project archive targets only failed items. When the host reports a retained folder, the sidebar shows the host, path and reason. Press the path to copy it.
 
 ## Upgrading from `better-sidebar`
 
