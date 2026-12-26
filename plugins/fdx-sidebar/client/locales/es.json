@@ -3,7 +3,12 @@
     "title": "FDX Sidebar",
     "description": "Proyectos y espacios de trabajo, organizados a tu manera"
   },
+  "card": {
+    "tasks": "Tareas en segundo plano",
+    "waitingOnWork": "Esperando una tarea u otro agente"
+  },
   "common": {
+    "noProject": "Sin proyecto",
     "back": "Atrás",
     "cancel": "Cancelar",
     "save": "Guardar",
@@ -42,6 +47,7 @@
     "weeksAgo": "hace {{count}} sem"
   },
   "row": {
+    "retained": "Carpeta conservada",
     "archiving": "Archivando…"
   },
   "status": {
@@ -122,6 +128,10 @@
     "edit": "Editar Fijados"
   },
   "empty": {
+    "filteredHosts": "Esperando hosts filtrados",
+    "connecting": "Conectando a los hosts…",
+    "workspaces": "Sin espacios de trabajo",
+    "offline": "Hosts desconectados",
     "title": "Ningún espacio coincide",
     "hint": "Cambia o borra los filtros de la barra lateral para ver espacios.",
     "clear": "Borrar filtros",
@@ -216,6 +226,26 @@
     "labelCount_other": "{{count}} etiquetas"
   },
   "options": {
+    "preview": "Vista previa",
+    "previewHint": "Arrastra para mover · Clic para ocultar",
+    "moveLeft": "Mover a la izquierda",
+    "moveRight": "Mover a la derecha",
+    "previewTouch": "Toca para editar",
+    "undo": "Deshacer",
+    "saveError": "No se pudieron guardar las preferencias",
+    "layout": "Vista",
+    "more": "Más ajustes",
+    "moreHint": "Barra lateral, jerarquía, hosts y filtros",
+    "rowContent": "Contenido de filas",
+    "sidebar": "Barra lateral",
+    "tree": "Agentes y jerarquía",
+    "sections": "Secciones",
+    "searchSettings": "Buscar ajustes",
+    "noMatches": "Sin resultados",
+    "deviceOnly": "Solo este dispositivo",
+    "ungrouped": "Sin agrupar",
+    "priority": "Prioridad",
+    "statusChange": "Último cambio de estado",
     "preferences": "Preferencias de vista",
     "show": "Mostrar",
     "filter": "Filtrar",

@@ -1,3 +1,4 @@
+import { orderedFields, ROW_FIELDS, type RowField } from "./row-order";
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import { hexColor } from "./colors";
@@ -9,21 +10,7 @@ import { defineSyncedSettings, syncStamp } from "./synced-settings";
 export const FIELD_PLACEMENTS = ["line2", "line3", "hidden"] as const;
 export type FieldPlacement = (typeof FIELD_PLACEMENTS)[number];
 
-/** Configurable row fields, in render order within a line. */
-export const ROW_FIELDS = [
-  /** The host tag, only when workspaces span several hosts. First, so a long line never clips it. */
-  "host",
-  "branch",
-  "project",
-  "pullRequest",
-  "checks",
-  "diffStats",
-  "services",
-  "labels",
-  /** Other plugins' workspace row badges, drawn by Paseo; always last on its line. */
-  "pluginBadges",
-] as const;
-export type RowField = (typeof ROW_FIELDS)[number];
+export { ROW_FIELDS, type RowField } from "./row-order";
 
 export const DEFAULT_FIELD_PLACEMENTS: Readonly<Record<RowField, FieldPlacement>> = {
   host: "line2",
@@ -57,11 +44,11 @@ export type ChecksDisplay = (typeof CHECKS_DISPLAYS)[number];
  * or one section per label (plus Unlabelled). Pinned workspaces keep their own section in every mode.
  * "focus": one project owns the sidebar, picked in the project switcher, its workspaces grouped by domain.
  */
-export const GROUPINGS = ["focus", "project", "status", "label"] as const;
+export const GROUPINGS = ["focus", "project", "status", "label", "ungrouped"] as const;
 export type Grouping = (typeof GROUPINGS)[number];
 
 /** Workspace order within a project. */
-export const SORT_ORDERS = ["name", "lastActivity", "created"] as const;
+export const SORT_ORDERS = ["name", "lastActivity", "created", "priority", "statusChange"] as const;
 export type SortOrder = (typeof SORT_ORDERS)[number];
 
 /** Density: text size, row height, and workspace indentation. "default" matches the dense layout. */
@@ -110,8 +97,15 @@ const INDENT_METRICS: Record<Indentation, number> = { small: 0, medium: 8, large
 /** Width of a row's status slot, which centers under the heading icon. */
 const STATUS_SLOT = 16;
 
-export function densityMetrics(settings: DisplaySettings): DensityMetrics {
-  const text = TEXT_METRICS[settings.textSize];
+export function densityMetrics(settings: DisplaySettings, base = 14): DensityMetrics {
+  const original = TEXT_METRICS[settings.textSize];
+  const delta = base - 14;
+  const text = {
+    primaryFontSize: Math.max(10, original.primaryFontSize + delta),
+    secondaryFontSize: Math.max(10, original.secondaryFontSize + delta),
+    primaryLineHeight: Math.max(14, original.primaryLineHeight + delta),
+    secondaryLineHeight: Math.max(14, original.secondaryLineHeight + delta),
+  };
   const indent = INDENT_METRICS[settings.indentation];
   return {
     ...text,
@@ -128,6 +122,7 @@ export const displaySettings = defineSyncedSettings({
   id: "display",
   version: 1,
   schema: z.object({
+    fieldOrder: z.array(z.enum(ROW_FIELDS)).default([]),
     fields: z
       .object({
         host: placement.default(DEFAULT_FIELD_PLACEMENTS.host),
@@ -207,5 +202,5 @@ export type DisplaySettings = z.output<typeof displaySettings.device.schema>;
 
 /** Fields placed on the given line, in render order. */
 export function fieldsOnLine(settings: DisplaySettings, line: "line2" | "line3"): RowField[] {
-  return ROW_FIELDS.filter((field) => settings.fields[field] === line);
+  return orderedFields(settings.fieldOrder).filter((field) => settings.fields[field] === line);
 }

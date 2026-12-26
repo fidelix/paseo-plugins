@@ -3,7 +3,12 @@
     "title": "FDX Sidebar",
     "description": "按你的方式整理项目和工作区"
   },
+  "card": {
+    "tasks": "后台任务",
+    "waitingOnWork": "正在等待任务或其他智能体"
+  },
   "common": {
+    "noProject": "无项目",
     "back": "返回",
     "cancel": "取消",
     "save": "保存",
@@ -42,6 +47,7 @@
     "weeksAgo": "{{count}} 周前"
   },
   "row": {
+    "retained": "已保留文件夹",
     "archiving": "正在归档…"
   },
   "status": {
@@ -122,6 +128,10 @@
     "edit": "编辑置顶"
   },
   "empty": {
+    "filteredHosts": "正在等待筛选的主机",
+    "connecting": "正在连接主机…",
+    "workspaces": "暂无工作区",
+    "offline": "主机离线",
     "title": "没有匹配的工作区",
     "hint": "更改或清除侧边栏筛选以查看工作区。",
     "clear": "清除筛选",
@@ -216,6 +226,26 @@
     "labelCount_other": "{{count}} 个标签"
   },
   "options": {
+    "preview": "侧边栏预览",
+    "previewHint": "拖动移位 · 点击隐藏",
+    "moveLeft": "向左移动",
+    "moveRight": "向右移动",
+    "previewTouch": "轻触编辑",
+    "undo": "撤销",
+    "saveError": "无法保存设置",
+    "layout": "视图",
+    "more": "更多设置",
+    "moreHint": "侧边栏、层级、主机、筛选",
+    "rowContent": "行内容",
+    "sidebar": "侧边栏",
+    "tree": "智能体与层级",
+    "sections": "分区",
+    "searchSettings": "搜索设置",
+    "noMatches": "未找到相关设置",
+    "deviceOnly": "仅此设备",
+    "ungrouped": "不分组",
+    "priority": "优先级",
+    "statusChange": "最近状态更改",
     "preferences": "显示偏好",
     "show": "显示",
     "filter": "筛选",

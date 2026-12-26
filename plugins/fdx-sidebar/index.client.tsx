@@ -14,10 +14,24 @@ function FdxSidebar(props: PluginSidebarViewProps) {
 
 export default function contribute(client: PluginClientContext) {
   ensureFdxSidebarApi();
-  return client.addSidebarView({
-    id: "fdx-sidebar",
-    title: messages.message("view.title"),
-    description: messages.message("view.description"),
-    Component: FdxSidebar,
-  });
+  const actions = [
+    ["locate", "Locate active workspace", "LocateFixed", "Mod+Alt+Shift+L"],
+    ["search", "Search sidebar", "Search", "Mod+Alt+Shift+F"],
+    ["collapse", "Collapse sidebar sections", "ChevronsDownUp", "Mod+Alt+Shift+C"],
+    ["next", "Next agent needing attention", "Bell", "Mod+Alt+Shift+N"],
+  ] as const;
+  const cleanup = actions.flatMap(([id, title, icon, combo]) => [
+    client.addAction({ id, title, icon, context: "global" }),
+    client.addCommandCenterItem({ id, action: id, keywords: ["FDX", "sidebar"] }),
+    client.addKeybinding({ action: id, combo }),
+  ]);
+  cleanup.push(
+    client.addSidebarView({
+      id: "fdx-sidebar",
+      title: messages.message("view.title"),
+      description: messages.message("view.description"),
+      Component: FdxSidebar,
+    })
+  );
+  return () => cleanup.reverse().forEach((remove) => remove());
 }

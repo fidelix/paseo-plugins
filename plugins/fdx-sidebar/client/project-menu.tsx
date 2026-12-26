@@ -66,6 +66,7 @@ export function ProjectMenu({
   onMove,
   onArchiveMany,
   onOpenSettings,
+  onDisplayPreferences,
   onNewDomain,
   onUnpin,
   onClose,
@@ -77,6 +78,7 @@ export function ProjectMenu({
   onNewWorkspace(reference: ProjectRef): void;
   /** Opens Paseo's settings screen for the project; absent where a plugin cannot open it (native). */
   onOpenSettings?(reference: ProjectRef): void;
+  onDisplayPreferences?(): void;
   /** Opens the plugin project appearance editor (icon and color). */
   onEdit(project: ProjectTarget): void;
   onMove(project: ProjectTarget): void;
@@ -153,7 +155,19 @@ export function ProjectMenu({
                 theme={theme}
               />
             ) : null}
-            {project.ref ? (
+            {onDisplayPreferences ? (
+              <MenuItem
+                label={t("options.preferences")}
+                icon="Monitor"
+                disabled={busy}
+                onPress={() => {
+                  onClose();
+                  onDisplayPreferences();
+                }}
+                theme={theme}
+              />
+            ) : null}
+            {project.ref || onDisplayPreferences ? (
               <View style={{ height: 1, backgroundColor: theme.colors.border, marginVertical: 4 }} />
             ) : null}
             {onNewDomain ? (

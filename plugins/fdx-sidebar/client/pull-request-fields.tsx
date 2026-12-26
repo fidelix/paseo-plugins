@@ -182,6 +182,16 @@ export function usePullRequestFieldValues(
   const t = useT();
   const descriptor = useWorkspaceDescriptor(reference);
   const data = selectPullRequestFields(descriptor);
+  return usePullRequestBadges(data, theme, font, checksDisplay, t);
+}
+
+export function usePullRequestBadges(
+  data: PullRequestFieldData | null,
+  theme: PluginTheme,
+  font: FieldFont,
+  checksDisplay: ChecksDisplay,
+  t: Translate,
+) {
   const number = data?.number ?? null;
   const url = data?.url ?? null;
   const state = data?.state ?? null;

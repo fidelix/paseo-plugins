@@ -1,3 +1,4 @@
+import { RowPreview } from "./row-preview";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, Modal, TextInput } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -66,9 +67,11 @@ const TITLE_OPTIONS: readonly Option<TitleSource>[] = [
 ];
 
 /** Project and focus modes list workspaces as project trees, so tree options apply to both. */
-const isProjectTree = (grouping: Grouping) => grouping === "project" || grouping === "focus";
+const isProjectTree = (grouping: Grouping) =>
+  grouping === "project" || grouping === "focus" || grouping === "ungrouped";
 
 const GROUPING_OPTIONS: readonly Option<Grouping>[] = [
+  { label: "options.ungrouped", value: "ungrouped" },
   { label: "options.focus", value: "focus" },
   { label: "options.project", value: "project" },
   { label: "options.status", value: "status" },
@@ -77,6 +80,8 @@ const GROUPING_OPTIONS: readonly Option<Grouping>[] = [
 
 const SORT_OPTIONS: readonly Option<SortOrder>[] = [
   { label: "options.name", value: "name" },
+  { label: "options.priority", value: "priority" },
+  { label: "options.statusChange", value: "statusChange" },
   { label: "options.activity", value: "lastActivity" },
   { label: "options.created", value: "created" },
 ];
@@ -162,7 +167,8 @@ function Segmented<Value extends string>({
   label: string;
 }) {
   const t = useT();
-  const segmentWidth = (SEGMENTED_WIDTH - TRACK_PADDING * 2) / options.length;
+  const [width, setWidth] = useState(SEGMENTED_WIDTH);
+  const segmentWidth = (width - TRACK_PADDING * 2) / options.length;
   const selectedIndex = Math.max(
     0,
     options.findIndex((option) => option.value === value),
@@ -174,10 +180,12 @@ function Segmented<Value extends string>({
   const dark = isDarkTheme(theme);
   return (
     <View
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       accessibilityRole="radiogroup"
       accessibilityLabel={label}
       style={{
         width: SEGMENTED_WIDTH,
+        maxWidth: "66%",
         height: TRACK_HEIGHT,
         flexDirection: "row",
         padding: TRACK_PADDING,
@@ -367,6 +375,7 @@ function HostColorPicker({
       accessibilityRole="radiogroup"
       style={{
         width: SEGMENTED_WIDTH,
+        maxWidth: "66%",
         flexDirection: "row",
         justifyContent: "space-between",
         opacity: disabled ? 0.5 : 1,
@@ -405,7 +414,9 @@ function HostColorPicker({
                 borderColor: theme.colors.border,
               }}
             >
-              {color === "none" ? <Icon name="Ban" color={theme.colors.foregroundMuted} size={HOST_SWATCH - 2} /> : null}
+              {color === "none" ? (
+                <Icon name="Ban" color={theme.colors.foregroundMuted} size={HOST_SWATCH - 2} />
+              ) : null}
             </View>
           </Pressable>
         );
@@ -692,40 +703,110 @@ export function ViewOptionsModal({
   /** The host whose custom color panel is open. */
   const [customHost, setCustomHost] = useState<string | null>(null);
   const hasPluginBadges = useHasPluginRowBadges();
-  const { state, filters: storedFilters, setFieldPlacement, setOption, setHostColor, toggleFilter, clearFilters } = useDisplaySettings();
+  const {
+    state,
+    filters: storedFilters,
+    update,
+    setFieldPlacement,
+    setOption,
+    setHostColor,
+    toggleFilter,
+    clearFilters,
+  } = useDisplaySettings();
   const hosts = useHosts();
   const disabled = state.status !== "ready";
   const hostName = (serverId: string) => hosts.find((host) => host.serverId === serverId)?.label?.trim() || serverId;
   const projectName = (key: string) => filterOptions.projects.find((project) => project.key === key)?.title ?? key;
   const labelName = (key: string) =>
-    key === UNLABELLED_KEY ? t("common.unlabelled") : (filterOptions.labels.find((label) => label.key === key)?.name ?? key);
+    key === UNLABELLED_KEY
+      ? t("common.unlabelled")
+      : filterOptions.labels.find((label) => label.key === key)?.name ?? key;
   // As in Paseo: a filter shows only when it can narrow the list; the label filter also while it is set, so it can be cleared.
-  const showHostFilter = hosts.length > 1;
-  const showProjectFilter = filterOptions.projects.length > 1;
+  const showHostFilter = hosts.length > 1 || storedFilters.hosts.length > 0;
+  const showProjectFilter = filterOptions.projects.length > 1 || storedFilters.projects.length > 0;
   const showLabelFilter = filterOptions.labels.length > 0 || storedFilters.labels.length > 0;
-  return (
-    <Modal title={t("options.preferences")} open={open} onOpenChange={onOpenChange}>
-      <Modal.Content contentContainerStyle={{ paddingHorizontal: 20, paddingVertical: 16, gap: 16 }}>
-        <View>
-          <SectionTitle title={t("options.show")} theme={theme} />
-          <View style={{ paddingLeft: SECTION_INDENT }}>
-            {(hasPluginBadges ? ROW_FIELDS : FIELDS_WITHOUT_BADGES).map((field) => (
-              <OptionRow key={field} label={t(FIELD_LABELS[field])} theme={theme}>
-                <Segmented
-                  label={t(FIELD_LABELS[field])}
-                  options={PLACEMENT_OPTIONS}
-                  value={settings.fields[field]}
-                  onChange={(value) => void setFieldPlacement(field, value)}
-                  disabled={disabled}
-                  theme={theme}
-                />
-              </OptionRow>
-            ))}
-          </View>
-        </View>
-        {showHostFilter || showProjectFilter || showLabelFilter ? (
-          <View>
-            <SectionTitle title={t("options.filter")} theme={theme} />
+
+  const [page, setPage] = useState<string>("home");
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    if (!open) {
+      setPage("home");
+      setQuery("");
+      setExpandedFilter(null);
+      setHostColorsExpanded(false);
+      setCustomHost(null);
+    }
+  }, [open]);
+  if (!open) return null;
+  const search = query.toLocaleLowerCase().trim();
+  const c = theme.colors;
+  const tree = isProjectTree(settings.grouping);
+  const hasSections = settings.grouping === "project" || settings.grouping === "label";
+  const groupPicker = (
+    <ChoiceRow
+      label={t("options.groupBy")}
+      theme={theme}
+      options={GROUPING_OPTIONS}
+      value={settings.grouping}
+      disabled={disabled}
+      onChange={(value) => void setOption("grouping", value)}
+    />
+  );
+  const sortPicker =
+    settings.grouping === "status" ? null : (
+      <ChoiceRow
+        label={t("options.sort")}
+        theme={theme}
+        options={SORT_OPTIONS}
+        value={settings.sort}
+        disabled={disabled}
+        onChange={(value) => void setOption("sort", value)}
+      />
+    );
+  const manual = tree ? (
+    <SwitchRow
+      label={t("options.manualOrder")}
+      value={settings.manualOrder}
+      onChange={(value) => void setOption("manualOrder", value)}
+      // Saved orders are per project, so they apply in project grouping only.
+      disabled={disabled || !isProjectTree(settings.grouping)}
+      theme={theme}
+    />
+  ) : null;
+  const height = (
+    <OptionRow label={t("options.rowHeight")} theme={theme}>
+      <Segmented
+        label={t("options.rowHeight")}
+        options={ROW_HEIGHT_OPTIONS}
+        value={settings.rowHeight}
+        onChange={(value) => void setOption("rowHeight", value)}
+        disabled={disabled}
+        theme={theme}
+      />
+    </OptionRow>
+  );
+  const fields = hasPluginBadges ? ROW_FIELDS : FIELDS_WITHOUT_BADGES;
+  const filterCount = storedFilters.hosts.length + storedFilters.projects.length + storedFilters.labels.length;
+  const item = (label: string, control: ReactNode) => ({ label, control });
+  const groups = [
+    {
+      id: "layout",
+      label: t("options.layout"),
+      summary: t(GROUPING_OPTIONS.find((o) => o.value === settings.grouping)!.label),
+      items: [
+        item(t("options.groupBy"), groupPicker),
+        item(t("options.sort"), sortPicker),
+        item(t("options.manualOrder"), manual),
+      ],
+    },
+    {
+      id: "filter",
+      label: t("options.filter"),
+      summary: filterCount ? String(filterCount) : t("filter.allHosts"),
+      items: [
+        item(
+          [t("filter.host"), t("filter.project"), t("filter.labels")].join(" "),
+          showHostFilter || showProjectFilter || showLabelFilter ? (
             <View style={{ paddingLeft: SECTION_INDENT }}>
               {showHostFilter ? (
                 <>
@@ -849,11 +930,271 @@ export function ViewOptionsModal({
                 </>
               ) : null}
             </View>
-          </View>
-        ) : null}
-        <View>
-          <SectionTitle title={t("options.projectSection")} theme={theme} />
-          <View style={{ paddingLeft: SECTION_INDENT }}>
+          ) : null,
+        ),
+      ],
+    },
+    {
+      id: "rows",
+      label: t("options.rowContent"),
+      summary: t(TITLE_OPTIONS.find((o) => o.value === settings.title)!.label),
+      items: [
+        item(
+          t("options.rowTitle"),
+          <OptionRow label={t("options.rowTitle")} theme={theme}>
+            <Segmented
+              label={t("options.rowTitle")}
+              options={TITLE_OPTIONS}
+              value={settings.title}
+              onChange={(value) => void setOption("title", value)}
+              disabled={disabled}
+              theme={theme}
+            />
+          </OptionRow>,
+        ),
+        ...fields.map((field) =>
+          item(
+            t(FIELD_LABELS[field]),
+            <OptionRow key={field} label={t(FIELD_LABELS[field])} theme={theme}>
+              <Segmented
+                label={t(FIELD_LABELS[field])}
+                options={PLACEMENT_OPTIONS}
+                value={settings.fields[field]}
+                onChange={(value) => void setFieldPlacement(field, value)}
+                disabled={disabled}
+                theme={theme}
+              />
+            </OptionRow>,
+          ),
+        ),
+        item(
+          t("options.checks"),
+          <OptionRow label={t("options.checks")} theme={theme}>
+            <Segmented
+              label={t("options.checks")}
+              options={CHECKS_DISPLAY_OPTIONS}
+              value={settings.checksDisplay}
+              onChange={(value) => void setOption("checksDisplay", value)}
+              disabled={disabled || settings.fields.checks === "hidden"}
+              theme={theme}
+            />
+          </OptionRow>,
+        ),
+        item(
+          t("options.showLastActivity"),
+          <SwitchRow
+            label={t("options.showLastActivity")}
+            value={settings.showLastActivity}
+            onChange={(value) => void setOption("showLastActivity", value)}
+            disabled={disabled}
+            theme={theme}
+          />,
+        ),
+        item(
+          t("options.showStage"),
+          <SwitchRow
+            label={t("options.showStage")}
+            value={settings.showStageTrack}
+            onChange={(value) => void setOption("showStageTrack", value)}
+            disabled={disabled}
+            theme={theme}
+          />,
+        ),
+      ],
+    },
+    {
+      id: "density",
+      label: t("options.density"),
+      summary: t(ROW_HEIGHT_OPTIONS.find((o) => o.value === settings.rowHeight)!.label),
+      items: [
+        item(
+          t("options.textSize"),
+          <OptionRow label={t("options.textSize")} theme={theme}>
+            <Segmented
+              label={t("options.textSize")}
+              options={TEXT_SIZE_OPTIONS}
+              value={settings.textSize}
+              onChange={(value) => void setOption("textSize", value)}
+              disabled={disabled}
+              theme={theme}
+            />
+          </OptionRow>,
+        ),
+        item(t("options.rowHeight"), height),
+        item(
+          t("options.indentation"),
+          <OptionRow label={t("options.indentation")} theme={theme}>
+            <Segmented
+              label={t("options.indentation")}
+              options={INDENT_OPTIONS}
+              value={settings.indentation}
+              onChange={(value) => void setOption("indentation", value)}
+              disabled={disabled}
+              theme={theme}
+            />
+          </OptionRow>,
+        ),
+      ],
+    },
+    {
+      id: "sidebar",
+      label: t("options.sidebar"),
+      summary: settings.showNeedsYou ? t("needsYou.title") : "",
+      items: [
+        item(
+          t("options.showSearch"),
+          <SwitchRow
+            label={t("options.showSearch")}
+            value={settings.showSearch}
+            onChange={(value) => void setOption("showSearch", value)}
+            disabled={disabled}
+            theme={theme}
+          />,
+        ),
+        item(
+          t("options.showNeedsYou"),
+          <SwitchRow
+            label={t("options.showNeedsYou")}
+            value={settings.showNeedsYou}
+            onChange={(value) => void setOption("showNeedsYou", value)}
+            disabled={disabled}
+            theme={theme}
+          />,
+        ),
+        item(
+          t("options.showBackground"),
+          <SwitchRow
+            label={t("options.showBackground")}
+            value={settings.showBackground}
+            onChange={(value) => void setOption("showBackground", value)}
+            disabled={disabled}
+            theme={theme}
+          />,
+        ),
+        item(
+          t("options.showProjectCounts"),
+          <SwitchRow
+            label={t("options.showProjectCounts")}
+            value={settings.showProjectCounts}
+            onChange={(value) => void setOption("showProjectCounts", value)}
+            disabled={disabled}
+            theme={theme}
+          />,
+        ),
+        item(
+          t("options.collapseByDefault"),
+          <SwitchRow
+            label={t("options.collapseByDefault")}
+            value={collapseByDefault}
+            onChange={onCollapseByDefaultChange}
+            disabled={disabled}
+            theme={theme}
+          />,
+        ),
+      ],
+    },
+    {
+      id: "tree",
+      label: t("options.tree"),
+      summary:
+        tree && settings.nestSubAgents ? t(settings.maxHierarchyDepth === 3 ? "options.depth3" : "options.depth4") : "",
+      items: [
+        item(
+          t("options.nestSubAgents"),
+          tree && (
+            <SwitchRow
+              label={t("options.nestSubAgents")}
+              value={settings.nestSubAgents}
+              onChange={(value) => void setOption("nestSubAgents", value)}
+              // Nesting happens inside projects, so it applies in project grouping only.
+              disabled={disabled || !isProjectTree(settings.grouping)}
+              theme={theme}
+            />
+          ),
+        ),
+        item(
+          t("options.maxHierarchyDepth"),
+          tree && settings.nestSubAgents && (
+            <OptionRow label={t("options.maxHierarchyDepth")} theme={theme}>
+              <Segmented
+                label={t("options.maxHierarchyDepth")}
+                options={MAX_DEPTH_OPTIONS}
+                value={String(settings.maxHierarchyDepth) as "3" | "4"}
+                onChange={(value) => void setOption("maxHierarchyDepth", value === "4" ? 4 : 3)}
+                disabled={disabled || !isProjectTree(settings.grouping)}
+                theme={theme}
+              />
+            </OptionRow>
+          ),
+        ),
+        item(
+          t("options.showChildrenChip"),
+          tree && settings.nestSubAgents && (
+            <SwitchRow
+              label={t("options.showChildrenChip")}
+              value={settings.showChildrenChip}
+              onChange={(value) => void setOption("showChildrenChip", value)}
+              disabled={disabled || !isProjectTree(settings.grouping)}
+              theme={theme}
+            />
+          ),
+        ),
+        item(
+          t("options.childrenCollapsedByDefault"),
+          tree && settings.nestSubAgents && (
+            <SwitchRow
+              label={t("options.childrenCollapsedByDefault")}
+              value={settings.childrenCollapsedByDefault}
+              onChange={(value) => void setOption("childrenCollapsedByDefault", value)}
+              disabled={disabled || !isProjectTree(settings.grouping)}
+              theme={theme}
+            />
+          ),
+        ),
+        item(
+          t("options.fullNestedRows"),
+          tree && settings.nestSubAgents && (
+            <SwitchRow
+              label={t("options.fullNestedRows")}
+              value={settings.fullNestedRows}
+              onChange={(value) => void setOption("fullNestedRows", value)}
+              disabled={disabled || !isProjectTree(settings.grouping)}
+              theme={theme}
+            />
+          ),
+        ),
+        item(
+          t("options.showAgents"),
+          <SwitchRow
+            label={t("options.showAgents")}
+            value={settings.showAgents}
+            onChange={(value) => void setOption("showAgents", value)}
+            disabled={disabled}
+            theme={theme}
+          />,
+        ),
+        item(
+          t("options.autoExpandMultiAgent"),
+          settings.showAgents && (
+            <SwitchRow
+              label={t("options.autoExpandMultiAgent")}
+              value={settings.autoExpandMultiAgent}
+              onChange={(value) => void setOption("autoExpandMultiAgent", value)}
+              disabled={disabled || !settings.showAgents}
+              theme={theme}
+            />
+          ),
+        ),
+      ],
+    },
+    {
+      id: "hosts",
+      label: t("filter.host"),
+      summary: settings.showHosts ? "" : t("options.hidden"),
+      items: [
+        item(
+          t("options.showHosts") + " " + t("options.hostColors"),
+          <>
             <SwitchRow
               label={t("options.showHosts")}
               value={settings.showHosts}
@@ -908,221 +1249,248 @@ export function ViewOptionsModal({
                 ) : null}
               </>
             ) : null}
-          </View>
-        </View>
-        <View>
-          <SectionTitle title={t("options.display")} theme={theme} />
-          <View style={{ paddingLeft: SECTION_INDENT }}>
-            <SwitchRow
-              label={t("options.showSearch")}
-              value={settings.showSearch}
-              onChange={(value) => void setOption("showSearch", value)}
-              disabled={disabled}
-              theme={theme}
-            />
-            <SwitchRow
-              label={t("options.showNeedsYou")}
-              value={settings.showNeedsYou}
-              onChange={(value) => void setOption("showNeedsYou", value)}
-              disabled={disabled}
-              theme={theme}
-            />
-            <SwitchRow
-              label={t("options.showBackground")}
-              value={settings.showBackground}
-              onChange={(value) => void setOption("showBackground", value)}
-              disabled={disabled}
-              theme={theme}
-            />
-            <SwitchRow
-              label={t("options.showLastActivity")}
-              value={settings.showLastActivity}
-              onChange={(value) => void setOption("showLastActivity", value)}
-              disabled={disabled}
-              theme={theme}
-            />
-            <SwitchRow
-              label={t("options.showProjectCounts")}
-              value={settings.showProjectCounts}
-              onChange={(value) => void setOption("showProjectCounts", value)}
-              disabled={disabled}
-              theme={theme}
-            />
-            <SwitchRow
-              label={t("options.showStage")}
-              value={settings.showStageTrack}
-              onChange={(value) => void setOption("showStageTrack", value)}
-              disabled={disabled}
-              theme={theme}
-            />
-            <SwitchRow
-              label={t("options.collapseByDefault")}
-              value={collapseByDefault}
-              onChange={onCollapseByDefaultChange}
-              disabled={disabled}
-              theme={theme}
-            />
-            <SwitchRow
-              label={t("options.nestSubAgents")}
-              value={settings.nestSubAgents}
-              onChange={(value) => void setOption("nestSubAgents", value)}
-              // Nesting happens inside projects, so it applies in project grouping only.
-              disabled={disabled || !isProjectTree(settings.grouping)}
-              theme={theme}
-            />
-            <OptionRow label={t("options.maxHierarchyDepth")} theme={theme}>
-              <Segmented
-                label={t("options.maxHierarchyDepth")}
-                options={MAX_DEPTH_OPTIONS}
-                value={String(settings.maxHierarchyDepth) as "3" | "4"}
-                onChange={(value) => void setOption("maxHierarchyDepth", value === "4" ? 4 : 3)}
-                disabled={disabled || !isProjectTree(settings.grouping)}
-                theme={theme}
-              />
-            </OptionRow>
-            <SwitchRow
-              label={t("options.showChildrenChip")}
-              value={settings.showChildrenChip}
-              onChange={(value) => void setOption("showChildrenChip", value)}
-              disabled={disabled || !isProjectTree(settings.grouping)}
-              theme={theme}
-            />
-            <SwitchRow
-              label={t("options.childrenCollapsedByDefault")}
-              value={settings.childrenCollapsedByDefault}
-              onChange={(value) => void setOption("childrenCollapsedByDefault", value)}
-              disabled={disabled || !isProjectTree(settings.grouping)}
-              theme={theme}
-            />
-            <SwitchRow
-              label={t("options.fullNestedRows")}
-              value={settings.fullNestedRows}
-              onChange={(value) => void setOption("fullNestedRows", value)}
-              disabled={disabled || !isProjectTree(settings.grouping)}
-              theme={theme}
-            />
-            <SwitchRow
-              label={t("options.showAgents")}
-              value={settings.showAgents}
-              onChange={(value) => void setOption("showAgents", value)}
-              disabled={disabled}
-              theme={theme}
-            />
-            <SwitchRow
-              label={t("options.autoExpandMultiAgent")}
-              value={settings.autoExpandMultiAgent}
-              onChange={(value) => void setOption("autoExpandMultiAgent", value)}
-              disabled={disabled || !settings.showAgents}
-              theme={theme}
-            />
-            <SwitchRow
-              label={t("options.manualOrder")}
-              value={settings.manualOrder}
-              onChange={(value) => void setOption("manualOrder", value)}
-              // Saved orders are per project, so they apply in project grouping only.
-              disabled={disabled || !isProjectTree(settings.grouping)}
-              theme={theme}
-            />
-            {/* Manual order replaces the sort; it still places workspaces not yet dragged. Status sections sort by time in status, as in Paseo. */}
-            <OptionRow label={t("options.sort")} theme={theme}>
-              <Segmented
-                label={t("options.sort")}
-                options={SORT_OPTIONS}
-                value={settings.sort}
-                onChange={(value) => void setOption("sort", value)}
-                disabled={
-                  disabled || settings.grouping === "status" || (isProjectTree(settings.grouping) && settings.manualOrder)
-                }
-                theme={theme}
-              />
-            </OptionRow>
-            <OptionRow label={t("options.checks")} theme={theme}>
-              <Segmented
-                label={t("options.checks")}
-                options={CHECKS_DISPLAY_OPTIONS}
-                value={settings.checksDisplay}
-                onChange={(value) => void setOption("checksDisplay", value)}
-                disabled={disabled || settings.fields.checks === "hidden"}
-                theme={theme}
-              />
-            </OptionRow>
-            <OptionRow label={t("options.rowTitle")} theme={theme}>
-              <Segmented
-                label={t("options.rowTitle")}
-                options={TITLE_OPTIONS}
-                value={settings.title}
-                onChange={(value) => void setOption("title", value)}
-                disabled={disabled}
-                theme={theme}
-              />
-            </OptionRow>
-            <OptionRow label={t("options.groupBy")} theme={theme}>
-              <Segmented
-                label={t("options.groupBy")}
-                options={GROUPING_OPTIONS}
-                value={settings.grouping}
-                onChange={(value) => void setOption("grouping", value)}
-                disabled={disabled}
-                theme={theme}
-              />
-            </OptionRow>
-            {/* Project and label sections only; status sections are already time buckets. */}
+          </>,
+        ),
+      ],
+    },
+    {
+      id: "sections",
+      label: t("options.sections"),
+      summary: String(settings.sectionRowLimit),
+      items: [
+        item(
+          t("options.sectionRows"),
+          hasSections && (
             <NumberRow
               label={t("options.sectionRows")}
               value={settings.sectionRowLimit}
               min={1}
               max={99}
               onChange={(value) => void setOption("sectionRowLimit", value)}
-              disabled={disabled || settings.grouping === "status" || settings.grouping === "focus"}
+              disabled={
+                disabled ||
+                settings.grouping === "status" ||
+                settings.grouping === "focus" ||
+                settings.grouping === "ungrouped"
+              }
               theme={theme}
             />
+          ),
+        ),
+        item(
+          t("options.sectionAge"),
+          hasSections && (
             <NumberRow
               label={t("options.sectionAge")}
               value={settings.sectionAgeLimitDays}
               min={0}
               max={365}
               onChange={(value) => void setOption("sectionAgeLimitDays", value)}
-              disabled={disabled || settings.grouping === "status" || settings.grouping === "focus"}
+              disabled={
+                disabled ||
+                settings.grouping === "status" ||
+                settings.grouping === "focus" ||
+                settings.grouping === "ungrouped"
+              }
               theme={theme}
             />
-          </View>
-        </View>
-        <View>
-          <SectionTitle title={t("options.density")} theme={theme} />
-          <View style={{ paddingLeft: SECTION_INDENT }}>
-            <OptionRow label={t("options.textSize")} theme={theme}>
-              <Segmented
-                label={t("options.textSize")}
-                options={TEXT_SIZE_OPTIONS}
-                value={settings.textSize}
-                onChange={(value) => void setOption("textSize", value)}
-                disabled={disabled}
-                theme={theme}
+          ),
+        ),
+      ],
+    },
+  ]
+    .map((g) => ({ ...g, items: g.items.filter((entry) => !!entry.control) }))
+    .filter((g) => g.items.length);
+  const current = groups.find((g) => g.id === page);
+  const index = page !== "home" && !current;
+  const navigate = (target: string) => {
+    setPage(target);
+    setQuery("");
+  };
+  const visible = groups
+    .filter((g) => !current || g === current)
+    .map((g) => ({
+      ...g,
+      items: g.items.filter((entry) => !search || (g.label + " " + entry.label).toLocaleLowerCase().includes(search)),
+    }))
+    .filter((g) => g.items.length);
+  const nav = (label: string, summary: string, target: string) => (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => navigate(target)}
+      style={({ pressed }) => ({
+        minHeight: 42,
+        flexDirection: "row",
+        gap: 8,
+        alignItems: "center",
+        paddingHorizontal: 8,
+        borderRadius: 7,
+        backgroundColor: pressed ? c.surface2 : "transparent",
+      })}
+    >
+      <Text style={{ flex: 1, color: c.foreground, fontSize: 13 }}>{label}</Text>
+      <Text numberOfLines={1} style={{ maxWidth: "52%", fontSize: 12, color: c.foregroundMuted }}>
+        {summary}
+      </Text>
+      <Icon name="ChevronRight" size={14} color={c.foregroundMuted} />
+    </Pressable>
+  );
+  return (
+    <Modal
+      title={current?.label ?? t(index ? "options.more" : "options.preferences")}
+      open={open}
+      onOpenChange={onOpenChange}
+    >
+      <Modal.Content key={page} contentContainerStyle={{ paddingHorizontal: 18, paddingVertical: 14, gap: 14 }}>
+        {page === "home" ? (
+          <>
+            <RowPreview
+              theme={theme}
+              settings={settings}
+              disabled={disabled}
+              badges={hasPluginBadges}
+              update={update}
+            />
+            <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 14 }}>
+              <SectionTitle title={t("options.layout")} theme={theme} />
+              {groupPicker}
+              {sortPicker}
+              {manual}
+              {height}
+            </View>
+            <View style={{ borderTopWidth: 1, borderTopColor: c.border }}>
+              {nav(t("options.more"), t("options.moreHint"), "index")}
+            </View>
+          </>
+        ) : (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => navigate(index ? "home" : "index")}
+              style={{ flexDirection: "row", gap: 5, alignItems: "center", minHeight: 28 }}
+            >
+              <Icon name="ChevronLeft" size={14} color={c.foregroundMuted} />
+              <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>
+                {t(index ? "options.preferences" : "options.more")}
+              </Text>
+            </Pressable>
+            {index ? (
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                autoCorrect={false}
+                placeholder={t("options.searchSettings")}
+                accessibilityLabel={t("options.searchSettings")}
+                placeholderTextColor={c.foregroundMuted}
+                style={{
+                  height: 34,
+                  paddingHorizontal: 10,
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: c.border,
+                  backgroundColor: c.surface1,
+                  color: c.foreground,
+                  fontSize: 13,
+                }}
               />
-            </OptionRow>
-            <OptionRow label={t("options.rowHeight")} theme={theme}>
-              <Segmented
-                label={t("options.rowHeight")}
-                options={ROW_HEIGHT_OPTIONS}
-                value={settings.rowHeight}
-                onChange={(value) => void setOption("rowHeight", value)}
-                disabled={disabled}
-                theme={theme}
-              />
-            </OptionRow>
-            <OptionRow label={t("options.indentation")} theme={theme}>
-              <Segmented
-                label={t("options.indentation")}
-                options={INDENT_OPTIONS}
-                value={settings.indentation}
-                onChange={(value) => void setOption("indentation", value)}
-                disabled={disabled}
-                theme={theme}
-              />
-            </OptionRow>
-          </View>
-        </View>
+            ) : null}
+            {index && !search ? (
+              <View style={{ borderRadius: 9, paddingHorizontal: 5, backgroundColor: c.surface1 }}>
+                {groups.map((g) => (
+                  <View key={g.id}>{nav(g.label, g.summary, g.id)}</View>
+                ))}
+              </View>
+            ) : (
+              visible.map((g) => (
+                <View key={g.id}>
+                  {search ? <SectionTitle theme={theme} title={g.label} /> : null}
+                  {g.id === "filter" ? (
+                    <Text style={{ fontSize: 12, color: c.foregroundMuted }}>{t("options.deviceOnly")}</Text>
+                  ) : null}
+                  {g.items.map((entry) => (
+                    <View key={entry.label}>{entry.control}</View>
+                  ))}
+                </View>
+              ))
+            )}
+            {!visible.length ? (
+              <Text style={{ fontSize: 13, color: c.foregroundMuted }}>{t("options.noMatches")}</Text>
+            ) : null}
+          </>
+        )}
       </Modal.Content>
     </Modal>
+  );
+}
+
+function ChoiceRow<V extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  disabled,
+  theme,
+}: {
+  label: string;
+  value: V;
+  options: readonly Option<V>[];
+  onChange(value: V): void;
+  disabled: boolean;
+  theme: PluginTheme;
+}) {
+  const t = useT(),
+    c = theme.colors;
+  const [expanded, setExpanded] = useState(false);
+  const current = t(options.find((o) => o.value === value)!.label);
+  return (
+    <View>
+      <OptionRow label={label} theme={theme}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("a11y.option", { name: label, value: current })}
+          accessibilityState={{ expanded, disabled }}
+          disabled={disabled}
+          onPress={() => setExpanded(!expanded)}
+          style={{
+            width: 180,
+            maxWidth: "62%",
+            minHeight: 29,
+            paddingHorizontal: 9,
+            gap: 6,
+            flexDirection: "row",
+            alignItems: "center",
+            backgroundColor: c.surface1,
+            borderColor: c.border,
+            borderWidth: 1,
+            borderRadius: 7,
+          }}
+        >
+          <Text numberOfLines={1} style={{ flex: 1, fontSize: 13, color: c.foreground }}>
+            {current}
+          </Text>
+          <Icon name={expanded ? "ChevronUp" : "ChevronDown"} size={13} color={c.foregroundMuted} />
+        </Pressable>
+      </OptionRow>
+      {expanded ? (
+        <View style={{ backgroundColor: c.surface1, borderRadius: 8, padding: 4 }}>
+          {options.map((o) => (
+            <Pressable
+              accessibilityRole="radio"
+              accessibilityState={{ selected: value === o.value }}
+              key={o.value}
+              disabled={disabled}
+              onPress={() => {
+                setExpanded(false);
+                onChange(o.value);
+              }}
+              style={{ minHeight: 34, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", gap: 6 }}
+            >
+              <Text style={{ flex: 1, fontSize: 13, color: c.foreground }}>{t(o.label)}</Text>
+              {value === o.value ? <Icon name="Check" size={14} color={c.accent} /> : null}
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+    </View>
   );
 }

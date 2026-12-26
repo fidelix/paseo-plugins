@@ -4,6 +4,7 @@
     "description": "Projects and workspaces, organized your way"
   },
   "common": {
+    "noProject": "No project",
     "back": "Back",
     "cancel": "Cancel",
     "save": "Save",
@@ -42,6 +43,7 @@
     "weeksAgo": "{{count}}w ago"
   },
   "row": {
+    "retained": "Folder retained",
     "archiving": "Archiving…",
     "archive": "Archive {{name}}",
     "archiveConfirm": "Archive?",
@@ -52,6 +54,8 @@
     "pinFailed": "Could not pin: {{error}}"
   },
   "card": {
+    "tasks": "Live background tasks",
+    "waitingOnWork": "Waiting on work or another agent",
     "status": "Status",
     "name": "Name",
     "copyBranch": "Copy branch",
@@ -222,6 +226,10 @@
     }
   },
   "empty": {
+    "filteredHosts": "Waiting for filtered hosts",
+    "connecting": "Connecting to hosts…",
+    "workspaces": "No workspaces yet",
+    "offline": "Hosts offline",
     "title": "No workspaces match",
     "hint": "Change or clear the sidebar filters to see workspaces.",
     "clear": "Clear filters",
@@ -246,7 +254,7 @@
     "noLabels": "No labels yet. Type a name to create one.",
     "createLabel": "Create \"{{name}}\"",
     "archiveConfirm": "Archive {{name}}? Its agents and terminals stop, and uncommitted changes in a worktree are lost.",
-    "archiveHint": "Stops agents and discards uncommitted worktree changes.",
+    "archiveHint": "Archiving may stop agents and delete uncommitted changes.",
     "markRead": "Mark as read",
     "markUnread": "Mark as unread"
   },
@@ -323,6 +331,26 @@
     "labelCount_other": "{{count}} labels"
   },
   "options": {
+    "preview": "Sidebar preview",
+    "previewHint": "Drag to move · Click to hide",
+    "moveLeft": "Move left",
+    "moveRight": "Move right",
+    "previewTouch": "Tap a field to edit",
+    "undo": "Undo",
+    "saveError": "Could not save display preferences",
+    "layout": "View",
+    "more": "More settings",
+    "moreHint": "Sidebar, nesting, hosts, filters",
+    "rowContent": "Row content",
+    "sidebar": "Sidebar",
+    "tree": "Agents & nesting",
+    "sections": "Sections",
+    "searchSettings": "Search settings",
+    "noMatches": "No matching settings",
+    "deviceOnly": "This device only",
+    "ungrouped": "Ungrouped",
+    "priority": "Priority",
+    "statusChange": "Last status change",
     "preferences": "Display preferences",
     "show": "Show",
     "filter": "Filter",

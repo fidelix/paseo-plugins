@@ -3,7 +3,12 @@
     "title": "FDX Sidebar",
     "description": "プロジェクトとワークスペースを自分好みに整理"
   },
+  "card": {
+    "tasks": "バックグラウンドタスク",
+    "waitingOnWork": "タスクまたは他のエージェントを待機中"
+  },
   "common": {
+    "noProject": "プロジェクトなし",
     "back": "戻る",
     "cancel": "キャンセル",
     "save": "保存",
@@ -42,6 +47,7 @@
     "weeksAgo": "{{count}}週間前"
   },
   "row": {
+    "retained": "フォルダを保持",
     "archiving": "アーカイブ中…"
   },
   "status": {
@@ -122,6 +128,10 @@
     "edit": "ピン留めを編集"
   },
   "empty": {
+    "filteredHosts": "指定したホストを待機中",
+    "connecting": "ホストに接続中…",
+    "workspaces": "ワークスペースなし",
+    "offline": "ホストがオフライン",
     "title": "一致するワークスペースはありません",
     "hint": "サイドバーのフィルターを変更またはクリアすると表示されます。",
     "clear": "フィルターをクリア",
@@ -216,6 +226,26 @@
     "labelCount_other": "{{count}}個のラベル"
   },
   "options": {
+    "preview": "プレビュー",
+    "previewHint": "ドラッグで移動 · クリックで隠す",
+    "moveLeft": "左へ移動",
+    "moveRight": "右へ移動",
+    "previewTouch": "タップして編集",
+    "undo": "元に戻す",
+    "saveError": "設定を保存できませんでした",
+    "layout": "表示",
+    "more": "その他の設定",
+    "moreHint": "サイドバー、階層、ホスト、フィルター",
+    "rowContent": "行の内容",
+    "sidebar": "サイドバー",
+    "tree": "エージェントと階層",
+    "sections": "セクション",
+    "searchSettings": "設定を検索",
+    "noMatches": "該当する設定なし",
+    "deviceOnly": "この端末のみ",
+    "ungrouped": "グループなし",
+    "priority": "優先度",
+    "statusChange": "最終ステータス変更",
     "preferences": "表示設定",
     "show": "表示",
     "filter": "フィルター",

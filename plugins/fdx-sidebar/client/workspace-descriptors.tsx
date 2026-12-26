@@ -1,3 +1,4 @@
+import { forestChanged } from "./forest-changes";
 import type { PluginHostSummary, WorkspaceRef } from "@getpaseo/plugin/client";
 import { getPaseoClient } from "@getpaseo/plugin/client";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
@@ -32,6 +33,7 @@ class DescriptorStore {
   private readonly listeners = new Set<() => void>();
   /** Bumped on every change, so readers of many entries can tell when to re-read. */
   version = 0;
+  forestVersion = 0;
   /** Host-qualified project ref key to canonical project identity; replaced only when the mapping changes. */
   identities: ReadonlyMap<string, string> = new Map();
   /** Host-qualified project ref keys belonging to worktree directories registered as standalone projects. */
@@ -102,7 +104,16 @@ class DescriptorStore {
     if (update.kind === "upsert") {
       const key = descriptorKey(hostId, update.workspace.id);
       keys.add(key);
-      this.entries.set(key, { hostId, descriptor: update.workspace });
+      const previous = this.get(key);
+      const next = update.workspace;
+      this.entries.set(key, { hostId, descriptor: next });
+      if (previous) {
+        const identityChanged = previous.projectId !== next.projectId ||
+          previous.projectRootPath !== next.projectRootPath ||
+          JSON.stringify(previous.project?.checkout) !== JSON.stringify(next.project?.checkout);
+        this.emit(identityChanged, identityChanged || forestChanged(previous, next));
+        return;
+      }
     } else {
       const key = descriptorKey(hostId, update.id);
       keys.delete(key);
@@ -123,9 +134,10 @@ class DescriptorStore {
     for (const key of this.hostKeys.get(hostId) ?? []) this.entries.delete(key);
   }
 
-  private emit(): void {
+  private emit(identityChanged = true, forestChanged = true): void {
     this.version += 1;
-    this.updateIdentities();
+    if (forestChanged) this.forestVersion += 1;
+    if (identityChanged) this.updateIdentities();
     for (const listener of this.listeners) listener();
   }
 
@@ -142,7 +154,7 @@ class DescriptorStore {
     const worktreeMainRootsByHost = new Map<string, Map<string, string>>();
     for (const { hostId, descriptor } of this.entries.values()) {
       const mainRoot = worktreeOwnerRoot(descriptor.projectRootPath, descriptor.project?.checkout);
-      if (!mainRoot) continue;
+      if (!mainRoot || !descriptor.projectId) continue;
       let byProject = worktreeMainRootsByHost.get(hostId);
       if (!byProject) {
         byProject = new Map<string, string>();
@@ -198,7 +210,7 @@ function followHost(store: DescriptorStore, hostId: string): () => void {
       });
   };
   const loadUnknownProjects = (workspaces: readonly WorkspaceDescriptor[]) => {
-    if (workspaces.some((workspace) => !store.knowsProject(hostId, workspace.projectId))) loadProjects();
+    if (workspaces.some((workspace) => workspace.projectId && !store.knowsProject(hostId, workspace.projectId))) loadProjects();
   };
   const stopProjects = getPaseoClient(hostId).projects.subscribe((update) => {
     if (!disposed) store.applyProject(hostId, update);
@@ -324,12 +336,12 @@ export function useWorktreeProjectKeys(): ReadonlySet<string> {
 }
 
 /** Reads any workspace's live descriptor by `descriptorKey`; the function changes identity whenever a descriptor changes. */
-export function useDescriptorLookup(): (key: string) => WorkspaceDescriptor | null {
+export function useDescriptorLookup(forestOnly = false): (key: string) => WorkspaceDescriptor | null {
   const store = useContext(DescriptorContext);
   const version = useSyncExternalStore(
     store?.subscribe ?? NO_STORE_SUBSCRIBE,
-    store ? () => store.version : NO_VERSION,
-    store ? () => store.version : NO_VERSION,
+    store ? () => forestOnly ? store.forestVersion : store.version : NO_VERSION,
+    store ? () => forestOnly ? store.forestVersion : store.version : NO_VERSION,
   );
   // eslint-disable-next-line react-hooks/exhaustive-deps
   return useCallback((key: string) => store?.get(key) ?? null, [store, version]);

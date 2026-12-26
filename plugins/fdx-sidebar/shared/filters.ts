@@ -22,7 +22,10 @@ export type FilterKind = keyof Filters;
  */
 export const UNLABELLED_KEY = "";
 
+export const NO_PROJECT = "fdx:no-project";
+
 /** Paseo's `workspaceLabelKey`: collapse whitespace, trim, lower-case. */
+
 export function labelKey(name: string): string {
   return name.replace(/\s+/g, " ").trim().toLowerCase();
 }
@@ -64,7 +67,7 @@ export function hasActiveFilters(filters: Filters): boolean {
 export function matchesFilters(
   workspace: PluginWorkspaceSnapshot,
   filters: Filters,
-  projectKey: (workspace: PluginWorkspaceSnapshot) => string = (item) => item.project.key,
+  projectKey: (workspace: PluginWorkspaceSnapshot) => string = (item) => item.project?.key ?? NO_PROJECT,
 ): boolean {
   if (filters.hosts.length > 0 && !filters.hosts.includes(workspace.hostId)) return false;
   if (filters.projects.length > 0 && !filters.projects.includes(projectKey(workspace))) return false;

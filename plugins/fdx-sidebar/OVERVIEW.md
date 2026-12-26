@@ -4,17 +4,32 @@ It is built for setups with more than one host: your layout stays the same when 
 
 ## Setup
 
-- Requires Paseo 0.18.0 or later on the daemon and the app.
+- Requires Paseo app 0.21.0+ and daemon 0.18.0+. Archive inspection requires a 0.22+ host and a compatible app.
 - After installing, choose **FDX Sidebar** in **Settings > Sidebar**. Pick the default sidebar there to switch back.
 - Select the sliders button at the top of the view to open **Display preferences** and adjust grouping, row fields, text size, row height, indentation, stage track, and hierarchy depth.
 - Available in English, Chinese (Simplified), Japanese, Korean, Spanish, French, Portuguese (Brazil), Russian, and Arabic.
+
+## Triage and shortcuts
+
+Use **Ungrouped** to view families across projects in one list. **Priority** puts requests for input first. **Last status change** brings recent transitions to the top even after a long run. Pinned rows and saved manual positions keep their order. Turn off **Manual order** for fully automatic sorting. Workspaces without a project appear under **No project**.
+
+The Command Center offers four actions while FDX Sidebar is mounted. Rebind them in **Settings > Shortcuts**. Mod is Command on macOS and Ctrl elsewhere.
+
+| Shortcut | Action |
+| --- | --- |
+| Mod+Alt+Shift+L | Locate the active workspace |
+| Mod+Alt+Shift+F | Focus sidebar search |
+| Mod+Alt+Shift+C | Collapse sidebar sections |
+| Mod+Alt+Shift+N | Open the next listed Needs you agent |
+
+The hover card counts live background tasks separately from human requests. If the host blocks an archive with warnings, such as uncommitted changes, the workspace row shows them and offers **Archive anyway**. Progress also shows in the row. This can delete uncommitted changes. New warnings require confirmation. Retrying a project archive targets only failed items. When the host reports a retained folder, the sidebar shows the host, path and reason. Press the path to copy it.
 
 ## Project mode and domains
 
 - **Project mode** (default) shows one project at a time through a project switcher with shortcut tiles, grouping workspaces by **domain**.
 - Domains can be created, edited, reordered, and matched by branch prefix or `fdx.domain` workspace metadata (for example from a companion plugin such as `fdx-lifecycle` or `.paseo/fdx.json`). Empty domains hide automatically and reappear as soon as a workspace belongs to them.
 - **Pinned** workspaces stay visible above the project switcher across projects.
-- You can also switch grouping to **Project** (all projects with custom groups and one subgroup level), **Status**, or **Label**.
+- You can also switch grouping to **Project** (all projects with custom groups and one subgroup level), **Status**, **Label**, or **Ungrouped**.
 
 ## Workspace hierarchy and agents
 
@@ -23,7 +38,6 @@ It is built for setups with more than one host: your layout stays the same when 
 - Drag a workspace onto another to nest it, or between rows to reorder and choose nesting depth. Use the workspace menu to set a parent, detach to root, or reset to automatic parenting.
 - Expand a workspace to view its local agents and sub-agents, or detach local sub-agents.
 - Archiving a workspace with nested children lets you either archive only that workspace (promoting its children to root) or archive non-running workspaces in the subtree across hosts while keeping running workspaces alive.
-- If the host blocks an archive with warnings, such as uncommitted changes, the workspace row shows them and offers **Archive anyway**. Progress also shows in the row. This can delete uncommitted changes.
 - Nested rows show line 1 only by default, unless **Full details on nested rows** is enabled.
 
 ## Needs you
@@ -35,6 +49,7 @@ It is built for setups with more than one host: your layout stays the same when 
 
 ## Workspace rows and actions
 
+- In **Display preferences**, drag a field before or after another field, or drop it on **Line 2** or **Line 3** to append it. Click to hide a field. Right-click or tap to choose a line or use the arrows to reorder fields. Undo the last change within five seconds or restore fields from **Hidden**. Search **More settings** for additional controls.
 - Default rows use a compact two-line layout: line 1 shows the status dot, title, and last activity; line 2 shows host tag, pull request, checks, services, labels, and other plugins' row badges. An optional 5-stage **Lifecycle progress bar** (Ideation, Implementation, Review, CI, Post) is hidden by default. Enable it in Display preferences.
 - Branch, project, pull request, checks, diff stats, running services, labels, and plugin badges can each be placed on line 2 or line 3, or hidden. Empty lines collapse.
 - On desktop and web, hovering a row shows quick Archive and actions buttons, plus a hover card with details not shown on the row (path, branch, diff stats, review decision, failing checks, and stage). Right-click opens context menus on rows, headers, and hover cards.
@@ -44,6 +59,7 @@ It is built for setups with more than one host: your layout stays the same when 
 
 ## Data access
 
+- On its first start, copies missing `*.json` settings files from `<paseoHome>/plugin-settings/better-sidebar/` to `<paseoHome>/plugin-settings/fdx-sidebar/`, if you used Better Sidebar on that host. It never changes the originals or replaces existing FDX Sidebar settings.
 - Reads workspaces, projects, hosts, pull request, checks, service details, and `workspace.metadata` (`fdx.*`) from your connected Paseo hosts.
 - Reads agents, `agent.metadata` (`fdx.wrapUp`, `fdxGrill.active`, `fdxGrill.submitted`), and recent timeline items to populate the agent drawer and Needs you.
 - Modifies a workspace or agent (rename, pin, labels, parenting/domain/stage metadata, detach, archive, read state) only when you invoke that action.

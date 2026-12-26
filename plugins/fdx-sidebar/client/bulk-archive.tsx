@@ -1,3 +1,4 @@
+import { NO_PROJECT } from "../shared/filters";
 import type { PluginTheme, PluginWorkspaceSnapshot, WorkspaceIndicator } from "@getpaseo/plugin";
 import { type WorkspaceRef, usePaseo, useWorkspace, useWorkspaces } from "@getpaseo/plugin/client";
 import { FlatList, Icon, Modal, TextInput, useToast } from "@getpaseo/plugin/client/ui";
@@ -211,7 +212,7 @@ function BulkArchiveBody({
 
   const inProject = useCallback(
     (workspace: Snapshot) =>
-      (identityByProjectKey.get(workspace.project.key) ?? workspace.project.key) === project.key &&
+      (workspace.project ? identityByProjectKey.get(workspace.project.key) ?? workspace.project.key : NO_PROJECT) === project.key &&
       workspace.archivingAt === null &&
       (includeBackground || !workspace.background),
     [identityByProjectKey, project.key, includeBackground],
@@ -328,7 +329,7 @@ function BulkArchiveBody({
   };
 
   const archive = async (retry?: readonly Target[]) => {
-    const targets: readonly Target[] = retry ?? [...selected].map((key) => ({ ref: model.refs.get(key)!, title: model.titles.get(key) ?? key }));
+    const targets = retry ?? [...selected].map((key) => ({ ref: model.refs.get(key)!, title: model.titles.get(key) ?? key }));
     if (targets.length === 0) return;
     cancelRef.current = false;
     const total = targets.length;
@@ -391,14 +392,10 @@ function BulkArchiveBody({
             <Text style={{ color: theme.colors.statusDanger, fontSize: 12, fontWeight: "600" }}>
               {t("bulkArchive.summaryFailed", { count: run.failures.length })}
             </Text>
-            <Button
-              label={t(run.failures.some((failure) => failure.warning) ? "workspaceMenu.forceArchive" : "bulkArchive.retry")}
-              onPress={() => void archive(run.failures)}
-              theme={theme}
-            />
+            <Button label={t(run.failures.some(item=>item.warning) ? "workspaceMenu.forceArchive" : "bulkArchive.retry")} onPress={() => void archive(run.failures)} theme={theme} />
             {run.failures.map((failure, index) => (
               <Text key={index} style={{ color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 16 }}>
-                {failure.title}: {failure.error}
+                {failure.ref.hostId} · {failure.title}: {failure.error}
               </Text>
             ))}
           </View>

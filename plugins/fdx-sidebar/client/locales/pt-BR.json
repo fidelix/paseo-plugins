@@ -3,7 +3,12 @@
     "title": "FDX Sidebar",
     "description": "Projetos e espaços de trabalho, organizados do seu jeito"
   },
+  "card": {
+    "tasks": "Tarefas em segundo plano",
+    "waitingOnWork": "Aguardando tarefa ou outro agente"
+  },
   "common": {
+    "noProject": "Sem projeto",
     "back": "Voltar",
     "cancel": "Cancelar",
     "save": "Salvar",
@@ -42,6 +47,7 @@
     "weeksAgo": "há {{count}} sem"
   },
   "row": {
+    "retained": "Pasta mantida",
     "archiving": "Arquivando…"
   },
   "status": {
@@ -122,6 +128,10 @@
     "edit": "Editar Fixados"
   },
   "empty": {
+    "filteredHosts": "Aguardando hosts filtrados",
+    "connecting": "Conectando aos hosts…",
+    "workspaces": "Nenhum workspace ainda",
+    "offline": "Hosts offline",
     "title": "Nenhum espaço corresponde",
     "hint": "Altere ou limpe os filtros da barra lateral para ver os espaços.",
     "clear": "Limpar filtros",
@@ -161,7 +171,7 @@
     "noLabels": "Ainda não há rótulos. Digite um nome para criar.",
     "createLabel": "Criar \"{{name}}\"",
     "archiveConfirm": "Arquivar {{name}}? Seus agentes e terminais param, e alterações não commitadas no worktree são perdidas.",
-    "archiveHint": "Para agentes e descarta alterações não commitadas do worktree.",
+    "archiveHint": "Arquivar pode interromper agentes e apagar alterações sem commit.",
     "markRead": "Marcar como lido",
     "markUnread": "Marcar como não lido"
   },
@@ -232,6 +242,26 @@
     "labelCount_other": "{{count}} rótulos"
   },
   "options": {
+    "preview": "Prévia da sidebar",
+    "previewHint": "Arraste para mover · Clique para ocultar",
+    "moveLeft": "Mover para a esquerda",
+    "moveRight": "Mover para a direita",
+    "previewTouch": "Toque para editar",
+    "undo": "Desfazer",
+    "saveError": "Erro ao salvar preferências",
+    "layout": "Visualização",
+    "more": "Mais ajustes",
+    "moreHint": "Sidebar, hierarquia, hosts e filtros",
+    "rowContent": "Conteúdo das linhas",
+    "sidebar": "Sidebar",
+    "tree": "Agentes e hierarquia",
+    "sections": "Seções",
+    "searchSettings": "Buscar ajustes",
+    "noMatches": "Nenhum ajuste encontrado",
+    "deviceOnly": "Só neste dispositivo",
+    "ungrouped": "Sem grupos",
+    "priority": "Prioridade",
+    "statusChange": "Última mudança de status",
     "preferences": "Preferências de exibição",
     "show": "Mostrar",
     "filter": "Filtrar",

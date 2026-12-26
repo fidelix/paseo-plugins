@@ -1,10 +1,8 @@
+import { HAS_HOVER } from "./web";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ReactNode } from "react";
-import { Platform, View } from "react-native";
-
-/** Touch has no hover, so headings keep their icon there and toggle on press. */
-const HAS_HOVER = Platform.OS === "web";
+import { View } from "react-native";
 
 /**
  * A heading's leading icon, which turns into its collapse chevron while the heading is hovered, as in
