@@ -45,6 +45,11 @@ const noterEn = {
   pill: {
     label: "Notes ({{count}})",
   },
+  /** Sent as the message text when it holds only notes. */
+  send: {
+    one: "See my note.",
+    many: "See my {{count}} notes.",
+  },
   settings: {
     title: "FDX Noter",
     behavior: "When you select text",
@@ -119,6 +124,11 @@ const noterPtBR: Shape<typeof noterEn> = {
   },
   pill: {
     label: "Notas ({{count}})",
+  },
+  /** Sent as the message text when it holds only notes. */
+  send: {
+    one: "Veja minha nota.",
+    many: "Veja minhas {{count}} notas.",
   },
   settings: {
     title: "FDX Noter",

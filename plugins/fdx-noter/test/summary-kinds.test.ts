@@ -4,7 +4,7 @@ import { sentNotesCss, summaryKindsCss } from "../client/dom/host.ts";
 
 test("missing-card summaries scope and escape note text as CSS strings", () => {
   const css = sentNotesCss("queued", ['#1 "quote"', "#2 comment"]);
-  assert.ok(css.startsWith('[data-message-id="queued"] [data-testid="user-message"]::before'));
+  assert.ok(css.startsWith('[data-message-id="queued"] [data-testid="user-message"] > :first-child > :first-child::before'));
   assert.ok(css.includes(String.raw`content: "#1 \"quote\"\a #2 comment";`));
 });
 

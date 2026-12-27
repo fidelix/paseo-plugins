@@ -19,6 +19,8 @@ Noted passages stay highlighted in the reply with a numbered badge: green for th
 
 The message box lists each note with its passage and comment, so you can check what will be sent. Hover a row to edit the note, jump to its passage or remove it. The **Notes** pill above the message box opens the same notes in a larger list, where you can also change a reaction or undo a deletion.
 
+If you send notes without typing a message, FDX Noter adds a short line such as "See my 2 notes." so the message stays visible in the chat.
+
 ![The Notes pill open in the light theme, with a comment and a reaction](https://raw.githubusercontent.com/fidelix/paseo-plugins/main/plugins/fdx-noter/assets/notes-list.png)
 
 ## Dictation

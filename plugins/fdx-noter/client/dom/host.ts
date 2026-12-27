@@ -277,6 +277,19 @@ export function composerEditorOf(node: any): any | null {
   return elementOf(node)?.closest(MESSAGE_INPUT_ROOT)?.querySelector("textarea") ?? null;
 }
 
+/** The composer holding `node`: its agent, its text and whether `node` is in its send button. */
+export function composerAt(node: any): { agentId: string; text: string; inEditor: boolean; inSend: boolean } | null {
+  const element = elementOf(node);
+  const root = element?.closest(MESSAGE_INPUT_ROOT);
+  const editor = root?.querySelector("textarea");
+  const agentId = root ? agentIdFor(root) : null;
+  if (!editor || !agentId) return null;
+  // Paseo gives the send button no test id. It is its last button while there is something to send.
+  const send = (Array.from(root.querySelectorAll(BUTTON)) as any[])
+    .filter((button) => !button.closest(`[${ROWS_HOST}], ${ATTACHMENT_TRAY}`)).at(-1);
+  return { agentId, text: editor.value, inEditor: element === editor, inSend: Boolean(send?.contains(element)) };
+}
+
 /** Attachments of every kind in a tray, uploads in progress included. */
 export function trayEntryCount(tray: any): number {
   const pills = tray.querySelectorAll(
@@ -304,9 +317,11 @@ export function summaryKindsCss(agentIds: readonly string[], sentMessageIds: rea
 
 /** A read-only summary when the provider returns a user row without its cards. */
 export function sentNotesCss(messageId: string, lines: readonly string[]): string {
-  return `[${MESSAGE_ID_ATTRIBUTE}="${esc(messageId)}"] ${USER_MESSAGE}::before { ` +
-    `content: "${esc(lines.join("\n"))}"; white-space: pre-wrap; overflow-wrap: anywhere; ` +
-    `font-size: 12px; line-height: 1.5; opacity: .8; padding: 4px 8px; }`;
+  // The message column holds the bubble first, then the time and its buttons.
+  return `[${MESSAGE_ID_ATTRIBUTE}="${esc(messageId)}"] ${USER_MESSAGE} > :first-child > :first-child::before { ` +
+    `content: "${esc(lines.join("\n"))}"; display: block; white-space: pre-wrap; overflow-wrap: anywhere; ` +
+    `font-size: 13px; line-height: 1.45; opacity: .8; margin-bottom: 8px; padding-inline-start: 8px; ` +
+    `border-inline-start: 2px solid currentColor; }`;
 }
 
 /** The plugin chip under `node`, if any. */

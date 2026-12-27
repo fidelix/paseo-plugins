@@ -9,6 +9,8 @@ import {
   agentIdFor,
   attachmentLabelOf,
   CHAT_SCROLL,
+  composerAt,
+  composerInputs,
   focusedAgentId,
   isPluginChipRemove,
   isWeb,
@@ -33,6 +35,7 @@ import { messages } from "./i18n";
 import { identifierNumber, matchesDisplayedTitle, previewFromAgentText, previewFromAnnotation } from "./preview-plan";
 import { chipSource, isOwnChip, type OwnAttachment } from "./jump-plan";
 import type { NoteDraft } from "./note-plan";
+import { isNotesText, notesText } from "./send-text";
 import { SOURCE_ID } from "./source";
 import {
   AnnotationCache,
@@ -235,7 +238,8 @@ function updateSummary(state: Shared, rows: SentRows = visibleSentRows()): void 
     // Some providers echo only the prompt text, without attachment cards.
     if (!sentAttachmentCards(row, acceptsSentType, { includeHidden: true }).length) {
       const notes = state.sent.lookup(agentId, messageId).map(item =>
-        `#${item.number}  ${chipTitle(item.rangeText)}${item.comment ? ` — ${chipTitle(item.comment, 100)}` : ""}`);
+        [`#${item.number}`, item.label?.emoji, `“${chipTitle(item.rangeText, 100)}”`].filter(Boolean).join(" ") +
+          (item.comment ? `\n${chipTitle(item.comment, 300)}` : ""));
       if (notes.length) missing.push(sentNotesCss(messageId, notes));
     }
   }
@@ -739,6 +743,7 @@ export function installAnnotations(client: PluginClientContext) {
       state.sent?.record(removed);
       if (removed.length) watchQueue(agentId);
     }
+    clearNotesText();
     if (!only) state.sent?.expire();
     const rows = visibleSentRows();
     bindSentMessages(state, rows);
@@ -772,8 +777,41 @@ export function installAnnotations(client: PluginClientContext) {
     later = window.setTimeout(sync, 150);
   };
   const onPointerUp = () => syncSoon();
+  const notesPhrase = (count: number) =>
+    count === 1 ? client.i18n.t(messages, "noter.send.one") : client.i18n.t(messages, "noter.send.many", { count });
+  const notesIn = (composer: NonNullable<ReturnType<typeof composerOf>>) =>
+    composer.attachments.filter((chip) => chip.sourceId === SOURCE_ID).length;
+  /**
+   * Runs before Paseo reads the text to send. If nothing is sent after all, the
+   * next `sync` clears the line again. See CIR-016.
+   */
+  const fillEmptyPrompt = (at: ReturnType<typeof composerAt>) => {
+    const composer = at && composerOf(at.agentId);
+    const text = composer ? notesText(at.text, notesIn(composer), notesPhrase) : null;
+    if (!composer || text === null) return;
+    try { composer.setPrompt(text); } catch { /* Locked composer: nothing is being sent. */ }
+  };
+  const clearNotesText = () => {
+    for (const { agentId, editor } of composerInputs()) {
+      if (!editor || !isNotesText(editor.value, notesPhrase)) continue;
+      const composer = composerOf(agentId);
+      if (!composer || !notesIn(composer)) continue;
+      try { composer.setPrompt(""); } catch { /* Locked composer: try on the next sync. */ }
+    }
+  };
   const onKeyDown = (event: any) => {
-    if (event.key === "Enter") syncSoon();
+    if (event.key !== "Enter") return;
+    // Shift and Alt add a line; input methods confirm a word with Enter.
+    if (!event.shiftKey && !event.altKey && !event.isComposing && event.keyCode !== 229) {
+      const at = composerAt(event.target);
+      if (at?.inEditor || at?.inSend) fillEmptyPrompt(at);
+    }
+    syncSoon();
+  };
+  const onClick = (event: any) => {
+    const at = composerAt(event.target);
+    if (at?.inSend) fillEmptyPrompt(at);
+    syncSoon();
   };
   const bridge = {
     sync,
@@ -824,6 +862,7 @@ export function installAnnotations(client: PluginClientContext) {
   if (!web) return { ...bridge, dispose };
   document.addEventListener("pointerup", onPointerUp, true);
   document.addEventListener("keydown", onKeyDown, true);
+  document.addEventListener("click", onClick, true);
   const timer = window.setInterval(sync, SYNC_EVERY_MS);
 
   startUi(state);
@@ -835,6 +874,7 @@ export function installAnnotations(client: PluginClientContext) {
     window.clearTimeout(later);
     document.removeEventListener("pointerup", onPointerUp, true);
     document.removeEventListener("keydown", onKeyDown, true);
+    document.removeEventListener("click", onClick, true);
     dispose();
   };
   return { ...bridge, dispose: stop };
