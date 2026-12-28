@@ -238,6 +238,8 @@ function esc(value: string): string {
 
 /** The composer of one chat: the text editor, the attachment tray and the toolbar. */
 const MESSAGE_INPUT_ROOT = '[data-testid="message-input-root"]';
+/** A textarea until Paseo 0.22, a rich-text element since 0.23. */
+const COMPOSER_EDITOR = "textarea, [data-prompt-editor]";
 const ROWS_HOST = "data-fdx-noter-rows";
 
 /** The chat can scroll behind the floating composer, including its pills and queue. */
@@ -267,27 +269,34 @@ export function composerInputs(): Array<{ root: any; agentId: string; tray: any 
     if (!isVisible(root)) continue;
     const agentId = agentIdFor(root);
     if (!agentId) continue;
-    out.push({ root, agentId, tray: root.querySelector(ATTACHMENT_TRAY), editor: root.querySelector("textarea") });
+    out.push({ root, agentId, tray: root.querySelector(ATTACHMENT_TRAY), editor: root.querySelector(COMPOSER_EDITOR) });
   }
   return out;
 }
 
 /** The text editor of the composer holding `node`. */
 export function composerEditorOf(node: any): any | null {
-  return elementOf(node)?.closest(MESSAGE_INPUT_ROOT)?.querySelector("textarea") ?? null;
+  return elementOf(node)?.closest(MESSAGE_INPUT_ROOT)?.querySelector(COMPOSER_EDITOR) ?? null;
+}
+
+/** What the user wrote. An inline file or command pill counts as text even if it shows none. */
+export function editorText(editor: any): string {
+  if (typeof editor.value === "string") return editor.value;
+  if (editor.hasAttribute("data-empty")) return "";
+  return editor.innerText || "\uFFFC";
 }
 
 /** The composer holding `node`: its agent, its text and whether `node` is in its send button. */
 export function composerAt(node: any): { agentId: string; text: string; inEditor: boolean; inSend: boolean } | null {
   const element = elementOf(node);
   const root = element?.closest(MESSAGE_INPUT_ROOT);
-  const editor = root?.querySelector("textarea");
+  const editor = root?.querySelector(COMPOSER_EDITOR);
   const agentId = root ? agentIdFor(root) : null;
   if (!editor || !agentId) return null;
   // Paseo gives the send button no test id. It is its last button while there is something to send.
   const send = (Array.from(root.querySelectorAll(BUTTON)) as any[])
     .filter((button) => !button.closest(`[${ROWS_HOST}], ${ATTACHMENT_TRAY}`)).at(-1);
-  return { agentId, text: editor.value, inEditor: element === editor, inSend: Boolean(send?.contains(element)) };
+  return { agentId, text: editorText(editor), inEditor: editor.contains(element), inSend: Boolean(send?.contains(element)) };
 }
 
 /** Attachments of every kind in a tray, uploads in progress included. */
@@ -514,7 +523,7 @@ export function paletteAnchorOf(node: any): any {
 /** CSS custom properties for popups placed over `anchor`. */
 export function paletteFor(anchor: any): Array<[string, string]> {
   const style = window.getComputedStyle(anchor);
-  const foreground = parseColor(style.color) ?? [220, 220, 220, 1];
+  let foreground = parseColor(style.color) ?? [220, 220, 220, 1];
   let background: Rgba | null = null;
   for (let node = anchor; node && !background; node = node.parentElement) {
     const color = parseColor(window.getComputedStyle(node).backgroundColor);
@@ -522,6 +531,10 @@ export function paletteFor(anchor: any): Array<[string, string]> {
   }
   background ??= luminance(foreground) > 0.5 ? [24, 24, 27, 1] : [250, 250, 250, 1];
   const dark = luminance(background) < 0.5;
+  // An anchor that does not carry the theme's text color must not make the text unreadable.
+  if (Math.abs(luminance(foreground) - luminance(background)) < 0.25) {
+    foreground = dark ? [235, 235, 235, 1] : [28, 28, 30, 1];
+  }
   const surface = mix(background, foreground, dark ? 0.07 : 0.025);
   return [
     ["--pa-fg", css(foreground)],

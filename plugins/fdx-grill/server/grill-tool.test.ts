@@ -110,7 +110,7 @@ test("full tool -> turn.after timeline.append -> no tool_call duplicate -> turn.
     agent: { id: "agent-1", cwd: "/tmp", metadata } as any,
     paseo: mockPaseo as any,
     signal: new AbortController().signal,
-  });
+  } as any);
 
   assert.equal(result.isError, undefined);
   assert.match(result.text ?? "", /do not repeat the questions/i);

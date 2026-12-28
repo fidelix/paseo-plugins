@@ -11,6 +11,7 @@ import {
   CHAT_SCROLL,
   composerAt,
   composerInputs,
+  editorText,
   focusedAgentId,
   isPluginChipRemove,
   isWeb,
@@ -793,7 +794,7 @@ export function installAnnotations(client: PluginClientContext) {
   };
   const clearNotesText = () => {
     for (const { agentId, editor } of composerInputs()) {
-      if (!editor || !isNotesText(editor.value, notesPhrase)) continue;
+      if (!editor || !isNotesText(editorText(editor), notesPhrase)) continue;
       const composer = composerOf(agentId);
       if (!composer || !notesIn(composer)) continue;
       try { composer.setPrompt(""); } catch { /* Locked composer: try on the next sync. */ }
