@@ -5,16 +5,18 @@ import type { PluginAgentSnapshot, PluginTheme, PluginWorkspaceSnapshot } from "
 import {
   type AgentRef,
   type PluginPaseoApi,
+  type PluginPopoverProps,
+  type PluginSidebarItemProps,
   type PluginSidebarViewProps,
   useAgent,
   useAgents,
   usePaseo,
   useWorkspaces,
 } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { Icon, ScrollView, SidebarFooterIcon } from "@getpaseo/plugin/client/ui";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { type DensityMetrics, LIST_INSET } from "../shared/display-settings";
+import { type DensityMetrics, densityMetrics, displaySettings, LIST_INSET } from "../shared/display-settings";
 import {
   type Dismissals,
   type Need,
@@ -272,6 +274,30 @@ function useDismissals() {
   return { dismissed, dismiss };
 }
 
+/** Agents that may wait on the person, and which of them turn out to once their rows have probed them. */
+function useNeeds() {
+  const waitingRefs = useWorkspaces({ where: needsInput });
+  const waitingId = waitingRefs.map((reference) => reference.key).join("\n");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const waitingWorkspaces = useMemo<ReadonlySet<string>>(() => new Set(waitingRefs.map((reference) => reference.key)), [waitingId]);
+  const where = useCallback((agent: PluginAgentSnapshot) => isCandidate(agent, waitingWorkspaces), [waitingWorkspaces]);
+  const allCandidates = useAgents({ where, orderBy: ["updatedAt", "desc"] });
+  const candidates = useMemo(() => uniqueAgents(allCandidates), [allCandidates]);
+  const { dismissed, dismiss } = useDismissals();
+  const [listed, setListed] = useState<ReadonlySet<string>>(() => new Set());
+  const report = useCallback((key: string, on: boolean) => {
+    setListed((current) => {
+      if (current.has(key) === on) return current;
+      const next = new Set(current);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
+  const onDismiss = useCallback((reference: AgentRef, print: string) => void dismiss(reference.key, print), [dismiss]);
+  return { candidates, listed, report, dismissed, onDismiss, waitingWorkspaces };
+}
+
 /**
  * Agents on every connected host that wait on the person: a question, a plan or a permission prompt
  * pending, or a failed turn. The heading shows only while something is listed.
@@ -292,25 +318,7 @@ export function NeedsYouSection({
   metrics: DensityMetrics;
 }) {
   const t = useT();
-  const waitingRefs = useWorkspaces({ where: needsInput });
-  const waitingId = waitingRefs.map((reference) => reference.key).join("\n");
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const waitingWorkspaces = useMemo<ReadonlySet<string>>(() => new Set(waitingRefs.map((reference) => reference.key)), [waitingId]);
-  const where = useCallback((agent: PluginAgentSnapshot) => isCandidate(agent, waitingWorkspaces), [waitingWorkspaces]);
-  const allCandidates = useAgents({ where, orderBy: ["updatedAt", "desc"] });
-  const candidates = useMemo(() => uniqueAgents(allCandidates), [allCandidates]);
-  const { dismissed, dismiss } = useDismissals();
-  const [listed, setListed] = useState<ReadonlySet<string>>(() => new Set());
-  const report = useCallback((key: string, on: boolean) => {
-    setListed((current) => {
-      if (current.has(key) === on) return current;
-      const next = new Set(current);
-      if (on) next.add(key);
-      else next.delete(key);
-      return next;
-    });
-  }, []);
-  const onDismiss = useCallback((reference: AgentRef, print: string) => void dismiss(reference.key, print), [dismiss]);
+  const { candidates, listed, report, dismissed, onDismiss, waitingWorkspaces } = useNeeds();
   const onOpen = useCallback((reference: AgentRef) => navigation.openAgent(reference), [navigation]);
   const visible = candidates.filter(reference => listed.has(reference.key));
   useActionHandler("next", () => {
@@ -375,5 +383,76 @@ export function NeedsYouSection({
         />
       ))}
     </View>
+  );
+}
+
+const noop = () => {};
+const DEFAULT_DISPLAY = displaySettings.device.schema.parse({});
+
+/** The same list from any sidebar view. Paseo hides plugin rows there, so the footer icon carries the count. */
+export function NeedsYouIcon({ theme, openPopover }: PluginSidebarItemProps) {
+  const t = useT();
+  const { candidates, listed, report, dismissed, onDismiss, waitingWorkspaces } = useNeeds();
+  const count = candidates.filter((reference) => listed.has(reference.key)).length;
+  return (
+    <>
+      <SidebarFooterIcon
+        icon="Inbox"
+        label={t("needsYou.title")}
+        badge={count > 0 ? { text: count > 99 ? "99+" : String(count), tone: "warning" } : undefined}
+        onPress={() => openPopover(NeedsYouPopover)}
+      />
+      {candidates.map((reference) => (
+        <NeedsYouRow
+          key={reference.key}
+          reference={reference}
+          hidden
+          dismissedPrint={dismissed[reference.key]?.print ?? null}
+          waitingWorkspaces={waitingWorkspaces}
+          active={false}
+          onReport={report}
+          onDismiss={onDismiss}
+          onOpen={noop}
+          theme={theme}
+          metrics={densityMetrics(DEFAULT_DISPLAY, theme.fontSize?.base)}
+        />
+      ))}
+    </>
+  );
+}
+
+function NeedsYouPopover({ theme, navigation, close }: PluginPopoverProps) {
+  const t = useT();
+  const { candidates, listed, report, dismissed, onDismiss, waitingWorkspaces } = useNeeds();
+  const metrics = densityMetrics(DEFAULT_DISPLAY, theme.fontSize?.base);
+  const text = { fontSize: metrics.primaryFontSize, lineHeight: metrics.primaryLineHeight };
+  const onOpen = (reference: AgentRef) => {
+    close();
+    navigation?.openAgent({ agentId: reference.id, serverId: reference.hostId, focusHost: true });
+  };
+  return (
+    <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ paddingVertical: 8 }}>
+      <Text style={{ color: theme.colors.foregroundMuted, ...text, fontWeight: "500", paddingHorizontal: 12, paddingBottom: 4 }}>
+        {t("needsYou.title")}
+      </Text>
+      {candidates.some((reference) => listed.has(reference.key)) ? null : (
+        <Text style={{ color: theme.colors.foreground, ...text, paddingHorizontal: 12, paddingVertical: 4 }}>{t("needsYou.empty")}</Text>
+      )}
+      {candidates.map((reference) => (
+        <NeedsYouRow
+          key={reference.key}
+          reference={reference}
+          hidden={false}
+          dismissedPrint={dismissed[reference.key]?.print ?? null}
+          waitingWorkspaces={waitingWorkspaces}
+          active={false}
+          onReport={report}
+          onDismiss={onDismiss}
+          onOpen={onOpen}
+          theme={theme}
+          metrics={metrics}
+        />
+      ))}
+    </ScrollView>
   );
 }

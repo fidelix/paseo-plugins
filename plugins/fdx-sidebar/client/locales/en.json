@@ -215,6 +215,7 @@
   },
   "needsYou": {
     "title": "Needs you",
+    "empty": "Nothing is waiting for you",
     "untitled": "Untitled agent",
     "open": "Open {{name}}",
     "dismiss": "Dismiss {{name}}",

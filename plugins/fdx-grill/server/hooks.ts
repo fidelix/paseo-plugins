@@ -1,4 +1,4 @@
-import type { PluginHookContext, PluginHookPayload } from "@getpaseo/plugin/server";
+import type { PluginHookContext, PluginHookPayload, PluginNotifications } from "@getpaseo/plugin/server";
 import {
   GRILL_ACTIVE_METADATA_KEY,
   GRILL_CARD_KIND,
@@ -19,6 +19,7 @@ import {
   isRoundAppended,
   markRoundAppended,
 } from "./grill-tool";
+import { announceRound } from "./reminder";
 
 /** Waits between reads of the timeline: the hook fires just before the turn's prompt is stored. */
 const PROMPT_READ_DELAYS_MS = [0, 100, 400, 1500, 4000];
@@ -163,6 +164,7 @@ async function recoverPendingCardsFromTimeline(
 export async function handleTurnAfter(
   event: PluginHookPayload<"agent.turn.after">,
   { paseo }: PluginHookContext,
+  notifications?: PluginNotifications,
 ): Promise<void> {
   if (event.agent.background) return;
 
@@ -185,6 +187,7 @@ export async function handleTurnAfter(
         data: prepareGrillCardForTimeline(card),
       });
       markRoundAppended(card.roundId);
+      announceRound(event.agent, { roundId: card.roundId, questionCount: card.questions.length }, paseo, notifications);
     } catch (error) {
       console.error("[fdx-grill] Failed to append grill round card:", error);
     }

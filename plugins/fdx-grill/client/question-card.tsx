@@ -1,6 +1,6 @@
 import { useTranslation, type PluginHostProps } from "@getpaseo/plugin/client";
 import { Icon, TextInput } from "@getpaseo/plugin/client/ui";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
 import { answerSummaryChip, isQuestionAnswered, type QuestionAnswer } from "../shared/answers";
 import type { GrillQuestion } from "../shared/contract";
@@ -19,6 +19,8 @@ export interface QuestionCardProps {
   readonly compact: boolean;
   readonly autoCollapse: boolean;
   readonly interactive: boolean;
+  /** A new object each time a link in the chat asks for this question. */
+  readonly focus: object | null;
   readonly onSelectChoice: (optionKey: string) => void;
   readonly onChangeNote: (note: string) => void;
 }
@@ -31,6 +33,7 @@ export function QuestionCard({
   compact,
   autoCollapse,
   interactive,
+  focus,
   onSelectChoice,
   onChangeNote,
 }: QuestionCardProps) {
@@ -38,6 +41,16 @@ export function QuestionCard({
   const c = theme.colors;
   const [noteOpen, setNoteOpen] = useState(false);
   const [expanded, setExpanded] = useState<boolean | null>(null);
+  const root = useRef<View>(null);
+  useEffect(() => {
+    if (!focus) return;
+    setExpanded(true);
+    // Wait for the expanded question to lay out. On web the ref is the DOM element.
+    const frame = requestAnimationFrame(() => {
+      (root.current as unknown as { scrollIntoView?(options: object): void } | null)?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focus]);
   const answered = isQuestionAnswered(answer);
   const hasNote = !!answer.note.trim();
   const showNote = hasNote || noteOpen;
@@ -80,6 +93,7 @@ export function QuestionCard({
 
   return (
     <View
+      ref={root}
       {...annotatable(`${question.id} ${question.title}`)}
       style={{
         borderTopWidth: first ? 0 : 1,

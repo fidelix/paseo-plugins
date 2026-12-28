@@ -35,6 +35,13 @@ export interface AgentGrillState {
   readonly newestRoundId: string | null;
   /** Session-level format override (initialized from settings when null). */
   readonly formatOverride: GrillOutputFormat | null;
+  /** The question a `Q2` link asked to show, until its card takes it. */
+  readonly focus: QuestionFocus | null;
+}
+
+export interface QuestionFocus {
+  readonly roundId: string;
+  readonly questionId: string;
 }
 
 const EMPTY_AGENT_STATE: AgentGrillState = {
@@ -45,6 +52,7 @@ const EMPTY_AGENT_STATE: AgentGrillState = {
   roundsById: {},
   newestRoundId: null,
   formatOverride: null,
+  focus: null,
 };
 
 const stateByAgent = new Map<string, AgentGrillState>();
@@ -91,6 +99,42 @@ export function useAgentGrillState(hostId: string, agentId: string): AgentGrillS
   );
 }
 
+let anyRound = false;
+const firstRoundListeners = new Set<() => void>();
+
+/** Runs `listener` once a round has been shown in this session, at once if one already was. */
+export function onFirstRound(listener: () => void): () => void {
+  if (anyRound) listener();
+  else firstRoundListeners.add(listener);
+  return () => firstRoundListeners.delete(listener);
+}
+
+/**
+ * Asks the newest round with this question to show it. Null when the agent has no such question.
+ * The returned function says whether a card took the request, and drops it if none did.
+ */
+export function requestQuestionFocus(agentId: string, questionId: string): (() => boolean) | null {
+  for (const [key, state] of stateByAgent) {
+    if (!key.endsWith(`:${agentId}`)) continue;
+    const round = Object.values(state.roundsById)
+      .filter((entry) => entry.questions.some((question) => question.id === questionId))
+      .sort((a, b) => b.timestampMs - a.timestampMs)[0];
+    if (!round) continue;
+    const focus: QuestionFocus = { roundId: round.roundId, questionId };
+    updateAgentState(key, (prev) => ({ ...prev, focus }));
+    return () => {
+      const taken = getAgentState(key).focus !== focus;
+      if (!taken) updateAgentState(key, (prev) => ({ ...prev, focus: null }));
+      return taken;
+    };
+  }
+  return null;
+}
+
+export function takeQuestionFocus(hostId: string, agentId: string, focus: QuestionFocus): void {
+  updateAgentState(agentKey(hostId, agentId), (prev) => (prev.focus === focus ? { ...prev, focus: null } : prev));
+}
+
 /** Registers a rendered round so the ComposerPill and older-round detection stay accurate. */
 export function registerRenderedRound(
   hostId: string,
@@ -98,6 +142,11 @@ export function registerRenderedRound(
   round: GrillCardData,
   timestampMs: number,
 ): void {
+  if (!anyRound) {
+    anyRound = true;
+    for (const listener of firstRoundListeners) listener();
+    firstRoundListeners.clear();
+  }
   const key = agentKey(hostId, agentId);
   updateAgentState(key, (prev) => {
     const existing = prev.roundsById[round.roundId];

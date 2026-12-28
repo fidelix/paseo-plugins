@@ -43,6 +43,7 @@ The hover card counts live background tasks separately from human requests. If t
 ## Needs you
 
 - A section above Pinned lists agents on any connected host that are waiting on you, based only on Paseo state: a question prompt, an unanswered FDX Grill round, a plan awaiting approval, a permission request, or a failed turn.
+- With Paseo 0.23 or later, an icon in the sidebar footer shows how many agents need you and opens the list, whichever sidebar view you use. Hide it in **Settings > Sidebar**.
 - An active grill on a visible agent (including a sub-agent) marks its workspace as needing input until you submit or continue the conversation. Dismissing the entry only hides that round from Needs you.
 - Each entry shows the kind, agent title, and prompt or error summary. Press it to open the agent, or dismiss it until the agent asks again or fails again.
 - Failures older than 14 days and sub-agent failures are excluded. Turn the section off in Display preferences.

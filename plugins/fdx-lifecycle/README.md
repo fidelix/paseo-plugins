@@ -46,6 +46,10 @@ Every agent gets a `wrap_up` tool. When an agent has finished its work end to en
 Once the agent moves on (you send another prompt, or you sent follow-ups), the card collapses to
 one line. Tap it to read it again.
 
+Archiving a workspace warns you when an agent there has not finished the follow-ups you sent from its
+card (Paseo 0.22 or later). You can still archive anyway. Scheduled and automatic archiving also stops
+at the warning.
+
 ## Install
 
 ```bash

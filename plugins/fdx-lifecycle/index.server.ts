@@ -3,6 +3,7 @@ import { DEFAULT_LIFECYCLE_SETTINGS, lifecycleSettings } from "./shared/settings
 import { WRAP_UP_METADATA_KEY, readWrapUpState, type WrapUpState } from "./shared/wrap-up.js";
 import { contextPointer, contextToolFor } from "./server/context-tool.js";
 import { effectiveParent, findWorkspace, inheritedDomainPatch, loadProjectContext, type ProjectContext } from "./server/context.js";
+import { checkOpenFollowUps } from "./server/archive-check.js";
 import { captureBaseline } from "./server/git.js";
 import { GIT_BASELINE_KEY, WRAP_UP_POINTER, wrapUpToolFor } from "./server/wrap-up-tool.js";
 
@@ -87,7 +88,19 @@ export default function contribute(server: PluginServerContext) {
     await paseo.agents.ref(agent.id).setMetadata({ [WRAP_UP_METADATA_KEY]: next });
   });
 
+  // Hosts before Paseo 0.22 do not have this hook.
+  let offArchive = () => {};
+  try {
+    offArchive = server.addHook("workspace.archive.before", async ({ workspace }, { paseo }) => {
+      const warnings = await checkOpenFollowUps(paseo, workspace.id);
+      return warnings.length > 0 ? { warnings } : undefined;
+    });
+  } catch {
+    // Everything else still works.
+  }
+
   return () => {
+    offArchive();
     offOpen();
     offCreate();
     offWorkspace();

@@ -42,6 +42,7 @@ import {
   setFormatOverrideInStore,
   setNoteInStore,
   setRoundDetachedInStore,
+  takeQuestionFocus,
   useAgentGrillState,
 } from "./store";
 
@@ -355,6 +356,17 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
   const isLatestUnsettled = !activeMeta && !isSubmitted && !isSuperseded && isNewestSeen;
   const isNaturallyActive = !isSubmitted && !isSuperseded && (isExplicitActive || isLatestUnsettled || hasWaitingAnswers);
   const active = isNaturallyActive || reopened;
+
+  // A `Q2` link in the chat opens this round at that question.
+  const [focused, setFocused] = useState<{ readonly questionId: string } | null>(null);
+  const focus = grillState.focus;
+  useEffect(() => {
+    if (focus?.roundId !== card.roundId) return;
+    setShowRaw(false);
+    if (!active) setExpandedHistory(true);
+    setFocused({ questionId: focus.questionId });
+    takeQuestionFocus(host.id, agentId, focus);
+  }, [focus, card.roundId, host.id, agentId, active]);
 
   const totalCount = card.questions.length;
   const answeredCount = countAnswered(card.questions, answers);
@@ -791,6 +803,7 @@ export function GrillCardView({ agentId, item, timestamp, theme, layout, host }:
                 compact={layout.compact}
                 autoCollapse={effectiveAutoCollapse}
                 interactive={active}
+                focus={focused?.questionId === question.id ? focused : null}
                 onSelectChoice={(optKey) => selectChoiceInStore(host.id, agentId, card.roundId, question, optKey)}
                 onChangeNote={(note) => setNoteInStore(host.id, agentId, card.roundId, question.id, note)}
               />

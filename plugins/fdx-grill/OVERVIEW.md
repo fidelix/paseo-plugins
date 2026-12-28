@@ -8,6 +8,8 @@ FDX Grill gives Paseo agents a dedicated `grill_round` tool so grill rounds alwa
 - Select a row to answer immediately. Select it again to remove the choice and keep any note.
 - Choose **Note** to add context or give a custom answer without selecting an option.
 - Whatever you fill in automatically attaches to that agent's composer as a `Grill` resource attachment, riding along with your next prompt. You can also click **Send** directly from the card, **Insert in prompt**, or inspect and send from the `Grill · N/M` composer pill.
+- Notifies you when a sub-agent asks a round, which Paseo does not announce. For other agents Paseo already says the agent finished, so you get one reminder if the round is still unanswered after 10 minutes. Mute them in **Settings > Notifications**.
+- `Q2` in a reply jumps to that question (Paseo 0.23 or later, desktop and web).
 - Supports two output formats switchable right in the card header or Settings:
   - **Compact** (default): `Q34 - A`, `Q35 - B (note)`, `Q36 - 30 days`
   - **JSON**: `{ "Q34": "A", "Q35": { "choice": "B", "note": "..." }, "Q36": "30 days" }`

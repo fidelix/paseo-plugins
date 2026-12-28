@@ -7,6 +7,7 @@ import {
 } from "./shared/contract";
 import { GrillComposerPill } from "./client/composer-pill";
 import { GrillCardView } from "./client/grill-card";
+import { addQuestionLinks } from "./client/question-links";
 import { GrillSettingsScreen } from "./client/settings-screen";
 import { transformGrillToolCall } from "./client/transform";
 import { sendGrillPrompt } from "./client/trigger";
@@ -84,7 +85,10 @@ export default function contribute(client: PluginClientContext) {
     Component: GrillSettingsScreen,
   });
 
+  const offLinks = addQuestionLinks(client);
+
   return () => {
+    offLinks();
     offSettings();
     offPill();
     offCommand();

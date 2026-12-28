@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { withAlpha } from "./client/color";
 import { transformWrapUpCall } from "./client/transform";
+import { openFollowUpWarnings } from "./server/archive-check";
 import { captureBaseline, excludeBaseline, leftoverProblem, readGitState } from "./server/git";
 import { WRAP_UP_DESCRIPTION, WRAP_UP_POINTER, wrapUpTool } from "./server/wrap-up-tool";
 import {
@@ -188,4 +189,20 @@ test("the pointer and the description open with the same trigger", () => {
   assert.match(WRAP_UP_DESCRIPTION, /skip this tool/);
   assert.doesNotMatch(WRAP_UP_DESCRIPTION, /end your turn|plain text/i);
   assert.equal((wrapUpTool as unknown as { alwaysLoad?: boolean }).alwaysLoad, true);
+});
+
+test("archiving warns only about follow-ups still open on a visible agent", () => {
+  const at = "2026-12-28T00:00:00Z";
+  const agent = (status: string, extra = {}) => ({ title: "Sync job", metadata: { "fdx.wrapUp": { id: "a", status, at } }, ...extra });
+  assert.equal(openFollowUpWarnings([agent("continued")])[0]?.message, '"Sync job" has not finished the follow-ups you asked for.');
+  assert.deepEqual(
+    openFollowUpWarnings([
+      agent("ready"),
+      agent("superseded"),
+      { title: "Never wrapped up", metadata: {} },
+      agent("continued", { archivedAt: at }),
+      agent("continued", { background: true }),
+    ]),
+    [],
+  );
 });

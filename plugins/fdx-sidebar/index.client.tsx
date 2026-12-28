@@ -2,6 +2,7 @@ import type { PluginClientContext, PluginSidebarViewProps } from "@getpaseo/plug
 import { AgentTreeProvider } from "./client/agent-tree";
 import { ensureFdxSidebarApi } from "./client/extension-api";
 import { messages } from "./client/i18n";
+import { NeedsYouIcon } from "./client/needs-you";
 import { FdxSidebarView } from "./client/sidebar-view";
 
 function FdxSidebar(props: PluginSidebarViewProps) {
@@ -33,5 +34,9 @@ export default function contribute(client: PluginClientContext) {
       Component: FdxSidebar,
     })
   );
+  // Sidebar items can open an agent since Paseo 0.23, the first release with Markdown matchers.
+  if ("addMarkdownMatcher" in client && "addSidebarFooterIcon" in client) {
+    cleanup.push(client.addSidebarFooterIcon({ id: "needs-you", title: messages.message("needsYou.title"), Component: NeedsYouIcon }));
+  }
   return () => cleanup.reverse().forEach((remove) => remove());
 }
